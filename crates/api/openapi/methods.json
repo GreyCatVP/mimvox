@@ -2836,6 +2836,20 @@
             "type": "boolean",
             "description": "Keep the original music and sounds under the new voice (default true with output video, else false)"
           },
+          "subtitles": {
+            "type": "boolean",
+            "description": "With output video: burn the spoken text into the picture, timed to the new voice, and add it as a subtitle track",
+            "default": false
+          },
+          "subtitle_position": {
+            "type": "string",
+            "description": "Where burned subtitles go",
+            "enum": [
+              "bottom",
+              "top"
+            ],
+            "default": "bottom"
+          },
           "timing": {
             "type": "string",
             "description": "keep fits clips into the original timing; natural speaks at the user's pace",
@@ -3163,6 +3177,20 @@
           "keep_background": {
             "type": "boolean",
             "description": "Keep the original music and sounds under the new voice (default true with output video, else false)"
+          },
+          "subtitles": {
+            "type": "boolean",
+            "description": "With output video: burn the spoken text into the picture, timed to the new voice, and add it as a subtitle track",
+            "default": false
+          },
+          "subtitle_position": {
+            "type": "string",
+            "description": "Where burned subtitles go",
+            "enum": [
+              "bottom",
+              "top"
+            ],
+            "default": "bottom"
           },
           "timing": {
             "type": "string",
@@ -7639,6 +7667,18 @@
           "video_audio_codec": {
             "type": "string",
             "description": "Audio codec of the video output"
+          },
+          "subtitles_burned": {
+            "type": "boolean",
+            "description": "With subtitles: whether the text is drawn into the picture"
+          },
+          "subtitle_lines": {
+            "type": "integer",
+            "description": "With subtitles: subtitle cues written"
+          },
+          "subtitle_note": {
+            "type": "string",
+            "description": "Why the subtitles are not drawn into the picture, or not in the video at all"
           }
         },
         "required": [

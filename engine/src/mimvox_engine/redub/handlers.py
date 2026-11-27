@@ -16,7 +16,7 @@ import numpy as np
 from .. import accent, aio, backends, config, dubmix, media, reflang, results, rvc, speech, tts, voices, zsvc
 from .. import audio_util as au
 from ..registry import Context, EngineError, method
-from . import langs, render, transcribe, video
+from . import langs, render, subtitles, transcribe, video
 
 log = logging.getLogger("mimvox.redub")
 
@@ -341,7 +341,8 @@ def ranges(parts: list[tuple[str, float]]) -> dict[str, tuple[float, float]]:
 
 def _out_stages(out: video.Output, separate: bool) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
     before = [("separate", 7.0)] if separate else []
-    after = ([("mix", 2.0)] if out.mixes else []) + [("save", 2.0)] + ([("mux", 4.0)] if out.video else [])
+    mux = [("mux", 12.0 if out.subtitles else 4.0)] if out.video else []
+    after = ([("mix", 2.0)] if out.mixes else []) + [("save", 2.0)] + mux
     return before, after
 
 
@@ -382,6 +383,7 @@ async def _finish(
     workdir: Path,
     language: str | None,
     note: str | None,
+    lines: list[subtitles.Line] | None = None,
 ) -> tuple[dict[str, Any], np.ndarray, dict[str, Any]]:
     """Returns (the saved audio's fields, the final audio, the video fields of ``redub.done``)."""
     fields: dict[str, Any] = {
@@ -408,8 +410,12 @@ async def _finish(
         t0 = time.time()
         wav = await aio.run_io(video.write_mix_wav, workdir / "mix.wav", final)
         dest = Path(saved["path"]).with_suffix("." + out.container)
-        info = await aio.run_io(video.mux, path, wav, dest, out.container, video.language_tag(language))
+        subs = (
+            subtitles.Plan(lines, language, out.subtitle_position, workdir / "subtitles.ass") if out.subtitles else None
+        )
+        info = await aio.run_io(video.mux, path, wav, dest, out.container, video.language_tag(language), subs)
         fields.update(video_path=dest, mux_s=round(time.time() - t0, 2), video_audio_codec=info["audio_codec"])
+        fields.update(info["subtitles"])
         emit.stage("mux", 100)
     else:
         emit.stage("save", 100)
@@ -633,7 +639,9 @@ async def redub_dub(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                 backend=voice.backend(target),
             )
             accent_fields.update(await voice.ref_fields(accent.Choice(accent_fields["accent"]), target))
-            saved, final, vfields = await _finish(data, path, track, stems, out, out_fmt, emit, workdir, target, note)
+            saved, final, vfields = await _finish(
+                data, path, track, stems, out, out_fmt, emit, workdir, target, note, stats["lines"]
+            )
             timings = emit.timings()
             elapsed = round(time.time() - t0, 2)
             log.info(
@@ -755,6 +763,7 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                     )
                 track = await render.convert(source, workdir, worker, pth, idx, index_rate, progress)
                 extra: dict[str, Any] = {}
+                lines = None
             else:
                 accent_fields, how = await voice.speak_setup(choice, lang)
                 track, stats = await render.respeak(
@@ -778,12 +787,13 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                     backend=voice.backend(lang),
                 )
                 extra = {k: stats[k] for k in _STATS}
+                lines = stats["lines"]
                 extra["language"] = lang
                 extra.update(accent_fields)
                 extra.update(await voice.ref_fields(accent.Choice(accent_fields["accent"]), lang))
                 extra["timing_forced"] = forced
             saved, final, vfields = await _finish(
-                data, path, track, stems, out, out_fmt, emit, workdir, lang if mode == "respeak" else None, note
+                data, path, track, stems, out, out_fmt, emit, workdir, lang if mode == "respeak" else None, note, lines
             )
             elapsed = round(time.time() - t0, 2)
             timings = emit.timings()

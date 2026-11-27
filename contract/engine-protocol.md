@@ -1557,7 +1557,8 @@ importable format, also video) and convert it themselves: the app never has to.
 
 ### `redub.dub` (the whole pipeline in one job)
 `{"path","voice_id","source_language":"auto","target_language":"en","translator":null,"review":false,"voice_match":1.0,"expressiveness":0.8,
-"quality":"best","speed":1.0,"timing":"keep","output_format"?:"wav","output"?:"audio","keep_background"?:false,"model"?:"auto"}` -> `{"job"}`
+"quality":"best","speed":1.0,"timing":"keep","output_format"?:"wav","output"?:"audio","keep_background"?:false,"subtitles"?:false,
+"subtitle_position"?:"bottom","model"?:"auto"}` -> `{"job"}`
 - `model` (`auto` | `omnivoice` | `voxcpm` | `chatterbox`, default `auto`) picks the voice-cloning model as for
   `tts.generate`: `auto` is the first installed model that speaks the language (HolosTTS for Ukrainian, then OmniVoice,
   VoxCPM2, Chatterbox); a named one that is not installed is `not_ready`, one that does not speak `target_language`
@@ -1602,7 +1603,8 @@ importable format, also video) and convert it themselves: the app never has to.
 ### `redub.render`
 `{"voice_id","path","mode":"convert|respeak","segments"?:[{"start","end","text"}],"language"?:"uk","translated"?:false,
 "voice_match":1.0,"expressiveness":0.8,"quality":"best","speed":1.0,"timing"?:"keep","output_format"?:"wav",
-"output"?:"audio","keep_background"?:false,"result_mode"?:"dub","model"?:"auto"}` -> `{"job"}`
+"output"?:"audio","keep_background"?:false,"subtitles"?:false,"subtitle_position"?:"bottom","result_mode"?:"dub",
+"model"?:"auto"}` -> `{"job"}`
 - `result_mode: "dub"` (with `respeak`) only changes what the result's sidecar records: the finish of a reviewed
   Translate & dub is a respeak the app lists as a dub.
 - `convert`: the voice's RVC model is run over the **whole source** (voice, noise and music alike) in chunks of about
@@ -1699,7 +1701,10 @@ importable format, also video) and convert it themselves: the app never has to.
   only"** (default video; `redub_output: "video"|"audio"`) and **"Keep background music and sounds"** (default on;
   `redub_keep_background`), sent as `output` and `keep_background` with `redub.dub` / `redub.render` (an audio source
   sends `output:"audio"`, `keep_background:false`); `redub.prepare` gets `separate:true` when the job will need the
-  stems. With the video output "Keep original timing" is shown ticked and locked ("A video result always keeps the
+  stems. With the video output Translate & dub and Re-speak also show **"Subtitles in <language>"** (default off;
+  `redub_subtitles`) with **Bottom / Top** beside it once ticked (`redub_subtitle_position: "bottom"|"top"`), sent as
+  `subtitles` and `subtitle_position`; a `subtitle_note` is shown as a warning toast. With the video output "Keep
+  original timing" is shown ticked and locked ("A video result always keeps the
   original timing ..."). The Done card and the history rows play the audio result (`path_play`) with the player,
   "Open video" opens `video_path` in the system player, "Show in folder" selects the video (the audio sits next to it
   under the same name), "Export as..." converts the audio; a history row of a video result has a "Video" badge. A
@@ -1709,7 +1714,9 @@ importable format, also video) and convert it themselves: the app never has to.
 
 `redub.dub` and `redub.render` take `output` (`"audio"` default, or `"video"`: needs a source with a picture track,
 else `bad_request`) and `keep_background` (default `true` with `output:"video"`, else `false`; any source, a podcast
-with a music bed too). The pipeline:
+with a music bed too). With `output:"video"` they also take `subtitles` (default `false`; not a boolean is
+`bad_request`; ignored for audio) and `subtitle_position` (`"bottom"` default or `"top"`, else `bad_request`), see
+step 5. The pipeline:
 
 1. **Separate** the source's first audio track (decoded at 44.1 kHz, stereo kept, more channels mixed down to two)
    with Hybrid Demucs in the speech worker (`separate_vocals` with `background_out`) into the **vocals** and the
@@ -1739,11 +1746,34 @@ with a music bed too). The pipeline:
    container refuses one of them, the picture alone is tried), the original audio tracks are replaced by the one new
    track (tagged with the spoken language, ISO 639-2, default), offset by the original audio's start time, and
    mp4 / mov get `+faststart`.
+5. **Subtitles** (`subtitles:true`). The lines are the text that was spoken (the translation in `redub.dub` and a
+   reviewed dub, the edited text in `respeak`), each at the time its clip **landed** in the new track (a clip
+   pushed later by a longer one before it is subtitled where it is heard), shifted like the audio track. A long line
+   is split at sentence ends, then at clause punctuation (`, ; :`, CJK `，、；：`), then at word spaces (characters
+   in Chinese and Japanese), into cues of at most two lines of about 42 characters (16 CJK characters) each; the
+   clip's time is shared between its cues by character count. Cues never overlap, and one shorter than 0.8 s stays up
+   to 0.8 s when the next cue starts later. They are written as UTF-8 ASS (`PlayResX`/`PlayResY` = the picture's size
+   after rotation, white text, dark outline and a soft half-transparent shadow, font size 5.5 % of the height (of
+   0.65 x the width for a portrait picture), `Alignment` 2 bottom or 8 top; font: Arial on Windows, Helvetica Neue
+   on macOS, Noto Sans on Linux, and for Chinese, Japanese and Korean the system CJK font (Microsoft YaHei / Yu
+   Gothic / Malgun Gothic, PingFang / Hiragino Sans / Apple SD Gothic Neo, Noto Sans CJK); libass takes a glyph a
+   font lacks from another system font) and **burned** into the picture with ffmpeg's `subtitles` filter on the
+   main picture (`0:V:0`; other video streams are dropped), which re-encodes it: libx264 CRF 18 `veryfast`
+   yuv420p, else libopenh264, else mpeg4 (mkv also VP9; webm: libvpx-vp9 CRF 24, else libvpx), the first that
+   works. The same cues are also added as a **subtitle track** tagged with the language: `ass` in mkv, `webvtt` in
+   webm, and `mov_text` in mp4 / mov only when the text is not burned (mp4 always shows its only subtitle track,
+   which would draw the text twice); avi takes none. A track next to burned text is not `default`; without burned
+   text it is. When the ffmpeg build has no `subtitles` filter (no libass) or no encoder for the container, or every
+   encoder fails, the picture is copied as without subtitles, the track alone carries them and `subtitle_note`
+   says why. Burning takes time: a 60 s 1080p30 H.264 video took 15.8 s with libx264 on 16 threads (0.6 s copied).
+   The `mux` stage weighs 12 instead of 4 in `pct`. `convert` has no text: `subtitle_lines` 0 and a note.
 
 Fields of `redub.done`: `"output":"video|audio"`, `"video_path"` (null for audio), `"keep_background"` (whether the
 background is in the result), `"background_note"?`, `"separation_s"` (how long the job waited for the stems: 0 when
 they were ready), `"separation_cached"`, `"separation_device"`, `"mix_s"`, `"mix":{"voice_lufs","target_lufs",
-"voice_gain_db","background_lufs","duck_db","duck_measured_db","limited_db"}`, `"mux_s"`, `"video_audio_codec"`.
+"voice_gain_db","background_lufs","duck_db","duck_measured_db","limited_db"}`, `"mux_s"`, `"video_audio_codec"`,
+and with `subtitles:true` `"subtitles_burned"` (whether the text is drawn into the picture), `"subtitle_lines"` (cues
+written) and `"subtitle_note"?` (why the subtitles are not burned, or not there at all).
 
 Measured (RTX 4070, `let-me-solo-it-tour-4k.mp4`: 1:59, H.264 3840x2160 12.8 Mb/s, AAC stereo 48 kHz, English voice
 over quiet music): separation 1.8-2.1 s of GPU time for the whole 1:59 (0.7 s for a 45 s cut; 0.76 GB peak VRAM;

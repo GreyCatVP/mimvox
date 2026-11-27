@@ -528,6 +528,12 @@ pub struct RedubDone {
     pub video_path: Option<PathBuf>,
     #[serde(default)]
     pub background_note: Option<String>,
+    #[serde(default)]
+    pub subtitles_burned: Option<bool>,
+    #[serde(default)]
+    pub subtitle_lines: Option<u32>,
+    #[serde(default)]
+    pub subtitle_note: Option<String>,
     #[serde(flatten)]
     pub reference: ReferenceUse,
 }
@@ -576,15 +582,37 @@ impl RedubTiming {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SubtitlePosition {
+    #[default]
+    Bottom,
+    Top,
+}
+
+impl SubtitlePosition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bottom => "bottom",
+            Self::Top => "top",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RedubOutput {
     pub video: bool,
     pub keep_background: bool,
+    /// Burned into a video output, and added as a subtitle track.
+    pub subtitles: Option<SubtitlePosition>,
 }
 
 impl RedubOutput {
     fn apply(self, params: &mut Value) {
         params["output"] = json!(if self.video { "video" } else { "audio" });
         params["keep_background"] = json!(self.keep_background);
+        if let Some(at) = self.subtitles.filter(|_| self.video) {
+            params["subtitles"] = json!(true);
+            params["subtitle_position"] = json!(at.as_str());
+        }
     }
 }
 
