@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.3
 
 * **AMD GPUs on Linux read new text about eight times faster:** text the card had not read before took about as long
   to read as to hear (1.19 s for a second of speech on an RX 9070 XT); it now takes 0.14 s, the speed of an NVIDIA

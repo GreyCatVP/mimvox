@@ -861,6 +861,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
 const NOTES_030: &str = "\n* **Romanian:** Speak, Book and Redub now offer Romanian. Record has Romanian reading texts too (Quick,\n  Standard and Pro), so a voice can be recorded and trained in Romanian from start to finish.\n* **A voice from recordings you already have:** Record's start page now begins with a card for audio or video\n  files of one person: no reading and no preset.\n* **Player:** no Stop button any more (pause, the knob and Close cover it).\n";
 const NOTES_020: &str = "\n* **Installers for every platform:** Windows x64 (setup .exe), Linux x64 (AppImage and .deb) and macOS on Apple\n  Silicon (.dmg), built by GitHub Actions for every release.\n* **Updates from inside the app:** a new version shows a banner under the header.\n* **Install only what you need:** the welcome screen lists the parts of the runtime with their sizes.\n";
 
+const NOTES_063: &str = "\n* **AMD GPUs on Linux** read new text about eight times faster.\n* **Voices made from files** are in the language spoken or sung in them.\n* **Redub's transcript** scrolls while a line is being edited (Wayland).\n";
 const NOTES_062: &str = "\n* **One running copy on Linux and macOS:** starting Mimvox again brings its window forward.\n* **Linux:** files can be dropped on the window on Wayland.\n* **Redub** speaks with the model picked, and **setup's progress** counts what it really downloads.\n";
 const NOTES_061: &str = "\n* **Choose the voice-cloning models:** OmniVoice is optional like VoxCPM2 and Chatterbox; at least one is\n  installed. With a model picked, Speak lists only its languages.\n* **4 GB GPUs:** a model that does not fit runs on the processor instead of failing.\n* **Linux:** no second title bar on GNOME, rounded corners, and the AppImage adds itself to the app list.\n";
 const NOTES_060: &str = "\n* **More voice-cloning models:** VoxCPM2 and Chatterbox, optional parts you choose per text in Speak and\n  Book.\n* **A newer speech engine** on Python 3.14 and PyTorch 2.11.\n* **Moving the data folder on Windows** no longer breaks the speech engine.\n";
@@ -876,10 +877,11 @@ fn demo(s: &mut AppState, newer: bool) {
     let current = env!("CARGO_PKG_VERSION");
     let mut list = Vec::new();
     if newer {
-        list.push(Release { version: "0.6.3".into(), date: "2026-12-08".into(), notes: "\n* **Updates window:** every version with its notes; install any of them, older ones too.\n* **Check for updates** whenever you like, from the version in the header.\n".into() });
+        list.push(Release { version: "0.6.4".into(), date: "2026-12-08".into(), notes: "\n* **Updates window:** every version with its notes; install any of them, older ones too.\n* **Check for updates** whenever you like, from the version in the header.\n".into() });
     }
-    list.push(Release { version: current.into(), date: "2026-11-27".into(), notes: NOTES_062.into() });
+    list.push(Release { version: current.into(), date: "2026-11-28".into(), notes: NOTES_063.into() });
     for (version, date, notes) in [
+        ("0.6.2", "2026-11-27", NOTES_062),
         ("0.6.1", "2026-11-27", NOTES_061),
         ("0.6.0", "2026-11-26", NOTES_060),
         ("0.5.0", "2026-11-20", NOTES_050),
@@ -907,9 +909,9 @@ pub fn scene_docs(s: &mut AppState) {
 
 pub fn scene_newer(s: &mut AppState) {
     demo(s, true);
-    s.update.found = Some(Found::preview("0.6.3", Some("\n* **Updates window:** every version with its notes.\n")));
-    s.update.selected = Some("0.6.3".into());
-    s.update.checked = Some((Tone::Accent, "Mimvox 0.6.3 is available.".into()));
+    s.update.found = Some(Found::preview("0.6.4", Some("\n* **Updates window:** every version with its notes.\n")));
+    s.update.selected = Some("0.6.4".into());
+    s.update.checked = Some((Tone::Accent, "Mimvox 0.6.4 is available.".into()));
 }
 
 pub fn scene_dev(s: &mut AppState) {
@@ -924,14 +926,14 @@ pub fn scene_older(s: &mut AppState) {
 
 pub fn scene_downloading(s: &mut AppState) {
     demo(s, true);
-    s.update.found = Some(Found::preview("0.6.3", None));
+    s.update.found = Some(Found::preview("0.6.4", None));
     s.update.phase = Phase::Downloading { got: 96_468_992, total: Some(214_958_080) };
 }
 
 pub fn scene_waiting(s: &mut AppState) {
     super::speak::scene_idle(s);
     s.update.kind = Some(Kind::Auto);
-    s.update.found = Some(Found::preview("0.6.3", Some("\n* **Updates window:** every version with its notes.\n")));
+    s.update.found = Some(Found::preview("0.6.4", Some("\n* **Updates window:** every version with its notes.\n")));
 }
 
 pub fn scene_loading(s: &mut AppState) {
