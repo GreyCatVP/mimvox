@@ -1,9 +1,9 @@
 name: CI
 
-# Entry point for the code checks: lint.yml and test.yml run from here. The title check is title.yml.
+# Entry point for every pull request check: lint.yml and test.yml run from here.
 on:
   pull_request:
-    types: [opened, reopened, synchronize]
+    types: [opened, edited, reopened, synchronize]
 
 permissions:
   contents: read
@@ -13,6 +13,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  title:
+    name: Conventional title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|perf|refactor|docs|build|ci|chore|revert'
+          scopes='app|engine|setup|build|ci|docs|release|deps'
+          pattern="^(${types})(\((${scopes})\))?!?: [A-Za-z0-9\`].*[^.]$"
+          echo "Title: $TITLE"
+          if ! [[ "$TITLE" =~ $pattern ]]; then
+            echo "::error::The title must look like 'type(scope): summary', for example 'fix(app): keep the player bar on Stop'."
+            echo "Types: ${types//|/, }. Scopes (optional): ${scopes//|/, }."
+            echo "The summary has no full stop at the end. See CONTRIBUTING.md, 'Commit messages'."
+            exit 1
+          fi
+
   changes:
     name: Changes
     runs-on: ubuntu-latest
