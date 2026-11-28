@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import os
 import re
 import tomllib
+from collections.abc import MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .registry import EngineError
+
+MIOPEN_FIND_MODE = "MIOPEN_FIND_MODE"
+MIOPEN_FIND_WITHOUT_TIMING = "FAST"
 
 
 def load_runtime(path: str | Path) -> dict[str, Any]:
@@ -45,6 +50,11 @@ def backend(runtime: dict[str, Any]) -> str:
 def vendor(runtime: dict[str, Any]) -> str:
     """ROCm torch also uses the ``cuda`` backend: this tells ``nvidia`` from ``amd`` (else ``""``)."""
     return str(runtime.get("device", {}).get("vendor", "")).lower()
+
+
+def skip_miopen_timing(runtime: dict[str, Any], environ: MutableMapping[str, str] = os.environ) -> None:
+    if backend(runtime) == "cuda" and vendor(runtime) == "amd":
+        environ.setdefault(MIOPEN_FIND_MODE, MIOPEN_FIND_WITHOUT_TIMING)
 
 
 @dataclass(frozen=True)

@@ -6,6 +6,26 @@ All numbers below were measured on one speaker (the developer) and one machine (
 The speech model is **OmniVoice** (k2-fsa) since the multilingual release; it replaced IndexTTS-2.5 after the
 head-to-head below. The IndexTTS numbers further down are kept for reference ("Earlier: IndexTTS-2.5").
 
+## AMD GPUs
+
+On an AMD GPU PyTorch computes convolutions through MIOpen, which by default runs and times every method it has for
+each convolution shape it has not seen. The shapes follow the length of the segment, so every segment of a new length
+paid for the timing, and a book is mostly new lengths. The engine sets `MIOPEN_FIND_MODE=FAST` on an AMD GPU (unless
+the variable is already set): MIOpen then takes the method its own estimate ranks first.
+
+Measured on Arch Linux, **AMD RX 9070 XT, 16 GB**, torch 2.11 (ROCm 7.2), through `mimvox-server`, one Book chapter
+of new English text (82 s of speech), an untrained voice, an empty MIOpen find database:
+
+| `MIOPEN_FIND_MODE` | Time for 1 s of speech |
+| --- | --- |
+| not set (MIOpen's default) | 1.19 s |
+| `NORMAL` | 1.18 s |
+| `HYBRID` | 1.19 s |
+| **`FAST`** | **0.14 s** |
+
+A second chapter of new text (127 s of speech) with `FAST`: 0.15 s. On this card MIOpen has two methods for these
+shapes, `Gemm` and `ConvDirectNaive`; the timing always chose `Gemm`, and so does `FAST`.
+
 ## Multilingual speech (OmniVoice)
 
 ### How the model was chosen
