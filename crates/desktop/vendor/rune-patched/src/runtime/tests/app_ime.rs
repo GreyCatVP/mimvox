@@ -87,3 +87,28 @@ fn without_on_ime_an_ime_cursor_hears_nothing() {
     press(&mut rt, Key::Enter);
     assert_eq!(rt.state.log, ["key Enter"], "nothing composing holds Return back");
 }
+
+#[test]
+fn an_empty_preedit_with_nothing_composed_leaves_the_scroll_where_the_user_put_it() {
+    let view = |s: &TextEdit, _: &mut Cx<TextEdit>| {
+        col().key("viewport").size(300.0, 200.0).scroll(ScrollSpec { stick_bottom: false }).children([
+            text_input(s, TextStyle::new(14.0, 400.0)).key("field").size(200.0, 30.0).on_edit(|s: &mut TextEdit| s),
+            el().key("rest").size(300.0, 1000.0),
+        ])
+    };
+    let mut field = TextEdit::new("line");
+    field.focused = true;
+    let mut rt = Runtime::new(field, view, (300.0, 200.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    rt.wheel(100.0, 100.0, -400.0);
+    rt.frame(0.0);
+    let offset = |rt: &Runtime<TextEdit>| rt.scrolls.values().next().unwrap().offset;
+    assert_eq!(offset(&rt), 400.0);
+    rt.ime(Ime::Preedit(String::new(), None));
+    rt.frame(0.0);
+    assert_eq!(offset(&rt), 400.0, "the field scrolled away stays away");
+    rt.ime(Ime::Commit("s".into()));
+    rt.frame(0.0);
+    assert_eq!(rt.state.text, "lines");
+    assert_eq!(offset(&rt), 0.0, "typing brings the caret back");
+}

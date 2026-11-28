@@ -603,7 +603,8 @@ mod tests {
         let second = lock_data_dir(&dir).unwrap_err().to_string();
         assert!(second.contains("already running"), "{second}");
         drop(first);
-        assert!(lock_data_dir(&dir).unwrap().is_some());
+        // A child that a parallel test forks keeps a copy of the descriptor, and so the lock, until it execs.
+        wait_for("the lock to be free", || lock_data_dir(&dir).is_ok_and(|l| l.is_some()));
         fs::remove_dir_all(&dir).unwrap();
     }
 
