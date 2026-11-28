@@ -356,6 +356,7 @@ def _prepare_data_dir(data: config.DataDir) -> None:
 
 async def serve(runtime_path: str, data_dir: str, out: BinaryIO, inp: BinaryIO) -> int:
     runtime = config.load_runtime(runtime_path)
+    config.skip_miopen_timing(runtime)
     data = config.DataDir(await aio.run_io(Path(data_dir).absolute))
     server = Server(out, runtime, data.root)
     await aio.run_io(_prepare_data_dir, data)
