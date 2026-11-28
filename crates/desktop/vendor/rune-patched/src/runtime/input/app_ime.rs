@@ -29,7 +29,10 @@ impl<S: 'static> Runtime<S> {
     pub(super) fn run_ime(&mut self, ev: Ime, one: &mut Tx) -> bool {
         let app = self.app_ime.composing() || matches!(ev, Ime::Enabled | Ime::Disabled) || self.focused_input().is_none();
         let active = self.composing() || matches!(&ev, Ime::Preedit(s, _) | Ime::Commit(s) if !s.is_empty());
-        let ran = if app { self.app_ime_event(&ev, one) } else { self.with_focused(|e| e.ime(&ev), one) };
+        // PATCH: Wayland's text input sends an empty preedit after every cursor-area update; with nothing composed it
+        // edits nothing, and following the caret on it pulled each scroll of the field's viewport back.
+        let idle = !active && matches!(ev, Ime::Preedit(..));
+        let ran = if app { self.app_ime_event(&ev, one) } else if idle { false } else { self.with_focused(|e| e.ime(&ev), one) };
         // The key that confirmed or cancelled a composition comes back up unheard.
         if ran && active { self.key_releases.ime_took_key(); }
         ran

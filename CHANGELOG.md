@@ -5,6 +5,8 @@
 * **AMD GPUs on Linux read new text about eight times faster:** text the card had not read before took about as long
   to read as to hear (1.19 s for a second of speech on an RX 9070 XT); it now takes 0.14 s, the speed of an NVIDIA
   card. Mimvox starts its engine with `MIOPEN_FIND_MODE=FAST`; a value you set yourself is kept.
+* **Redub's transcript scrolls while a line is being edited** (Linux, Wayland): the list no longer jumps back to the
+  focused line on every scroll step; it still brings the line into view when you click it, press Tab or type.
 * **Voices made from files** are in the language spoken or sung in them: Record listens to several stretches of the
   cleaned speech and sets the voice's language from them, instead of using the reading language. A Chinese music video
   no longer makes a voice *recorded in Spanish*; the result card says *Language: Chinese (heard in the files)*.

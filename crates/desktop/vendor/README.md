@@ -135,3 +135,13 @@ is brought forward too.
 
 Touched: `src/open_url/instance.rs`, `src/window.rs`, `src/window/app_events.rs`, `src/window/any_host.rs`. Lines are
 marked `PATCH`.
+
+### Patch 11: a focused text field does not hold its scroll view (Wayland)
+
+Rune moves the input method's cursor area to the caret on every frame, and on Wayland winit answers each move
+(`set_cursor_rectangle` + `commit`, then the compositor's `done`) with an empty `Ime::Preedit`. Rune treated that as an
+edit of the focused field and scrolled its viewport to show the caret again, so while a field had focus the list it
+was in snapped back on every scroll step (Redub's transcript). An empty preedit with nothing composed is now ignored
+(`run_ime`); a composition that ends still clears its preedit, and typing still brings the caret into view.
+
+Touched: `src/runtime/input/app_ime.rs` (+ a test in `src/runtime/tests/app_ime.rs`). Lines are marked `PATCH`.
