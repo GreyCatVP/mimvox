@@ -145,15 +145,20 @@ def test_ass_document():
     head, events = doc.split("[Events]")
     assert "PlayResX: 1280\nPlayResY: 720\n" in head
     style = dict(zip(head.split("\nFormat: ")[1].split("\n")[0].split(", "), head.split("\nStyle: ")[1].split(",")))
-    assert style["Alignment"] == "7"
     assert style["Fontsize"] == str(round(720 * 0.055))
     assert style["PrimaryColour"] == "&H00FFFFFF"
-    lines = events.strip().splitlines()
-    assert lines[1].startswith("Dialogue: 0,0:00:00.30,0:01:01.25,Default,,0,0,0,,{\\fad(0,500)}Hi \\{there\\} ")
-    assert lines[1].endswith("a\\\u200bN {\\1a&HFF&\\t(0,200,\\1a&H00&)}b")
-    assert style["BorderStyle"] == "3"
-    assert lines[2].startswith("Dialogue: 0,1:01:00.80,1:01:02.00,")
-    assert "Alignment" in head and ",1," in subtitles.ass(cues, 1280, 720, "bottom").split("\nStyle: ")[1]
+    lines = events.strip().splitlines()[1:]
+    boxes = [ln for ln in lines if ln.startswith("Dialogue: 0,")]
+    texts = [ln for ln in lines if ln.startswith("Dialogue: 1,")]
+    assert len(boxes) == len(texts) and boxes
+    assert all("\\p1}m " in b and " b " in b and "\\1a&H80&" in b for b in boxes)
+    assert texts[0].startswith("Dialogue: 1,0:00:00.30,0:01:01.25,Default,,0,0,0,,{\\an7\\pos(")
+    assert "\\fad(0,600)}Hi \\{there\\} " in texts[0]
+    assert texts[0].endswith("a\\\u200bN {\\1a&HFF&\\t(0,300,0.5,\\1a&H00&)}b")
+    assert texts[-1].startswith("Dialogue: 1,1:01:00.80,1:01:02.00,")
+    top_y = int(texts[0].split("\\pos(")[1].split(",")[1].split(")")[0])
+    bottom = subtitles.ass(cues, 1280, 720, "bottom").split("[Events]")[1].strip().splitlines()[2]
+    assert top_y < 100 < int(bottom.split("\\pos(")[1].split(",")[1].split(")")[0])
 
 
 def test_escape_flattens_newlines():

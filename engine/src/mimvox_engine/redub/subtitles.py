@@ -4,6 +4,7 @@ import difflib
 import math
 import os
 import re
+import subprocess
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -21,11 +22,11 @@ MAX_LINES = 2
 GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
 CLEAR_S = 3.0  # rolling captions stay on screen through a shorter pause, as on YouTube
-FADE_IN_S = 0.2
-ROLL_S = 0.25
+FADE_IN_S = 0.3
+ROLL_S = 0.35
 LEAD_S = 0.2  # a word shows this much before it is said, fully faded in as it is heard
-FADE_OUT_S = 0.5
-FRAME_S = 0.04  # a picture made of stills gets frames this far apart while a caption fades
+FADE_OUT_S = 0.6
+FRAME_S = 0.02  # a picture made of stills gets frames this far apart (50 fps) while a caption moves
 
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+|(?<=[。！？])")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[，、；：])|\s+(?=[—–]\s)")
@@ -282,30 +283,84 @@ def change_times(items: list[Cue]) -> list[float]:
     return sorted(times)
 
 
-def _events(shown: list[Cue], x: int, y: int, line_px: int, top: bool) -> list[tuple[float, float, str]]:
-    """ASS events of rolling captions: the newest word fades in; when a line starts, the text slides up a line and the
-    line that leaves drifts up and fades; a caption fades out when it clears. (x, y) is where the block is anchored:
-    its bottom left corner, or its top left one for captions at the top."""
+def _events(
+    shown: list[Cue], measure: _Measure, left: float, anchor: float, top: bool
+) -> list[tuple[int, float, float, str]]:
+    """ASS events (layer, start, end, text) of rolling captions, each line placed by hand on a rounded half-transparent
+    box: the newest word fades in and its box widens; when a line starts, lines slide up a row and the one that leaves
+    drifts up and fades; a caption fades out when it clears."""
+    size = measure.size
+    pad_x, pad_y = round(size * 0.32), round(size * 0.1)
+    box_h = size + 2 * pad_y
+    pitch = box_h + round(size * 0.14)
+    radius = box_h * 0.32
     fade_in, roll, fade_out = (round(s * 1000) for s in (FADE_IN_S, ROLL_S, FADE_OUT_S))
-    out: list[tuple[float, float, str]] = []
+    ease = f"\\t(0,{fade_in},0.5,"
+
+    def row_y(row: int, rows: int) -> float:
+        """Top of the box of a line: rows count from the anchored edge."""
+        return anchor + row * pitch if top else anchor - box_h - (rows - 1 - row) * pitch
+
+    def put(y0: float, y1: float, x: float) -> str:
+        return f"\\move({x:.0f},{y0:.0f},{x:.0f},{y1:.0f},0,{roll})" if y0 != y1 else f"\\pos({x:.0f},{y1:.0f})"
+
+    out: list[tuple[int, float, float, str]] = []
     for i, c in enumerate(shown):
-        lines = [escape(ln) for ln in c.lines]
-        head, _, word = lines[-1].rpartition(" ")
-        fade = f"{{\\1a&HFF&\\t(0,{fade_in},\\1a&H00&)}}"
-        lines[-1] = f"{head} {fade}{word}" if head else f"{fade}{word}"
-        tags = f"\\fad(0,{fade_out})" if _clears(shown, i) else ""
         before = shown[i - 1] if i and not _clears(shown, i - 1) else None
         rolled = before is not None and len(c.lines) == 2 and c.lines[0] == before.lines[-1]
-        if rolled and (not top or len(before.lines) == 2):
-            tags += f"\\move({x},{y + line_px},{x},{y},0,{roll})"
-        elif rolled or before is not None:
-            tags += f"\\pos({x},{y})"
-        out.append((c.start, c.end, (f"{{{tags}}}" if tags else "") + "\\N".join(lines)))
+        clear = f"\\fad(0,{fade_out})" if _clears(shown, i) else ""
+        rows = len(c.lines)
+        for j, line in enumerate(c.lines):
+            y1 = row_y(j, rows)
+            last = j == rows - 1
+            moving = rolled and (not top or len(before.lines) == 2)
+            if rolled and j == 0:
+                y0 = row_y(len(before.lines) - 1, len(before.lines))
+            elif moving and last:
+                y0 = y1 + pitch
+            elif before is not None and not rolled:
+                y0 = row_y(j, len(before.lines)) if j < len(before.lines) else y1
+            else:
+                y0 = y1
+            w_new = measure(line) + 2 * pad_x
+            box = f"\\an7{put(y0, y1, left - pad_x)}\\bord0\\shad0\\1c&H000000&"
+            text = escape(line)
+            if last:
+                head, _, word = line.rpartition(" ")
+                start_new = not head or (rolled and j == rows - 1)
+                w_old = measure(head) + 2 * pad_x if head else 0.0
+                if start_new and not head:
+                    box += f"\\1a&HFF&{ease}\\1a&H80&)"
+                else:
+                    scale = max(min(w_old / w_new * 100, 100), 1)
+                    box += f"\\1a&H80&\\org({left - pad_x:.0f},0)\\fscx{scale:.1f}{ease}\\fscx100)"
+                fade = f"{{\\1a&HFF&{ease}\\1a&H00&)}}"
+                text = f"{escape(head)} {fade}{escape(word)}" if head else f"{fade}{escape(word)}"
+            else:
+                box += "\\1a&H80&"
+            out.append((0, c.start, c.end, f"{{{box}{clear}\\p1}}{_rounded(w_new, box_h, radius)}{{\\p0}}"))
+            out.append((1, c.start, c.end, f"{{\\an7{put(y0 + pad_y, y1 + pad_y, left)}{clear}}}{text}"))
         if rolled and len(before.lines) == 2:
-            gone = escape(before.lines[0])
-            ya = y - line_px if not top else y
-            leave = f"{{\\move({x},{ya},{x},{ya - line_px},0,{roll})\\fad(0,{roll})}}"
-            out.append((c.start, c.start + ROLL_S, leave + gone))
+            gone = before.lines[0]
+            y0 = row_y(0, 2)
+            leave = f"{put(y0, y0 - pitch, left - pad_x)}\\fad(0,{roll})"
+            w = measure(gone) + 2 * pad_x
+            out.append(
+                (
+                    0,
+                    c.start,
+                    c.start + ROLL_S,
+                    f"{{\\an7{leave}\\bord0\\shad0\\1c&H000000&\\1a&H80&\\p1}}{_rounded(w, box_h, radius)}{{\\p0}}",
+                )
+            )
+            out.append(
+                (
+                    1,
+                    c.start,
+                    c.start + ROLL_S,
+                    f"{{\\an7{put(y0 + pad_y, y0 + pad_y - pitch, left)}\\fad(0,{roll})}}{escape(gone)}",
+                )
+            )
     return out
 
 
@@ -316,6 +371,79 @@ def font_name(language: str | None, platform: str = sys.platform) -> str:
     if cjk is not None:
         return cjk[0] if platform == "win32" else cjk[1] if platform == "darwin" else cjk[2]
     return _FONTS.get(platform, _LINUX_FONT)
+
+
+_FONT_FILES = {
+    "win32": {
+        "Arial": "arial.ttf",
+        "Microsoft YaHei": "msyh.ttc",
+        "Microsoft JhengHei": "msjh.ttc",
+        "Yu Gothic": "YuGothR.ttc",
+        "Malgun Gothic": "malgun.ttf",
+    },
+    "darwin": {
+        "Helvetica Neue": "/System/Library/Fonts/HelveticaNeue.ttc",
+        "PingFang SC": "/System/Library/Fonts/PingFang.ttc",
+        "PingFang TC": "/System/Library/Fonts/PingFang.ttc",
+        "Hiragino Sans": "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+        "Apple SD Gothic Neo": "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+    },
+}
+
+
+def _font_file(name: str) -> str | None:
+    if sys.platform == "win32":
+        f = _FONT_FILES["win32"].get(name)
+        return str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts" / f) if f else None
+    if sys.platform == "darwin":
+        return _FONT_FILES["darwin"].get(name)
+    try:
+        out = subprocess.run(
+            ["fc-match", "-f", "%{file}", name], check=False, capture_output=True, text=True, timeout=5
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.strip() or None
+
+
+class _Measure:
+    """Widths of text in pixels as libass draws it at an ASS font size (the cell height, not the em); an estimate
+    when the font or Pillow is missing."""
+
+    def __init__(self, name: str, size: int) -> None:
+        self.size = size
+        self.font = None
+        try:
+            from PIL import ImageFont
+
+            path = _font_file(name)
+            if path and Path(path).is_file():
+                probe = ImageFont.truetype(path, 100)
+                ascent, descent = probe.getmetrics()
+                self.font = ImageFont.truetype(path, max(round(size * 100 / (ascent + descent)), 1))
+        except Exception:
+            self.font = None
+
+    def __call__(self, text: str) -> float:
+        if self.font is not None:
+            return float(self.font.getlength(text))
+        return width(text) * self.size * 0.4
+
+
+def _rounded(w: float, h: float, r: float) -> str:
+    k = r * 0.4477  # 1 - 0.5523: a quarter circle as one cubic Bezier
+    path = [
+        ("m", r, 0),
+        ("l", w - r, 0),
+        ("b", w - k, 0, w, k, w, r),
+        ("l", w, h - r),
+        ("b", w, h - k, w - k, h, w - r, h),
+        ("l", r, h),
+        ("b", k, h, 0, h - k, 0, h - r),
+        ("l", 0, r),
+        ("b", 0, k, k, 0, r, 0),
+    ]
+    return " ".join(f"{cmd} " + " ".join(f"{v:.1f}" for v in pts) for cmd, *pts in path)
 
 
 def _time(t: float) -> str:
@@ -330,20 +458,22 @@ def escape(text: str) -> str:
 
 def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom", language: str | None = None) -> str:
     size = max(round(min(height_px, width_px * 0.65) * 0.055), 12)  # 0.65: a full line still fits a portrait video
-    box = round(size * 0.18, 1)
     margin_v = round(height_px * 0.05)
-    margin_h = round(width_px * 0.06)
-    # Lines grow from a fixed left edge, as on YouTube: a centred line would shift with every word. The edge is where
-    # a full line (LINE_UNITS at about half an em each) starts when centred.
-    left = max(margin_h, round((width_px - LINE_UNITS * size * 0.5) / 2))
+    font = font_name(language)
+    measure = _Measure(font, size)
+    shown = rollup(items)
+    widest = max((measure(ln) for c in shown for ln in c.lines), default=0.0)
+    # Lines grow from one left edge, as on YouTube (a centred line would shift with every word); the widest line of
+    # the video is centred.
+    left = max(round(width_px * 0.04), round((width_px - widest) / 2))
     style = [
         ("Name", "Default"),
-        ("Fontname", font_name(language)),
+        ("Fontname", font),
         ("Fontsize", size),
         ("PrimaryColour", "&H00FFFFFF"),
         ("SecondaryColour", "&H000000FF"),
-        ("OutlineColour", "&H40000000"),
-        ("BackColour", "&H40000000"),
+        ("OutlineColour", "&H80000000"),
+        ("BackColour", "&H00000000"),
         ("Bold", 0),
         ("Italic", 0),
         ("Underline", 0),
@@ -352,12 +482,12 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         ("ScaleY", 100),
         ("Spacing", 0),
         ("Angle", 0),
-        ("BorderStyle", 3),
-        ("Outline", f"{box:g}"),
+        ("BorderStyle", 1),
+        ("Outline", f"{round(size * 0.025, 1):g}"),
         ("Shadow", 0),
-        ("Alignment", 7 if position == "top" else 1),
+        ("Alignment", 7),
         ("MarginL", left),
-        ("MarginR", margin_h),
+        ("MarginR", round(width_px * 0.04)),
         ("MarginV", margin_v),
         ("Encoding", 1),
     ]
@@ -366,7 +496,7 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         "ScriptType: v4.00+",
         f"PlayResX: {width_px}",
         f"PlayResY: {height_px}",
-        "WrapStyle: 0",
+        "WrapStyle: 2",
         "ScaledBorderAndShadow: yes",
         "YCbCr Matrix: None",
         "",
@@ -378,10 +508,10 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     top = position == "top"
-    anchor_y = margin_v if top else height_px - margin_v
+    anchor = margin_v if top else height_px - margin_v
     events = [
-        f"Dialogue: 0,{_time(a)},{_time(b)},Default,,0,0,0,,{text}"
-        for a, b, text in _events(rollup(items), left, anchor_y, round(size * 1.25), top)
+        f"Dialogue: {layer},{_time(a)},{_time(b)},Default,,0,0,0,,{text}"
+        for layer, a, b, text in _events(shown, measure, left, anchor, top)
     ]
     return "\n".join([*head, *events]) + "\n"
 

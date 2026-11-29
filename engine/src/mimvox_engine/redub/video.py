@@ -406,7 +406,7 @@ def mux_command(
     if attempt.picture is not None and files is not None:
         name = attempt.picture[0]
         tail = f",{media.encoder_format(name)}" if name in media.HARDWARE_H264 else ""
-        graph = f"[0:V:0]subtitles=filename={subtitles.filter_path(files.ass)}{tail}[v]"
+        graph = f"[0:V:0]{media.caption_fps(source)}subtitles=filename={subtitles.filter_path(files.ass)}{tail}[v]"
         picture = ["-filter_complex", graph, "-map", "[v]", "-c:v", name, *attempt.picture[1]]
         decode = media.HWACCEL
     else:

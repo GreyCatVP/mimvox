@@ -325,7 +325,7 @@ def reencode_command(
     audio: Encoder | None,
     ass: Path | None = None,
 ) -> list[str | Path]:
-    burn = f"subtitles=filename={subtitles.filter_path(ass)}," if ass else ""
+    burn = f"{media.caption_fps(source)}subtitles=filename={subtitles.filter_path(ass)}," if ass else ""
     graph = f"[0:V:0]scale=trunc(iw/2)*2:trunc(ih/2)*2,{burn}{media.encoder_format(picture[0])}[v]"
     return [
         exe,

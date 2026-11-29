@@ -419,6 +419,37 @@ def _ffmpeg_lists() -> tuple[set[str], set[str], set[str], str]:
 
 
 VAAPI_DEVICE = "/dev/dri/renderD128"
+
+
+def caption_fps(path: str | Path) -> str:
+    """``fps=N,`` that doubles a picture under 50 fps (each frame shown twice, so motion is unchanged), for burned
+    captions that fade and slide smoothly; empty when the rate is unknown or already high."""
+    exe = ffprobe_path()
+    if not exe:
+        return ""
+    try:
+        res = _run(
+            [
+                exe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=r_frame_rate",
+                "-of",
+                "csv=p=0",
+                path,
+            ],
+            30,
+        )
+        num, _, den = res.stdout.decode().strip().partition("/")
+        rate = float(num) / float(den or 1)
+    except (EngineError, ValueError, ZeroDivisionError):
+        return ""
+    return f"fps={rate * 2:.6g}," if 0 < rate < 49 else ""
+
+
 HWACCEL = ["-hwaccel", "auto"]  # decoded frames come back to memory, so every software filter still works
 HARDWARE_H264 = ("h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox", "h264_vaapi")
 _hw_lock = threading.Lock()
