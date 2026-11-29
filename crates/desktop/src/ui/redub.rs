@@ -2234,22 +2234,36 @@ fn action_bar(s: &AppState, p: Palette) -> El {
     row().key("bar-idle").w_full().gap(20.0).center_y().child(el().grow(1.0).min_w(0.0).child(voice_line)).child(go)
 }
 
+/// The results made in the chosen mode; a result whose mode is unknown shows in every mode.
+fn shown_results(s: &AppState) -> Vec<&Redub> {
+    s.redub.history.iter().filter(|r| r.mode.is_none_or(|m| m == s.redub.mode)).collect()
+}
+
+pub fn converting(s: &AppState) -> bool {
+    s.screen == Screen::Redub && s.redub.mode == RedubMode::Convert
+}
+
 fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
-    let h = &s.redub.history;
+    let h = shown_results(s);
     let more = super::history::has_older(s, trash::Kind::Redub);
     let head = speak::results_head(s, p, trash::Kind::Redub, h.len(), more, "redub-outfmt");
     let body = if h.is_empty() {
+        let title = match s.redub.mode {
+            RedubMode::Dub => "No dubs yet",
+            RedubMode::Convert => "No converted voices yet",
+            RedubMode::Respeak => "No re-spoken files yet",
+        };
         col().key("redubs-empty").w_full().grow(1.0).justify_center().child(empty_state(
             p,
             &ICON,
-            "No redubs yet",
-            "Finished redubs appear here.",
+            title,
+            "Finished results of this mode appear here.",
         ))
     } else {
         let list = col()
             .w_full()
             .gap(8.0)
-            .children(h.iter().map(|r| history_row(s, p, r)))
+            .children(h.into_iter().map(|r| history_row(s, p, r)))
             .children(more.then(|| super::history::older_button(s, p, trash::Kind::Redub)));
         if own_scroll {
             col()
@@ -2900,6 +2914,7 @@ fn scene_respeak_accent_zero_shot(s: &mut AppState) {
 
 fn scene_trash_confirm(s: &mut AppState) {
     scene_file(s);
+    s.redub.mode = RedubMode::Respeak;
     demo_history(s);
     trash::scene_confirm(s, trash::Kind::Redub, 2);
     playbar::scene_now(
@@ -2958,4 +2973,23 @@ pub fn scenes() -> &'static [super::Scene] {
         ("redub_export_menu", scene_export_menu),
         ("redub_output_menu", scene_output_menu),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn results_follow_the_chosen_mode() {
+        let mut s = AppState::default();
+        demo_history(&mut s);
+        s.redub.history.push(Redub { id: 9, mode: None, ..s.redub.history[0].clone() });
+        let ids = |s: &AppState| shown_results(s).iter().map(|r| r.id).collect::<Vec<_>>();
+        s.redub.mode = RedubMode::Convert;
+        assert_eq!(ids(&s), [1, 9]);
+        s.redub.mode = RedubMode::Respeak;
+        assert_eq!(ids(&s), [2, 9]);
+        s.redub.mode = RedubMode::Dub;
+        assert_eq!(ids(&s), [9]);
+    }
 }

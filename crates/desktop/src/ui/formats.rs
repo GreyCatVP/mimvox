@@ -466,18 +466,9 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
     let quality = segmented(p, "export-quality", &["High", "Standard", "Small"], s.formats.quality.index(), |s, i| {
         pick_quality(s, ExportQuality::from_index(i))
     });
-    let quality_block = col()
-        .w_full()
-        .gap(6.0)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .child(text("Quality").font(ty::LABEL).color(p.text))
-                .child(quality),
-        )
-        .opacity(if lossless_now { 0.4 } else { 1.0 });
+    let quality_block = (!lossless_now).then(|| {
+        row().w_full().center_y().justify_between().child(text("Quality").font(ty::LABEL).color(p.text)).child(quality)
+    });
     let blurb_text = if lossless_now {
         "Lossless: every detail is kept, so quality does not apply.".to_owned()
     } else {
@@ -510,7 +501,7 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
         )
         .child(grid)
         .child(text(blurb_text).font(ty::CAPTION).color(p.text_dim).wrap())
-        .child(quality_block)
+        .children(quality_block)
         .child(row().w_full().justify_between().center_y().child(cancel).child(go));
     let panel = glass_edge(p, panel);
     Some(el().key("export-menu-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim).child(panel))

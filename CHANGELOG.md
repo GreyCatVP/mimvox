@@ -5,6 +5,11 @@
 * **Redub fits the new speech to the original timing again with ffmpeg 8:** ffmpeg 8 lists its filters with two flag
   columns instead of three, so Mimvox found no time-stretch filter (rubberband, atempo) and a clip longer than
   its slot ran on past it.
+* **Redub's results follow the mode:** Translate & dub, Convert voice and Re-speak each list only their own results.
+  A result whose mode is not known (made before results recorded it) shows in all three.
+* **Convert voice's Style panel shows only Voice match:** Speed, Expressiveness and Quality set the speech models, which
+  Convert voice does not use.
+* **Export as hides Quality for WAV, FLAC and AIFF:** a lossless file keeps every detail, so there is nothing to pick.
 
 ## 0.7.0
 
