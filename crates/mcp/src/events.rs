@@ -165,6 +165,27 @@ impl Tracker {
     pub fn job(&self, job: &str) -> Option<JobState> {
         self.inner.jobs.lock().unwrap().map.get(job).cloned()
     }
+
+    /// Records a job its start answer named, so it is known before its first event.
+    pub fn started(&self, job: &str, method: &str) {
+        let mut jobs = self.inner.jobs.lock().unwrap();
+        jobs.seq += 1;
+        let seq = jobs.seq;
+        jobs.map.entry(job.to_string()).or_insert_with(|| JobState {
+            job: job.to_string(),
+            state: State::Running,
+            event: method.to_string(),
+            progress: None,
+            result: None,
+            seq,
+        });
+    }
+
+    /// The latest running job whose last event (or start method) begins with `prefix`, e.g. "train.".
+    pub fn running(&self, prefix: &str) -> Option<JobState> {
+        let jobs = self.inner.jobs.lock().unwrap();
+        jobs.map.values().filter(|s| !s.ended() && s.event.starts_with(prefix)).max_by_key(|s| s.seq).cloned()
+    }
 }
 
 async fn follow(inner: Arc<Inner>) {
@@ -301,5 +322,26 @@ mod tests {
         let p = progress_of(&ev("tts.chunk", Some("job-1"), json!({"index":1})), Some(3.0));
         assert_eq!(p, Some((2.0, Some(3.0), "tts.chunk 2/3".into())));
         assert_eq!(progress_of(&ev("voice.warm", None, json!({"ok":true})), None), None);
+    }
+
+    #[test]
+    fn running_jobs_by_family() {
+        let inner = Inner {
+            api: Arc::new(Api::new("http://127.0.0.1:1", None).unwrap()),
+            jobs: Mutex::new(Jobs { map: HashMap::new(), seq: 0 }),
+            live: broadcast::channel(4).0,
+            conn: watch::channel(Conn { result: Ok(()), attempts: 0 }).0,
+            wake: Notify::new(),
+        };
+        let tracker = Tracker { inner: Arc::new(inner) };
+        tracker.started("job-1", "train.start");
+        assert_eq!(tracker.running("train.").map(|s| s.job), Some("job-1".into()));
+        record(&tracker.inner, &ev("train.progress", Some("job-1"), json!({"pct": 5.0})));
+        tracker.started("job-1", "train.start");
+        assert_eq!(tracker.job("job-1").unwrap().event, "train.progress");
+        record(&tracker.inner, &ev("train.done", Some("job-1"), json!({})));
+        assert!(tracker.running("train.").is_none());
+        tracker.started("job-2", "tts.generate");
+        assert!(tracker.running("train.").is_none());
     }
 }

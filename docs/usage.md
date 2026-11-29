@@ -323,9 +323,9 @@ engine. Only one engine runs per data folder, so the server and the open app can
 ### Use Mimvox from Claude and other AI assistants (MCP)
 
 `mimvox-mcp` lets an AI assistant that speaks the Model Context Protocol (Claude Desktop, Claude Code and others) use
-Mimvox: list your voices, speak text and get the audio back, read a document as an audiobook, make videos, follow
-long jobs, and call any engine method. It only talks to the local API, so **turn on the API** above first (or run
-`mimvox serve` without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
+Mimvox: make and train voices, speak text and get the audio back, read a document as an audiobook, redub and
+subtitle files, make videos, follow long jobs, and call any engine method. It only talks to the local API, so **turn
+on the API** above first (or run `mimvox serve` without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
 non-commercial use only.
 
 It is installed next to the app:
@@ -386,16 +386,24 @@ claude mcp add mimvox -- /path/to/Mimvox.AppImage mcp
 (add `--scope user` to have it in every project). Then ask, for example, "List my Mimvox voices" or "Read this
 paragraph in my voice and save it as MP3".
 
-The tools: `speak` (text in a voice, saved in your results and handed back to the assistant as audio), `list_voices`,
-`design_voice`, `list_design_takes`, `keep_design_take` and `delete_design_take` (a new voice from a description, as
-the Design tab makes it),
-`import_text` and `start_book` (a document read as an audiobook), `book_status`, `pause_book` and `resume_book`,
-`job_status` and `wait_job` (long jobs, with progress), `export_video` (a video of a result, or of book chapters
-joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter
-marks), `subtitle_video` (Redub's Video with subtitles in one call: transcribed unless you give the lines; photos over an
-audio file), `dub_video`
-(Redub's Translate & dub with the video as the result), `upload_file` and `download_file` (files to and from the
-computer that runs Mimvox), and `engine_call` for every other engine method, from making a voice to training it.
+The tools:
+
+| Tool | What it does |
+| --- | --- |
+| `list_voices`, `speak` | your voices; text in a voice, saved in your results and handed back to the assistant as audio |
+| `create_voice` | a new voice from recordings you already have (audio or video files), as Record makes it, or from a voice bundle |
+| `voice_recordings` | a voice's recordings: list them, add more files, remove one |
+| `manage_voice` | rename a voice, delete it, or export it as a voice bundle |
+| `train_voice` | train a voice (start, pause, resume, cancel, status) for a closer likeness |
+| `design_voice`, `list_design_takes`, `keep_design_take`, `delete_design_take` | a new voice from a description, as the Design tab makes it |
+| `import_text`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook |
+| `transcribe` | the speech of a file as timed lines, optionally translated |
+| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Video with subtitles (photos over an audio file), each in one call |
+| `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |
+| `list_results`, `export_audio`, `delete_result` | your saved results: list them, save one in another format, delete one |
+| `job_status`, `wait_job` | long jobs (books, training), with progress |
+| `upload_file`, `download_file` | files to and from the computer that runs Mimvox |
+| `engine_call` | every other engine method |
 
 - **Token.** On this computer `mimvox-mcp` finds the API's token by itself (`api/token` in your data folder), so
   **Require token** may be on. For another address, or a token kept elsewhere, give it as an environment variable:

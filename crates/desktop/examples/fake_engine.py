@@ -109,6 +109,14 @@ def tts_job(data_dir, job, params):
 
 def import_voice(params):
     """Like the engine's, without audio work: a model file that is not a zip is refused as not a voice model."""
+    if params.get("bundle"):
+        bundle = Path(params["bundle"])
+        if not bundle.is_file():
+            raise KeyError(str(bundle))
+        source = json.loads(bundle.read_bytes()[2:])
+        v = {**source, "id": f"v{len(VOICES) + 1}", "name": params.get("name") or source["name"], "parts": 0}
+        VOICES.append(v)
+        return v
     for key in ("rvc_model", "rvc_index", "reference_path"):
         if params.get(key) and not Path(params[key]).is_file():
             raise KeyError(f"{key}: file not found: {params[key]}")
@@ -138,6 +146,14 @@ def import_voice(params):
 
 
 class BadRequest(Exception):
+    pass
+
+
+class Busy(Exception):
+    pass
+
+
+class Paused(Exception):
     pass
 
 
@@ -246,8 +262,10 @@ def redub_result(data_dir, job_params, fields):
     out.mkdir(parents=True, exist_ok=True)
     stem = f"redub_{time.time_ns()}"
     write_tone(out / f"{stem}.wav", 1.0, 330)
-    video = out / f"{stem}.mp4"
-    video.write_bytes(b"fake video")
+    video = None
+    if job_params.get("output") == "video" or job_params.get("mode") == "subtitles":
+        video = out / f"{stem}.mp4"
+        video.write_bytes(b"fake video")
     audio = str((out / f"{stem}.wav").absolute())
     burned = bool(job_params.get("subtitles")) or job_params.get("mode") == "subtitles"
     lines = len(job_params.get("segments") or [{}, {}]) if burned else 0
@@ -257,8 +275,8 @@ def redub_result(data_dir, job_params, fields):
         "format": "wav",
         "duration_s": 1.0,
         "elapsed_s": 0.3,
-        "output": "video",
-        "video_path": str(video.absolute()),
+        "output": "video" if video else "audio",
+        "video_path": str(video.absolute()) if video else None,
         "subtitles_burned": burned,
         "subtitle_lines": lines,
         **fields,
@@ -266,9 +284,203 @@ def redub_result(data_dir, job_params, fields):
 
 
 TRANSCRIPT = [
-    {"index": 0, "start": 0.0, "end": 1.0, "text": "Hello there."},
-    {"index": 1, "start": 1.2, "end": 2.0, "text": "Goodbye."},
+    {
+        "index": 0,
+        "start": 0.0,
+        "end": 1.0,
+        "text": "Hello there.",
+        "words": [[0.0, 0.4, "Hello"], [0.5, 1.0, "there."]],
+    },
+    {"index": 1, "start": 1.2, "end": 2.0, "text": "Goodbye.", "words": [[1.2, 2.0, "Goodbye."]]},
 ]
+DATASETS = {}
+TRAINING = {}
+
+
+def redub_render(data_dir, params):
+    mode = params.get("mode")
+    if mode in ("subtitles", "respeak") and not params.get("segments"):
+        raise BadRequest(f"{mode} needs 'segments'")
+    fields = {"mode": mode, "language": params.get("language")}
+    if mode == "subtitles":
+        fields["segments"] = params["segments"]
+    else:
+        voice = next((v for v in VOICES if v["id"] == params.get("voice_id")), None)
+        if voice is None:
+            raise KeyError("voice")
+        if mode == "convert" and not voice["trained"]:
+            raise BadRequest("This voice has no trained voice-conversion model")
+        if mode not in ("convert", "respeak"):
+            raise BadRequest(f"unknown mode {mode}")
+    return later("redub", "encode", lambda: ("redub.done", redub_result(data_dir, params, fields)))
+
+
+def voice_of(params, key="id"):
+    voice = next((v for v in VOICES if v["id"] == params.get(key)), None)
+    if voice is None:
+        raise KeyError(params.get(key))
+    return voice
+
+
+def summary_of(voice):
+    parts = DATASETS.get(voice["id"], {})
+    minutes = sum(parts.values()) / 60
+    return {
+        "total_minutes": minutes,
+        "usable_minutes": minutes,
+        "parts": [{"index": i, "duration_s": d, "verdict": "ok", "issues": []} for i, d in sorted(parts.items())],
+        "level": "trainable" if minutes >= 3 else "zero_shot" if parts else "too_short",
+        "message": "fake",
+        "recommended_epochs": 300 if minutes >= 3 else 0,
+        "has_reference": bool(parts),
+    }
+
+
+def media_combine(data_dir, params):
+    """Joins the readable WAVs; "auto" hears Ukrainian, which an empty voice takes."""
+    paths = params.get("paths")
+    if not isinstance(paths, list) or not paths:
+        raise BadRequest("'paths' must be a non-empty list")
+    used = [p for p in paths if Path(p).is_file()]
+    skipped = [{"name": Path(p).name, "path": p, "reason": "not found"} for p in paths if p not in used]
+    if not used:
+        raise BadRequest("None of the files has usable speech.")
+    total = sum(wav_seconds(p) for p in used)
+    out = data_dir / "tmp" / "combined"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"combined_{time.time_ns()}.wav"
+    write_tone(path, total, 220)
+    language, language_set = None, False
+    if params.get("language") == "auto":
+        language = "uk"
+        voice = next((v for v in VOICES if v["id"] == params.get("voice_id")), None)
+        if voice is not None and not DATASETS.get(voice["id"]):
+            voice["language"], language_set = language, True
+    files = [
+        {"name": Path(p).name, "duration_s": wav_seconds(p), "truncated": False, "music_removed": False} for p in used
+    ]
+    return {
+        "path": str(path.absolute()),
+        "duration_s": total,
+        "files": files,
+        "skipped": skipped,
+        "unused": [],
+        "language": language,
+        "language_set": language_set,
+        "music_removed": False,
+        "music_files": 0,
+        "music_reason": "turned off" if params.get("remove_music") is False else None,
+    }
+
+
+def dataset_add(params):
+    voice = voice_of(params, "voice_id")
+    if not Path(params["path"]).is_file():
+        raise KeyError(params["path"])
+    parts = DATASETS.setdefault(voice["id"], {})
+    parts[int(params["part_index"])] = wav_seconds(params["path"])
+    voice["parts"], voice["dataset_minutes"] = len(parts), sum(parts.values()) / 60
+    part = {"index": int(params["part_index"]), "duration_s": parts[int(params["part_index"])], "verdict": "ok"}
+    return {"part": {**part, "issues": []}, "summary": summary_of(voice)}
+
+
+def train_job(voice, job, start_epoch, total):
+    run = TRAINING[voice["id"]]
+    for epoch in range(start_epoch, total + 1):
+        time.sleep(0.15)  # pretend to train an epoch
+        if job in CANCELLED:
+            TRAINING.pop(voice["id"], None)
+            voice["training_paused"] = None
+            send({"event": "train.error", "job": job, "data": {"code": "cancelled", "message": "cancelled"}})
+            return
+        if run.get("pause"):
+            run["pause"] = False
+            TRAINING.pop(voice["id"], None)
+            voice["training_paused"] = {"epoch": epoch - 1, "total_epochs": total, "paused_at": "now"}
+            paused = {"voice_id": voice["id"], "epoch": epoch - 1, "total_epochs": total, "reached_epoch": epoch - 1}
+            send({"event": "train.paused", "job": job, "data": {**paused, "paused_at": "now"}})
+            return
+        pct = 15 + 80 * epoch / total
+        progress = {"stage": "train", "epoch": epoch, "total_epochs": total, "pct": pct, "eta_s": None}
+        send({"event": "train.progress", "job": job, "data": progress})
+    TRAINING.pop(voice["id"], None)
+    voice.update(trained=True, trained_epochs=total, training_paused=None)
+    send({"event": "train.done", "job": job, "data": {"voice_id": voice["id"], "epochs": total, "elapsed_s": 1.0}})
+
+
+def train_start(params, resume):
+    voice = voice_of(params, "voice_id")
+    paused = voice.get("training_paused")
+    if TRAINING:
+        raise Busy("A training is running")
+    if resume:
+        if not paused:
+            raise BadRequest("no paused training")
+        start, total = paused["epoch"] + 1, paused["total_epochs"]
+    else:
+        if paused and not params.get("restart"):
+            raise Paused(f"A training of this voice is paused at epoch {paused['epoch']} of {paused['total_epochs']}.")
+        if not DATASETS.get(voice["id"]) and not voice["trained"]:
+            raise BadRequest("too little dataset")
+        start, total = 1, int(params.get("epochs") or 4)
+        voice["training_paused"] = None
+    job = next_job()
+    TRAINING[voice["id"]] = {"job": job}
+    threading.Thread(target=train_job, args=(voice, job, start, total), daemon=True).start()
+    return {"job": job}
+
+
+def train_control(params, method):
+    if params.get("voice_id") and method == "train.cancel":
+        voice = voice_of(params, "voice_id")
+        voice["training_paused"] = None
+        return {}
+    run = next((r for r in TRAINING.values() if r["job"] == params.get("job")), None)
+    if run is None:
+        raise KeyError(params.get("job"))
+    if method == "train.pause":
+        run["pause"] = True
+        return {"pausing": True}
+    CANCELLED.add(params["job"])
+    return {}
+
+
+def audio_export(params):
+    src = Path(params["path"])
+    if not src.is_file():
+        raise KeyError(str(src))
+    fmt = params["format"]
+    dest = Path(params["dest"]) if params.get("dest") else src.with_suffix(f".{fmt}")
+    if dest == src:
+        dest = src.with_name(f"{src.stem}_export.{fmt}")
+    shutil.copyfile(src, dest)
+    return {"path": str(dest), "size_bytes": dest.stat().st_size}
+
+
+def outputs_delete(data_dir, params):
+    path = Path(params["path"])
+    out = (data_dir / "outputs").absolute()
+    if not path.is_absolute() or path.parent != out:
+        raise BadRequest("only results in <data>/outputs can be deleted")
+    deleted = []
+    for p in sorted(out.glob(f"{path.stem}.*")):
+        p.unlink()
+        deleted.append(str(p))
+    return {"deleted": deleted}
+
+
+def voices_export(data_dir, params):
+    voice = voice_of(params)
+    dest = Path(params["dest"]) if params.get("dest") else data_dir / "tmp" / "export" / f"{voice['id']}-0123.mimvoice"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b"PK" + json.dumps(voice).encode())
+    return {
+        "path": str(dest.absolute()),
+        "sha256": "0" * 64,
+        "bytes": dest.stat().st_size,
+        "files": [],
+        "engine": "fake",
+    }
 
 
 def next_job():
@@ -359,6 +571,7 @@ def handle(data_dir, req):
                 "name": params["name"],
                 "created": "now",
                 "preset": None,
+                "language": params.get("language") or "en",
                 "dataset_minutes": 0.0,
                 "parts": 0,
                 "trained": False,
@@ -368,6 +581,37 @@ def handle(data_dir, req):
             result = {"voice": v}
         elif method == "voices.import":
             result = {"voice": import_voice(params)}
+        elif method == "voices.rename":
+            voice = voice_of(params)
+            for key in ("name", "language"):
+                if params.get(key):
+                    voice[key] = params[key]
+            result = {"voice": voice}
+        elif method == "voices.delete":
+            VOICES.remove(voice_of(params))
+            result = {}
+        elif method == "voices.export":
+            result = voices_export(data_dir, params)
+        elif method == "media.combine":
+            recorded(data_dir, method, params)
+            result = media_combine(data_dir, params)
+        elif method == "dataset.add":
+            result = dataset_add(params)
+        elif method == "dataset.remove":
+            voice = voice_of(params, "voice_id")
+            DATASETS.get(voice["id"], {}).pop(int(params["part_index"]), None)
+            result = {"summary": summary_of(voice)}
+        elif method == "dataset.summary":
+            result = summary_of(voice_of(params, "voice_id"))
+        elif method in ("train.start", "train.resume"):
+            recorded(data_dir, method, params)
+            result = train_start(params, method == "train.resume")
+        elif method in ("train.pause", "train.cancel"):
+            result = train_control(params, method)
+        elif method == "audio.export":
+            result = audio_export(params)
+        elif method == "outputs.delete":
+            result = outputs_delete(data_dir, params)
         elif method == "presets.list":
             result = {
                 "presets": [
@@ -420,14 +664,16 @@ def handle(data_dir, req):
             elif method == "redub.transcribe":
                 lang = params.get("language") if params.get("language") not in (None, "auto") else "en"
                 transcript = {"language": lang, "source_language": lang, "duration_s": 2.0, "model": "turbo"}
+                segments = TRANSCRIPT
+                to = params.get("translate_to")
+                if to and to != lang:
+                    transcript |= {"translated": True, "target_language": to}
+                    segments = [{**s, "text": f"[{to}] {s['text']}", "source_text": s["text"]} for s in TRANSCRIPT]
                 result = later(
-                    "redub", "transcribe", lambda: ("redub.transcript", {**transcript, "segments": TRANSCRIPT})
+                    "redub", "transcribe", lambda: ("redub.transcript", {**transcript, "segments": segments})
                 )
             elif method == "redub.render":
-                if params.get("mode") != "subtitles" or not params.get("segments"):
-                    raise BadRequest("the fake renders mode subtitles with segments only")
-                fields = {"mode": "subtitles", "language": params.get("language"), "segments": params["segments"]}
-                result = later("redub", "encode", lambda: ("redub.done", redub_result(data_dir, params, fields)))
+                result = redub_render(data_dir, params)
             else:
                 if not any(v["id"] == params.get("voice_id") for v in VOICES):
                     raise KeyError("voice")
@@ -502,6 +748,10 @@ def handle(data_dir, req):
         send({"id": rid, "error": {"code": "not_found", "message": f"not found: {e}"}})
     except BadRequest as e:
         send({"id": rid, "error": {"code": "bad_request", "message": str(e)}})
+    except Busy as e:
+        send({"id": rid, "error": {"code": "busy", "message": str(e)}})
+    except Paused as e:
+        send({"id": rid, "error": {"code": "paused", "message": str(e)}})
     except Exception as e:
         send({"id": rid, "error": {"code": "internal", "message": str(e)}})
 

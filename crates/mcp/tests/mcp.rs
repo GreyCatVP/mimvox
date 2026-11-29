@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const WAIT: Duration = Duration::from_secs(30);
-const TOOLS: [&str; 19] = [
+const TOOLS: [&str; 29] = [
     "engine_call",
     "list_voices",
     "speak",
@@ -35,6 +35,16 @@ const TOOLS: [&str; 19] = [
     "export_video",
     "subtitle_video",
     "dub_video",
+    "create_voice",
+    "manage_voice",
+    "voice_recordings",
+    "train_voice",
+    "transcribe",
+    "respeak",
+    "convert_voice",
+    "export_audio",
+    "list_results",
+    "delete_result",
     "upload_file",
     "download_file",
 ];
@@ -287,6 +297,14 @@ async fn tools_files_and_resources() {
     assert!(schema("export_video")["$defs"]["VideoFormat"]["enum"].as_array().unwrap().contains(&json!("webm")));
     assert_eq!(schema("subtitle_video")["required"], json!(["path"]));
     assert_eq!(schema("dub_video")["required"], json!(["path"]));
+    assert_eq!(schema("manage_voice")["required"], json!(["voice", "action"]));
+    assert_eq!(schema("train_voice")["required"], json!(["voice"]));
+    assert_eq!(schema("export_audio")["required"], json!(["path", "format"]));
+    assert_eq!(schema("respeak")["required"], json!(["path"]));
+    assert!(schema("create_voice").get("required").is_none());
+    let annotated =
+        |name: &str, hint: &str| tools.iter().find(|t| t["name"] == name).unwrap()["annotations"][hint] == true;
+    assert!(annotated("delete_result", "destructiveHint") && annotated("list_results", "readOnlyHint"));
 
     let hello = mcp.ok("engine_call", json!({ "method": "hello" })).await;
     assert_eq!(hello["version"], "0.1.0-fake");
@@ -488,7 +506,8 @@ async fn videos() {
     let res = mcp.request("tools/call", req).await;
     let done = &res["result"]["structuredContent"];
     assert_eq!(done["transcribed"], true, "{res}");
-    assert_eq!(done["segments"][1], json!({ "start": 1.2, "end": 2.0, "text": "Goodbye." }));
+    let line = json!({ "start": 1.2, "end": 2.0, "text": "Goodbye.", "words": [[1.2, 2.0, "Goodbye."]] });
+    assert_eq!(done["segments"][1], line);
     assert!(Path::new(done["video_path"].as_str().unwrap()).is_file());
     assert_eq!(sent(&api.data, "redub.transcribe")["language"], "auto");
     let render = sent(&api.data, "redub.render");
@@ -526,6 +545,210 @@ async fn videos() {
     assert_eq!((&params["subtitles"], &params["subtitle_position"]), (&json!(true), &json!("bottom")));
     let res = mcp.err("dub_video", json!({ "path": clip, "voice": "nobody" })).await;
     assert_eq!(res["structuredContent"]["error"]["code"], "not_found");
+}
+
+fn code(res: &Value) -> &Value {
+    &res["structuredContent"]["error"]["code"]
+}
+
+fn voice_names(listed: &Value) -> Vec<String> {
+    listed["voices"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn voices_from_files_recordings_and_bundles() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+    let uploads = api.data.join("api").join("uploads");
+    let (one, two, missing) = (uploads.join("my_talk-1.wav"), uploads.join("b.wav"), uploads.join("gone.wav"));
+    write_wav(&one, 2.0);
+    write_wav(&two, 1.0);
+
+    let made = mcp.ok("create_voice", json!({ "paths": [one, missing] })).await;
+    assert_eq!(made["voice"]["name"], "my talk 1", "{made}");
+    assert_eq!((&made["voice"]["language"], &made["language_heard"]), (&json!("uk"), &json!("uk")));
+    assert_eq!(made["part"]["index"], 1000);
+    assert_eq!(made["recordings"]["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(made["skipped"][0]["name"], "gone.wav");
+    let voice = made["voice"]["id"].as_str().unwrap().to_string();
+    let combine = sent(&api.data, "media.combine");
+    assert_eq!((&combine["language"], &combine["voice_id"]), (&json!("auto"), &json!(voice)));
+
+    let args = json!({ "voice": "MY TALK 1", "action": "add", "paths": [two], "remove_music": false });
+    let added = mcp.ok("voice_recordings", args).await;
+    assert_eq!(added["part"]["index"], 1001);
+    assert_eq!(added["voice_id"], voice.as_str());
+    assert_eq!(sent(&api.data, "media.combine")["remove_music"], false);
+    let listed = mcp.ok("voice_recordings", json!({ "voice": voice })).await;
+    let parts: Vec<u64> = listed["parts"].as_array().unwrap().iter().map(|p| p["index"].as_u64().unwrap()).collect();
+    assert_eq!(parts, [1000, 1001]);
+    let left = mcp.ok("voice_recordings", json!({ "voice": voice, "action": "remove", "part": 1000 })).await;
+    assert_eq!(left["summary"]["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(code(&mcp.err("voice_recordings", json!({ "voice": voice, "action": "add" })).await), "bad_request");
+
+    let named = mcp.ok("create_voice", json!({ "name": "Talk DE", "paths": [two], "language": "de" })).await;
+    assert_eq!(named["voice"]["language"], "de");
+    assert!(sent(&api.data, "media.combine").get("language").is_none());
+    let before = voice_names(&mcp.ok("list_voices", json!({})).await);
+    let res = mcp.err("create_voice", json!({ "name": "Nothing", "paths": [missing] })).await;
+    assert_eq!(code(&res), "bad_request");
+    assert_eq!(voice_names(&mcp.ok("list_voices", json!({})).await), before, "the half-made voice stayed");
+    assert_eq!(code(&mcp.err("create_voice", json!({})).await), "bad_request");
+
+    let args = json!({ "voice": voice, "action": "rename", "name": "Talk", "language": "en" });
+    let renamed = mcp.ok("manage_voice", args).await;
+    assert_eq!((&renamed["voice"]["name"], &renamed["voice"]["language"]), (&json!("Talk"), &json!("en")));
+    assert_eq!(code(&mcp.err("manage_voice", json!({ "voice": voice, "action": "rename" })).await), "bad_request");
+    let exported = mcp.call("manage_voice", json!({ "voice": "talk", "action": "export" })).await;
+    let bundle = exported["structuredContent"]["path"].as_str().expect("a bundle path").to_string();
+    assert!(Path::new(&bundle).is_file());
+    let link = exported["content"].as_array().unwrap().iter().find(|c| c["type"] == "resource_link").cloned();
+    assert_eq!(link.expect("a link")["mimeType"], "application/zip");
+    let copy = mcp.ok("create_voice", json!({ "bundle": bundle, "name": "Copy" })).await;
+    assert_eq!((&copy["voice"]["name"], &copy["from"]), (&json!("Copy"), &json!("bundle")));
+    let gone = mcp.ok("manage_voice", json!({ "voice": "copy", "action": "delete" })).await;
+    assert_eq!(gone["name"], "Copy");
+    assert!(!voice_names(&mcp.ok("list_voices", json!({})).await).contains(&"Copy".to_string()));
+    assert_eq!(code(&mcp.err("manage_voice", json!({ "voice": " ", "action": "delete" })).await), "bad_request");
+}
+
+#[tokio::test]
+async fn training_with_progress_pause_and_cancel() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+
+    let started = mcp.ok("train_voice", json!({ "voice": "fake voice", "epochs": 3 })).await;
+    assert_eq!(sent(&api.data, "train.start"), json!({ "voice_id": "fake-voice", "epochs": 3 }));
+    let req =
+        json!({ "name": "wait_job", "arguments": { "job": started["job"] }, "_meta": { "progressToken": "p-tr" } });
+    let res = mcp.request("tools/call", req).await;
+    assert_eq!(res["result"]["structuredContent"]["event"], "train.done", "{res}");
+    let progress = mcp.progress("p-tr");
+    let values: Vec<f64> = progress.iter().map(|n| n["params"]["progress"].as_f64().unwrap()).collect();
+    assert!(!values.is_empty() && values.windows(2).all(|w| w[0] < w[1]), "{values:?}");
+    assert!(progress.last().unwrap()["params"]["message"].as_str().unwrap().contains("epoch 3/3"), "{progress:?}");
+    let status = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "status" })).await;
+    assert_eq!(
+        (&status["trained"], &status["trained_epochs"], &status["running"]),
+        (&json!(true), &json!(3), &Value::Null)
+    );
+
+    let started = mcp.ok("train_voice", json!({ "voice": "fake-voice", "epochs": 20 })).await;
+    let pausing = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "pause" })).await;
+    assert_eq!(pausing["job"], started["job"]);
+    assert_eq!(mcp.ok("wait_job", json!({ "job": started["job"] })).await["state"], "paused");
+    let status = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "status" })).await;
+    assert!(status["training_paused"].is_object(), "{status}");
+    assert_eq!(code(&mcp.err("train_voice", json!({ "voice": "fake-voice" })).await), "paused");
+    let resumed = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "resume" })).await;
+    assert_ne!(resumed["job"], started["job"]);
+    let cancelled = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "cancel" })).await;
+    assert_eq!(cancelled["job"], resumed["job"]);
+    let res = mcp.call("wait_job", json!({ "job": resumed["job"] })).await;
+    assert_eq!(code(&res), "cancelled", "{res}");
+
+    let started = mcp.ok("train_voice", json!({ "voice": "fake-voice", "epochs": 20, "restart": true })).await;
+    assert_eq!(sent(&api.data, "train.start")["restart"], true);
+    mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "pause", "job": started["job"] })).await;
+    assert_eq!(mcp.ok("wait_job", json!({ "job": started["job"] })).await["state"], "paused");
+    let discarded = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "cancel" })).await;
+    assert_eq!(discarded["discarded"], true, "{discarded}");
+    let status = mcp.ok("train_voice", json!({ "voice": "fake-voice", "action": "status" })).await;
+    assert_eq!(status["training_paused"], Value::Null);
+    assert_eq!(code(&mcp.err("train_voice", json!({ "voice": "fake-voice", "action": "cancel" })).await), "not_found");
+}
+
+#[tokio::test]
+async fn transcripts_respeak_and_convert() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+    let clip = api.data.join("outputs").join("talk.wav");
+    write_wav(&clip, 2.0);
+
+    let req = json!({ "name": "transcribe", "arguments": { "path": clip }, "_meta": { "progressToken": "p-t" } });
+    let res = mcp.request("tools/call", req).await;
+    let t = &res["result"]["structuredContent"];
+    assert_eq!((&t["state"], &t["language"]), (&json!("done"), &json!("en")), "{res}");
+    assert_eq!(t["segments"].as_array().unwrap().len(), 2);
+    assert!(t["segments"][0].get("words").is_none(), "{t}");
+    assert!(!mcp.progress("p-t").is_empty());
+    let t = mcp.ok("transcribe", json!({ "path": clip, "include_words": true, "translate_to": "uk" })).await;
+    assert_eq!((&t["translated"], &t["segments"][0]["source_text"]), (&json!(true), &json!("Hello there.")));
+    assert!(t["segments"][0]["words"].is_array());
+    assert_eq!(sent(&api.data, "redub.transcribe")["translate_to"], "uk");
+
+    let args = json!({ "path": clip, "voice": "fake voice", "translate_to": "uk", "speed": 1.1 });
+    let spoken = mcp.call("respeak", args).await;
+    let done = &spoken["structuredContent"];
+    assert_eq!(done["transcribed"], true, "{spoken}");
+    assert_eq!(done["segments"][0], json!({ "start": 0.0, "end": 1.0, "text": "[uk] Hello there." }));
+    assert_eq!(done["video_path"], Value::Null);
+    assert!(Path::new(done["path"].as_str().unwrap()).is_file());
+    let links = spoken["content"].as_array().unwrap().iter().filter(|c| c["type"] == "resource_link").count();
+    assert_eq!(links, 1);
+    let render = sent(&api.data, "redub.render");
+    assert_eq!(
+        (&render["mode"], &render["output"], &render["speed"]),
+        (&json!("respeak"), &json!("audio"), &json!(1.1))
+    );
+    assert_eq!((&render["language"], &render["translated"]), (&json!("uk"), &json!(true)));
+    assert_eq!(render["segments"], done["segments"]);
+
+    let video = api.data.join("outputs").join("clip.mp4");
+    std::fs::write(&video, b"video").unwrap();
+    let lines = json!([{ "start": 0.0, "end": 1.0, "text": "Mine." }]);
+    let args = json!({ "path": video, "segments": lines, "language": "de", "subtitles": true, "timing": "natural" });
+    let done = mcp.ok("respeak", args).await;
+    assert_eq!(done["transcribed"], false);
+    assert!(Path::new(done["video_path"].as_str().unwrap()).is_file());
+    assert!(done["uri"].as_str().unwrap().ends_with(".mp4"), "{done}");
+    let render = sent(&api.data, "redub.render");
+    assert_eq!((&render["output"], &render["segments"], &render["language"]), (&json!("video"), &lines, &json!("de")));
+    assert_eq!((&render["subtitles"], &render["timing"]), (&json!(true), &json!("natural")));
+    assert!(render.get("translated").is_none());
+
+    let args = json!({ "path": video, "voice_match": 0.5, "keep_background": false, "format": "mp3" });
+    let converted = mcp.ok("convert_voice", args).await;
+    assert_eq!(converted["voice_id"], "fake-voice", "{converted}");
+    let render = sent(&api.data, "redub.render");
+    assert_eq!(
+        (&render["mode"], &render["voice_match"], &render["output"]),
+        (&json!("convert"), &json!(0.5), &json!("video"))
+    );
+    assert_eq!((&render["keep_background"], &render["output_format"]), (&json!(false), &json!("mp3")));
+    mcp.ok("engine_call", json!({ "method": "voices.create", "params": { "name": "Untrained" } })).await;
+    assert_eq!(code(&mcp.err("convert_voice", json!({ "path": clip, "voice": "untrained" })).await), "bad_request");
+}
+
+#[tokio::test]
+async fn results_listed_exported_and_deleted() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+    let spoken = mcp.ok("speak", json!({ "text": "Hello.", "include_audio": false })).await;
+    let path = spoken["path"].as_str().unwrap().to_string();
+
+    let listed = mcp.ok("list_results", json!({ "kind": "speak", "limit": 5 })).await;
+    assert_eq!(
+        (&listed["results"][0]["path"], &listed["results"][0]["uri"]),
+        (&json!(path), &spoken["uri"]),
+        "{listed}"
+    );
+    let exported = mcp.call("export_audio", json!({ "path": path, "format": "mp3", "quality": "high" })).await;
+    let mp3 = exported["structuredContent"]["path"].as_str().expect("the export's path").to_string();
+    assert!(mp3.ends_with(".mp3") && Path::new(&mp3).is_file(), "{exported}");
+    let link = exported["content"].as_array().unwrap().iter().find(|c| c["type"] == "resource_link").cloned();
+    assert_eq!(link.expect("a link")["mimeType"], "audio/mpeg");
+
+    let gone = mcp.ok("delete_result", json!({ "path": path })).await;
+    assert_eq!(gone["deleted"].as_array().unwrap().len(), 2, "{gone}");
+    assert!(!Path::new(&path).exists() && !Path::new(&mp3).exists());
+    assert_eq!(mcp.ok("list_results", json!({})).await["results"], json!([]));
+    let res = mcp.err("delete_result", json!({ "path": home.path().join("x.wav") })).await;
+    assert_eq!(code(&res), "bad_request");
 }
 
 #[tokio::test]
