@@ -595,10 +595,12 @@ async def tts_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def _chunk_from(src: str | Path, i: int, last: bool, pause: int, jobdir: Path) -> tuple[np.ndarray, Path, float]:
-    """IO thread: the final 44.1 kHz chunk ``i`` from a synthesized or converted WAV (pause appended), on disk."""
+def _chunk_from(src: str | Path, i: int, last: bool, pause: int, jobdir: Path) -> tuple[np.ndarray, Path, float, int]:
+    """IO thread: the final 44.1 kHz chunk ``i`` from a synthesized or converted WAV (pause appended), on disk, and
+    the number of its samples that are speech."""
     x, sr = au.read_mono(src)
     x = au.resample(x, sr, au.OUT_SR)
+    spoken = len(x)
     if not last:
         x = np.concatenate([x, au.silence(pause)])
     path = jobdir / f"chunk{i:03d}.wav"
@@ -606,7 +608,16 @@ def _chunk_from(src: str | Path, i: int, last: bool, pause: int, jobdir: Path) -
     for p in (jobdir / f"s{i}_{k}.wav" for k in ("tts", "rvc", "vc")):
         with contextlib.suppress(OSError):
             p.unlink()
-    return x, path, au.duration_s(x)
+    return x, path, au.duration_s(x), spoken
+
+
+def _timeline(texts: list[str], chunks: list[np.ndarray], spoken: list[int]) -> list[tuple[float, float, str]]:
+    """Where each segment's speech sits in the chunks joined end to end."""
+    out, at = [], 0
+    for text, x, n in zip(texts, chunks, spoken, strict=True):
+        out.append((at / au.OUT_SR, (at + n) / au.OUT_SR, text))
+        at += len(x)
+    return out
 
 
 async def _generate(
@@ -664,6 +675,7 @@ async def _generate(
         )
         turn = zs.turn if zs is not None else None
         chunks: list[np.ndarray | None] = [None] * len(segs)
+        spoken = [0] * len(segs)
         todo: asyncio.Queue[tuple[int, str, int] | None] = asyncio.Queue(maxsize=2)
         first_chunk_at: list[float] = []
         last_ready = [0.0]
@@ -699,12 +711,12 @@ async def _generate(
                     src = jobdir / f"s{i}_rvc.wav"
                     await worker.convert(path, src, pth, idx, index_rate, pitch=pitch)
                 last = i == len(segs) - 1
-                x, chunk, dur = await aio.run_io(_chunk_from, src, i, last, pause, jobdir)
+                x, chunk, dur, spoken[i] = await aio.run_io(_chunk_from, src, i, last, pause, jobdir)
                 chunks[i] = x
                 now = time.time() - t_start
                 if not first_chunk_at:
                     first_chunk_at.append(now)
-                speech_s = max(dur - (0.0 if last else pause / 1000.0), 0.01)
+                speech_s = max(spoken[i] / au.OUT_SR, 0.01)
                 rtf = (now - last_ready[0]) / speech_s  # wall time since the previous chunk / this chunk's speech
                 last_ready[0] = now
                 ctx.emit(
@@ -721,7 +733,9 @@ async def _generate(
                 )
 
         await aio.gather_or_cancel(produce(), consume())
-        full = np.concatenate([c for c in chunks if c is not None])
+        done = [c for c in chunks if c is not None]
+        full = np.concatenate(done)
+        lines = _timeline([s for s, _ in segs], done, spoken)
         saved = await aio.run_io(media.save_result, data, full, au.OUT_SR, "", out_fmt)
         # Read again: the first synthesis from a new clip has just transcribed it (and detected its language).
         ref_fields = await aio.run_io(reflang.fields, ref, lang, native is not None)
@@ -729,7 +743,13 @@ async def _generate(
         await aio.run_io(
             results.record,
             saved,
-            {**(about or {"kind": "speak"}), "accent": choice.accent, "duration_s": duration_s, "elapsed_s": elapsed_s},
+            {
+                **(about or {"kind": "speak"}),
+                "accent": choice.accent,
+                "duration_s": duration_s,
+                "elapsed_s": elapsed_s,
+                "segments": results.segments(lines),
+            },
         )
         finish(
             "tts.done",

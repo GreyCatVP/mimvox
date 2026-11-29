@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +37,10 @@ _dur_lock = threading.Lock()
 def sidecar_path(result_path: str | Path) -> Path:
     p = Path(result_path)
     return p.with_name(p.stem + SIDECAR)
+
+
+def segments(lines: Iterable[tuple[float, float, str]]) -> list[dict[str, Any]]:
+    return [{"start": round(start, 3), "end": round(end, 3), "text": text} for start, end, text in lines]
 
 
 def record(saved: dict[str, Any], fields: dict[str, Any]) -> None:

@@ -433,6 +433,7 @@ def _record(
     language: str | None = None,
     to: str | None = None,
     accent_name: str | None = None,
+    lines: list[subtitles.Line] | None = None,
 ) -> None:
     results.record(
         saved,
@@ -448,6 +449,7 @@ def _record(
             "duration_s": duration_s,
             "elapsed_s": elapsed_s,
             "video_path": vfields.get("video_path"),
+            **({"segments": results.segments(lines)} if lines is not None else {}),
         },
     )
 
@@ -664,6 +666,7 @@ async def redub_dub(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                 res["language"],
                 target,
                 accent_fields.get("accent"),
+                stats["lines"],
             )
             finish(
                 "redub.done",
@@ -819,6 +822,7 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                 spoken,
                 spoken,
                 extra.get("accent"),
+                lines,
             )
             finish(
                 "redub.done",

@@ -844,7 +844,11 @@ pair is removed so that Applio picks the older valid one. At most 4 epochs of wo
   "elapsed_s","format","path","video_path"}` plus, for Speak, `"text"` (the whole text), and for Redub `"mode"`
   (`dub` | `convert` | `respeak`; a `redub.render` with `"result_mode":"dub"` records `dub`), `"source_name"` (the
   source file's name), `"to"` (the language spoken: a dub's target, a respeak's text language) and `"language"` (a
-  dub: the detected source language; a respeak: the text language; a convert: `null`). `path` / `video_path` are the
+  dub: the detected source language; a respeak: the text language; a convert: `null`). Speak, dub and respeak results
+  also record `"segments":[{"start","end","text"}, ...]`: where each spoken piece sits in the saved file, in seconds
+  rounded to 3 decimals (Speak: each synthesized segment, the pause after it excluded; dub / respeak: each clip as
+  placed in the final track, its spoken text). A convert has no text and no `segments`, nor has a sidecar written
+  before the field existed. `outputs.list` does not return them. `path` / `video_path` are the
   absolute paths at save time; `outputs.list` uses the files found next to the sidecar, so a moved data folder still
   works. `outputs.delete` deletes the sidecar with its result.
 - **Pre-buffer rule (client).** Chunk 0 is played as soon as it arrives and later chunks are queued gaplessly behind
