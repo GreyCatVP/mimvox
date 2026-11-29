@@ -264,14 +264,16 @@ class Ctx:
     [
         ({"format": "avi"}, "'format'"),
         ({"format": "mp4", "dest": "out.mp4"}, "absolute"),
-        ({"format": "mp4", "dest": "/x/out.mkv"}, r"end in \.mp4"),
-        ({"format": "mp4", "dest": "/x/out.mp4", "subtitles": {"position": "middle"}}, "'subtitles'"),
-        ({"format": "mp4", "dest": "/x/out.mp4", "subtitles": "bottom"}, "'subtitles'"),
+        ({"format": "mp4", "dest": "{tmp}/out.mkv"}, r"end in \.mp4"),
+        ({"format": "mp4", "dest": "{tmp}/out.mp4", "subtitles": {"position": "middle"}}, "'subtitles'"),
+        ({"format": "mp4", "dest": "{tmp}/out.mp4", "subtitles": "bottom"}, "'subtitles'"),
     ],
 )
 def test_bad_requests(tmp_path, params, message):
     src = tmp_path / "a.wav"
     sf.write(src, np.zeros(SR, np.float32), SR)
+    if "dest" in params:
+        params = {**params, "dest": params["dest"].replace("{tmp}", str(tmp_path))}
     with pytest.raises(EngineError, match=message) as err:
         asyncio.run(videoexport.video_export(Ctx(tmp_path), {"path": str(src), **params}))
     assert err.value.code == "bad_request"
