@@ -1,6 +1,5 @@
-use super::components::{
-    Button, Tone, dropdown_chip, glass_edge, icon_button, icon_el, icons, progress_bar, segmented,
-};
+use super::components::{Button, Tone, dropdown_chip, glass_edge, icon_el, icons, progress_bar, segmented};
+use super::photos::{self, Photos};
 use super::shell;
 use super::theme::{Palette, motion, radius, ty};
 use super::voices::kit;
@@ -9,7 +8,7 @@ use crate::engine::protocol::{
     self, EngineError, EngineEvent, JobStarted, SubtitlePosition, VideoDone, VideoExportParams, VideoImage,
 };
 use crate::state::{AppState, Screen};
-use rune::{Align, Color, El, Icon, ScrollSpec, Side, TextEdit, col, edit_access, el, row, text, text_input};
+use rune::{Align, Color, El, Icon, ScrollSpec, Side, col, el, row, text};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -25,8 +24,6 @@ pub const EXPORT_ALL: [(&str, &str); 7] = [
 ];
 
 pub const EXPORT_VIDEO: [(&str, &str); 4] = [("mp4", "MP4"), ("mkv", "MKV"), ("webm", "WebM"), ("mov", "MOV")];
-
-const IMAGE_EXTS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "bmp"];
 
 /// Used until the engine answers `formats.list`.
 const DEFAULT_IMPORT: &[&str] = &[
@@ -94,12 +91,6 @@ pub struct Menu {
     pub sidecar: Option<PathBuf>,
 }
 
-pub struct Photo {
-    id: u64,
-    path: PathBuf,
-    start: TextEdit,
-}
-
 #[derive(Clone, Debug)]
 struct VideoJob {
     path: PathBuf,
@@ -149,13 +140,8 @@ pub struct FormatsState {
     pub quality: ExportQuality,
     pub subtitles: bool,
     pub subtitles_top: bool,
-    photos_on: bool,
-    photos: Vec<Photo>,
+    photos: Photos,
     photos_for: Option<PathBuf>,
-    next_photo: u64,
-    picking_photos: bool,
-    /// Edited by a start field whose photo was just removed.
-    spare: TextEdit,
     pub menu: Option<Menu>,
     pub output: String,
     pub output_menu: Option<String>,
@@ -176,12 +162,8 @@ impl Default for FormatsState {
             quality: ExportQuality::Standard,
             subtitles: false,
             subtitles_top: false,
-            photos_on: false,
-            photos: Vec::new(),
+            photos: Photos::default(),
             photos_for: None,
-            next_photo: 0,
-            picking_photos: false,
-            spare: TextEdit::new(""),
             menu: None,
             output: "wav".into(),
             output_menu: None,
@@ -512,7 +494,6 @@ fn toggle_menu(s: &mut AppState, menu: Menu) {
     f.output_menu = None;
     if f.photos_for.as_ref() != Some(&menu.src) {
         f.photos.clear();
-        f.photos_on = false;
         f.photos_for = Some(menu.src.clone());
     }
     f.menu = Some(menu);
@@ -532,153 +513,15 @@ fn menu_duration(s: &AppState) -> f32 {
     s.formats.menu.as_ref().map_or(0.0, |m| m.duration_s)
 }
 
-fn even_starts(n: usize, duration: f32) -> Vec<f64> {
-    (0..n).map(|i| f64::from(duration) * i as f64 / n as f64).collect()
+fn menu_photos(s: &mut AppState) -> &mut Photos {
+    &mut s.formats.photos
 }
 
-/// Seconds (`12`, `7.5`) or m:ss (`1:05`).
-fn parse_start(t: &str) -> Option<f64> {
-    let t = t.trim().replace(',', ".");
-    let (min, sec) = match t.split_once(':') {
-        Some((m, sec)) => (m.trim().parse::<u32>().ok()?, sec.trim()),
-        None => (0, t.as_str()),
-    };
-    if sec.is_empty() || !sec.chars().all(|c| c.is_ascii_digit() || c == '.') {
-        return None;
-    }
-    let secs: f64 = sec.parse().ok()?;
-    if t.contains(':') && secs >= 60.0 {
-        return None;
-    }
-    Some(f64::from(min) * 60.0 + secs)
-}
-
-fn fmt_start(t: f64) -> String {
-    let whole = t.max(0.0).round() as u64;
-    format!("{}:{:02}", whole / 60, whole % 60)
-}
-
-/// The start fields still show the even spacing (to the second), or are empty while the length is unknown.
-fn evenly_timed(photos: &[Photo], duration: f32) -> bool {
-    let even = even_starts(photos.len(), duration);
-    photos.iter().zip(even).skip(1).all(|(p, at)| {
-        if duration > 0.0 {
-            parse_start(&p.start.text).is_some_and(|t| (t - at).abs() <= 0.5 + 1e-6)
-        } else {
-            p.start.text.trim().is_empty()
-        }
-    })
-}
-
-fn respread(photos: &mut [Photo], duration: f32) {
-    let even = even_starts(photos.len(), duration);
-    for (p, at) in photos.iter_mut().zip(even) {
-        p.start = TextEdit::new(if duration > 0.0 { fmt_start(at) } else { String::new() });
-    }
-}
-
-fn add_photos(f: &mut FormatsState, paths: Vec<PathBuf>, duration: f32) {
-    let even = evenly_timed(&f.photos, duration);
-    let from = f.photos.len();
-    let last = match f.photos.last() {
-        Some(p) if from > 1 => parse_start(&p.start.text).unwrap_or(0.0),
-        _ => 0.0,
-    };
-    for path in paths {
-        f.next_photo += 1;
-        f.photos.push(Photo { id: f.next_photo, path, start: TextEdit::new("") });
-    }
-    if even {
-        respread(&mut f.photos, duration);
-    } else if duration > 0.0 {
-        let added = f.photos.len() - from;
-        let span = (f64::from(duration) - last).max(0.0);
-        for (j, p) in f.photos[from..].iter_mut().enumerate() {
-            p.start = TextEdit::new(fmt_start(last + span * (j + 1) as f64 / (added + 1) as f64));
-        }
-    }
-}
-
-fn remove_photo(f: &mut FormatsState, id: u64, duration: f32) {
-    let even = evenly_timed(&f.photos, duration);
-    f.photos.retain(|p| p.id != id);
-    if even {
-        respread(&mut f.photos, duration);
-    }
-}
-
-/// Evenly spaced photos are sent without starts: the engine spreads them exactly.
-fn photo_images(photos: &[Photo], duration: f32) -> Result<Vec<VideoImage>, String> {
-    if evenly_timed(photos, duration) {
-        return Ok(photos.iter().map(|p| VideoImage { path: p.path.clone(), start: None }).collect());
-    }
-    let mut out: Vec<VideoImage> = Vec::with_capacity(photos.len());
-    for (i, p) in photos.iter().enumerate() {
-        let name = file_name(&p.path);
-        let start = if i == 0 {
-            0.0
-        } else {
-            let t = parse_start(&p.start.text)
-                .ok_or_else(|| format!("{name}: write when it starts as seconds or m:ss, like 1:30."))?;
-            if out.last().and_then(|v| v.start).is_some_and(|prev| t <= prev) {
-                return Err(format!("{name} has to start after the photo above it."));
-            }
-            if duration > 0.0 && t >= f64::from(duration) {
-                return Err(format!("{name} starts after the end ({}).", fmt_start(duration.into())));
-            }
-            t
-        };
-        out.push(VideoImage { path: p.path.clone(), start: Some(start) });
-    }
-    Ok(out)
-}
-
-fn photo_start(s: &mut AppState, id: u64) -> &mut TextEdit {
-    let f = &mut s.formats;
-    match f.photos.iter_mut().find(|p| p.id == id) {
-        Some(p) => &mut p.start,
-        None => &mut f.spare,
-    }
-}
-
-fn pick_picture(s: &mut AppState, photos: bool) {
-    s.formats.photos_on = photos;
-    if photos && s.formats.photos.is_empty() {
-        pick_photos(s);
-    }
-}
-
-fn pick_photos(s: &mut AppState) {
-    if s.formats.picking_photos || s.shell.scripted() {
-        return;
-    }
-    s.formats.picking_photos = true;
-    std::thread::spawn(|| {
-        let files = rfd::FileDialog::new()
-            .set_title("Add photos")
-            .add_filter("Images", &IMAGE_EXTS[..])
-            .pick_files()
-            .unwrap_or_default();
-        crate::ui::events::post(move |s| on_photos(s, files));
-    });
-}
-
-fn on_photos(s: &mut AppState, files: Vec<PathBuf>) {
-    s.formats.picking_photos = false;
-    if files.is_empty() {
-        if s.formats.photos.is_empty() {
-            s.formats.photos_on = false;
-        }
-        return;
-    }
-    let duration = menu_duration(s);
-    add_photos(&mut s.formats, files, duration);
-    s.formats.photos_on = true;
-}
+const PHOTOS: photos::Owner = photos::Owner { key: "export", photos: menu_photos, duration: menu_duration };
 
 /// Photos only go under a sound: a Redub video keeps its own picture.
 fn video_job(f: &FormatsState, m: &Menu) -> Result<VideoJob, String> {
-    let images = if f.photos_on && m.video.is_none() { photo_images(&f.photos, m.duration_s)? } else { Vec::new() };
+    let images = if m.video.is_none() { f.photos.chosen(m.duration_s)? } else { Vec::new() };
     Ok(VideoJob {
         path: m.video.clone().unwrap_or_else(|| m.src.clone()),
         subtitles: f.subtitles.then(|| position(f)),
@@ -855,64 +698,6 @@ fn quality_block(s: &AppState, p: Palette) -> El {
     row().w_full().center_y().justify_between().child(text("Quality").font(ty::LABEL).color(p.text)).child(quality)
 }
 
-fn photo_row(p: Palette, i: usize, ph: &Photo, duration: f32) -> El {
-    let (id, name) = (ph.id, file_name(&ph.path));
-    let at = if i == 0 {
-        row()
-            .key(format!("export-photo-at-{id}"))
-            .w(64.0)
-            .h(28.0)
-            .px(10.0)
-            .center_y()
-            .help("The first photo shows from the start")
-            .child(text("0:00").font(ty::NUM).color(p.text_dim))
-    } else {
-        let empty_ok = duration <= 0.0 && ph.start.text.trim().is_empty();
-        let bad = !empty_ok && parse_start(&ph.start.text).is_none();
-        let rim = if ph.start.focused {
-            p.accent.alpha(0.8)
-        } else if bad {
-            p.bad.alpha(0.7)
-        } else {
-            p.well_rim
-        };
-        let hint = if duration > 0.0 { "m:ss" } else { "auto" };
-        row()
-            .key(format!("export-photo-at-{id}"))
-            .w(64.0)
-            .h(28.0)
-            .px(10.0)
-            .center_y()
-            .radius(radius::CONTROL)
-            .fill(p.well)
-            .border(1.0, rim)
-            .help("When this photo appears: seconds or m:ss")
-            .child(
-                text_input(&ph.start, ty::NUM)
-                    .key(format!("export-photo-in-{id}"))
-                    .label(format!("Start of {name}"))
-                    .single_line()
-                    .w_full()
-                    .color(p.text)
-                    .placeholder(hint.to_owned(), p.text_faint)
-                    .caret(p.accent, p.accent.alpha(0.35))
-                    .on_edit(edit_access(move |s: &mut AppState| photo_start(s, id))),
-            )
-    };
-    row()
-        .key(format!("export-photo-{id}"))
-        .w_full()
-        .h(34.0)
-        .gap(6.0)
-        .center_y()
-        .child(text(name).font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0))
-        .child(at)
-        .child(icon_button(p, &format!("export-photo-rm-{id}"), &icons::CLOSE, "Remove this photo", move |s| {
-            let duration = menu_duration(s);
-            remove_photo(&mut s.formats, id, duration);
-        }))
-}
-
 fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
     let f = &s.formats;
     let check = kit::checkbox(&p, f.subtitles, "Subtitles", |s| {
@@ -938,52 +723,11 @@ fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
             f.subtitles
                 .then(|| text("Timed from the result's text.").font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0)),
         );
-    let mut block = col().w_full().shrink().min_h(0.0).gap(10.0).child(subtitles);
+    let block = col().w_full().shrink().min_h(0.0).gap(10.0).child(subtitles);
     if m.video.is_some() {
         return block;
     }
-    let pick =
-        segmented(p, "export-picture", &["Black", "Photos"], usize::from(f.photos_on), |s, i| pick_picture(s, i == 1));
-    block = block.child(
-        row().w_full().center_y().justify_between().child(text("Pictures").font(ty::LABEL).color(p.text)).child(pick),
-    );
-    if !f.photos_on {
-        return block;
-    }
-    let mut list = col().w_full();
-    for (i, ph) in f.photos.iter().enumerate() {
-        list = list.child(photo_row(p, i, ph, m.duration_s));
-    }
-    let error = photo_images(&f.photos, m.duration_s).err();
-    let note = if f.photos.is_empty() { "Shown in turn, evenly spaced." } else { "Starts in seconds or m:ss." };
-    let add = Button::new("Add photos…")
-        .small()
-        .icon(&icons::PLUS)
-        .key("export-photos-add")
-        .disabled(f.picking_photos)
-        .on_press(pick_photos)
-        .build(p);
-    block
-        .children((!f.photos.is_empty()).then(|| {
-            col()
-                .key("export-photos")
-                .w_full()
-                .shrink()
-                .min_h(0.0)
-                .max_h(164.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .scroll_edge_fade(10.0)
-                .child(list)
-        }))
-        .child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .center_y()
-                .child(add)
-                .child(text(note).font(ty::CAPTION).color(p.text_faint).truncate().grow(1.0).min_w(0.0)),
-        )
-        .children(error.map(|e| text(e).font(ty::CAPTION).color(p.bad).wrap()))
+    block.children(photos::block(p, PHOTOS, &f.photos, m.duration_s))
 }
 
 fn progress_body(p: Palette, run: &VideoRun) -> Vec<El> {
@@ -1081,11 +825,11 @@ pub fn scene_video(s: &mut AppState) {
     let f = &mut s.formats;
     f.format = "mp4".into();
     f.subtitles = true;
-    f.photos_on = true;
+    f.photos.on = true;
     f.photos_for = f.menu.as_ref().map(|m| m.src.clone());
     let duration = f.menu.as_ref().map_or(0.0, |m| m.duration_s);
     let photos = ["/tmp/photos/lake-morning.jpg", "/tmp/photos/old-town.png", "/tmp/photos/harbour-at-night.webp"];
-    add_photos(f, photos.map(PathBuf::from).to_vec(), duration);
+    f.photos.add(photos.map(PathBuf::from).to_vec(), duration);
 }
 
 pub fn window_drops(root: El, s: &AppState) -> El {
@@ -1247,61 +991,13 @@ pub fn output_overlay(s: &AppState, p: Palette) -> Option<El> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune::TextEdit;
 
     fn with_photos(n: usize, duration: f32) -> FormatsState {
-        let mut f = FormatsState { photos_on: true, ..Default::default() };
-        let paths = (1..=n).map(|i| PathBuf::from(format!("/p/{i}.jpg"))).collect();
-        add_photos(&mut f, paths, duration);
+        let mut f = FormatsState::default();
+        f.photos.on = true;
+        f.photos.add((1..=n).map(|i| PathBuf::from(format!("/p/{i}.jpg"))).collect(), duration);
         f
-    }
-
-    fn starts(f: &FormatsState) -> Vec<String> {
-        f.photos.iter().map(|p| p.start.text.clone()).collect()
-    }
-
-    #[test]
-    fn photos_are_spread_evenly() {
-        let even = even_starts(10, 60.0);
-        assert_eq!(even, (0..10).map(|i| f64::from(i) * 6.0).collect::<Vec<_>>());
-        let mut f = with_photos(3, 60.0);
-        assert_eq!(starts(&f), ["0:00", "0:20", "0:40"]);
-        add_photos(&mut f, vec!["/p/4.jpg".into()], 60.0);
-        assert_eq!(starts(&f), ["0:00", "0:15", "0:30", "0:45"]);
-        let second = f.photos[1].id;
-        remove_photo(&mut f, second, 60.0);
-        assert_eq!(starts(&f), ["0:00", "0:20", "0:40"]);
-        let images = photo_images(&f.photos, 60.0).unwrap();
-        assert!(images.iter().all(|i| i.start.is_none()));
-        assert_eq!(starts(&with_photos(2, 0.0)), ["", ""]);
-    }
-
-    #[test]
-    fn edited_starts_are_kept() {
-        let mut f = with_photos(3, 60.0);
-        f.photos[1].start = TextEdit::new("15");
-        add_photos(&mut f, vec!["/p/4.jpg".into()], 60.0);
-        assert_eq!(starts(&f), ["0:00", "15", "0:40", "0:50"]);
-        let at: Vec<_> = photo_images(&f.photos, 60.0).unwrap().iter().map(|i| i.start).collect();
-        assert_eq!(at, [Some(0.0), Some(15.0), Some(40.0), Some(50.0)]);
-        f.photos[2].start = TextEdit::new("0:10");
-        assert!(photo_images(&f.photos, 60.0).unwrap_err().contains("after the photo above"));
-        f.photos[2].start = TextEdit::new("1:30");
-        assert!(photo_images(&f.photos, 60.0).unwrap_err().contains("after the end (1:00)"));
-        f.photos[2].start = TextEdit::new("soon");
-        assert!(photo_images(&f.photos, 60.0).unwrap_err().starts_with("3.jpg: "));
-    }
-
-    #[test]
-    fn start_times_read_seconds_or_minutes() {
-        for (t, want) in [("12", 12.0), (" 7.5 ", 7.5), ("2,5", 2.5), ("1:05", 65.0), ("0:07.5", 7.5), ("12:00", 720.0)]
-        {
-            assert_eq!(parse_start(t), Some(want), "{t}");
-        }
-        for t in ["", "a", "-3", "+3", "1e2", "inf", "1:60", "1:", ":30", "1:2:3", "1.2.3"] {
-            assert_eq!(parse_start(t), None, "{t}");
-        }
-        assert_eq!(fmt_start(65.4), "1:05");
-        assert_eq!(fmt_start(3599.6), "60:00");
     }
 
     fn menu(video: Option<&str>, sidecar: Option<&str>) -> Menu {
@@ -1322,7 +1018,7 @@ mod tests {
     #[test]
     fn video_export_params() {
         let mut f = with_photos(3, 60.0);
-        f.photos[1].start = TextEdit::new("0:15");
+        f.photos.list[1].start = TextEdit::new("0:15");
         f.subtitles = true;
         f.subtitles_top = true;
         let (method, p) = sent(&f, &menu(None, Some("/d/design/1/take.json")));
@@ -1343,7 +1039,7 @@ mod tests {
             })
         );
 
-        f.photos[1].start = TextEdit::new("0:20");
+        f.photos.list[1].start = TextEdit::new("0:20");
         f.subtitles = false;
         let (_, p) = sent(&f, &menu(None, None));
         assert_eq!(p["subtitles"], Value::Null);
@@ -1353,7 +1049,7 @@ mod tests {
         let (_, p) = sent(&f, &menu(Some("/o/take.mp4"), None));
         assert_eq!((p["path"].as_str(), p["images"].clone()), (Some("/o/take.mp4"), json!([])));
 
-        f.photos_on = false;
+        f.photos.on = false;
         assert_eq!(sent(&f, &menu(None, None)).1["images"], json!([]));
     }
 }

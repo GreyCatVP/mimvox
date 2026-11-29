@@ -506,6 +506,12 @@ async fn videos() {
     let render = sent(&api.data, "redub.render");
     assert_eq!((&render["segments"], &render["language"]), (&given, &json!("uk")));
     assert_eq!(render["subtitle_position"], "top");
+    assert!(render.get("images").is_none());
+    let talk = api.data.join("outputs").join("talk.wav");
+    write_wav(&talk, 2.0);
+    let images = json!([{ "path": cover, "start": 0.0 }, { "path": cover, "start": 1.5 }]);
+    mcp.ok("subtitle_video", json!({ "path": talk, "segments": given, "images": images })).await;
+    assert_eq!(sent(&api.data, "redub.render")["images"], images);
 
     let args = json!({ "path": clip, "voice": "fake voice", "target_language": "uk", "subtitles": true });
     let dubbed = mcp.call("dub_video", args).await;

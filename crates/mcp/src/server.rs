@@ -388,6 +388,10 @@ pub struct SubtitleVideoArgs {
     /// The lines (seconds in the file); given, nothing is transcribed.
     #[serde(default)]
     pub segments: Option<Vec<Line>>,
+    /// For an audio file: pictures over the sound instead of black, each also blurred behind itself. A video keeps
+    /// its own picture.
+    #[serde(default)]
+    pub images: Option<Vec<VideoImage>>,
     /// Seconds to wait for both steps (default 1800); after that the job goes on and wait_job follows it.
     #[serde(default)]
     pub timeout_s: Option<u64>,
@@ -1014,13 +1018,16 @@ impl Mimvox {
             p.span = if transcribed { (50.0, 100.0) } else { (0.0, 100.0) };
         }
         let position = args.subtitle_position.unwrap_or_default().as_str();
-        let params = json!({
+        let mut params = json!({
             "path": args.path,
             "mode": "subtitles",
             "segments": segments,
             "language": language,
             "subtitle_position": position,
         });
+        if let Some(images) = args.images {
+            params["images"] = json!(images);
+        }
         let (job, ran) = self.run_job("redub.render", params, "redub.cancel", left(), progress, cancel).await?;
         let Ran::Done(r) = ran else {
             return Ok(still_running(&job, "still burning the subtitles in: follow it with wait_job"));
@@ -1468,10 +1475,11 @@ impl Mimvox {
         Ok(self.export_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
     }
 
-    #[tool(description = "Burn subtitles into a video with its own sound (Redub's Subtitles only): transcribes it \
-                          (redub.transcribe) unless segments are given, then redub.render mode subtitles. Returns the \
-                          video's path, a mimvox://file/ link and the lines used; the video and its sound are saved \
-                          as a Redub result. Cancelling the call stops the job.")]
+    #[tool(description = "Burn subtitles into a video with its own sound (Redub's Video with subtitles): \
+                          transcribes it (redub.transcribe) unless segments are given, then redub.render mode \
+                          subtitles; images put pictures over an audio file. Returns the video's path, a \
+                          mimvox://file/ link and the lines used; the video and its sound are saved as a Redub \
+                          result. Cancelling the call stops the job.")]
     async fn subtitle_video(
         &self,
         Parameters(args): Parameters<SubtitleVideoArgs>,

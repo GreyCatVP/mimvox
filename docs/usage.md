@@ -392,7 +392,8 @@ the Design tab makes it),
 `import_text` and `start_book` (a document read as an audiobook), `book_status`, `pause_book` and `resume_book`,
 `job_status` and `wait_job` (long jobs, with progress), `export_video` (a video of a result, or of book chapters
 joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter
-marks), `subtitle_video` (Redub's Subtitles only in one call: transcribed unless you give the lines), `dub_video`
+marks), `subtitle_video` (Redub's Video with subtitles in one call: transcribed unless you give the lines; photos over an
+audio file), `dub_video`
 (Redub's Translate & dub with the video as the result), `upload_file` and `download_file` (files to and from the
 computer that runs Mimvox), and `engine_call` for every other engine method, from making a voice to training it.
 
@@ -1020,11 +1021,11 @@ There are four modes.
 | **Translate & dub** (default) | Transcribes the speech, translates it to the language you choose and speaks it in your voice, each sentence at its original time. | Any voice, trained or not. |
 | **Convert voice** | Keeps the original recording, its timing and delivery, and swaps in your trained voice. | A trained voice. |
 | **Re-speak** | Transcribes the speech, lets you edit (or translate) the words, then speaks them again in your voice. | Any voice. |
-| **Subtitles only** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles. Nothing is spoken again. | No voice. |
+| **Video with subtitles** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles, over your photos for an audio file. Nothing is spoken again. | No voice. |
 
 The Style panel on the right (Speed, Expressiveness, Voice match, Quality) is the same as on Speak. Speed and
-Expressiveness do not apply to Convert voice, which keeps the original pace. Subtitles only hides the panel: none of
-it applies there.
+Expressiveness do not apply to Convert voice, which keeps the original pace. Video with subtitles hides the panel:
+none of it applies there.
 
 The options of a mode appear once a file is chosen. Choices that are set once and rarely touched are one line each,
 showing what is chosen now: **Accent** (*Native (American) · closest speaker*) and **Output** (*Video with the new
@@ -1172,18 +1173,21 @@ When the text is English (spoken or translated) and the voice has no English cli
 **Accent** choice as Speak (see [Native accent](#native-accent-english-with-an-american-accent)), and the render uses
 it.
 
-### Subtitles only
+### Video with subtitles
 
-1. Choose an audio or video file and select **Subtitles only**. No voice is needed, and the Style panel is hidden.
+1. Choose an audio or video file and select **Video with subtitles**. No voice is needed, and the Style panel is hidden.
 2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
 3. Fix the words and delete lines you do not want, as in Re-speak; each line keeps its time in the file. To
    transcribe again, press **Change** on the **Transcription** line; that replaces your edits.
 4. Pick **Subtitles position**: **Bottom** or **Top** (*Top* keeps them clear of subtitles the video already has).
    The choice is remembered.
-5. Press **Make video**.
+5. For an audio file, pick **Pictures**: **Black** or **Photos**, with **Add photos…**, each photo's start time and
+   its remove button, as in [Export as…](#results-and-export) (evenly spaced unless you type a start). The photos are
+   kept until you choose another file or close the app.
+6. Press **Make video**.
 
 A video keeps its picture, encoded again with the words drawn in, and its original sound, in its own container. An
-audio file gets a black 1920x1080 MP4 with the words on it. The sound is also saved as the result's audio, in the
+audio file gets a 1920x1080 MP4 with the words on it, on black or over your photos. The sound is also saved as the result's audio, in the
 **Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
 subtitled videos yet* before the first one); each row says *Subtitled* and has **Open video** and **Export as…**, as
 other video results do.

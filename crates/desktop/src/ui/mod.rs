@@ -9,6 +9,7 @@ pub mod history;
 pub mod lang;
 pub mod modules;
 pub mod onboarding;
+pub mod photos;
 pub mod playbar;
 pub mod record;
 pub mod redub;

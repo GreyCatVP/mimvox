@@ -3051,7 +3051,7 @@
     {
       "name": "redub.render",
       "summary": "Convert, re-speak or subtitle a file",
-      "description": "convert runs the voice's RVC model over the source (trained voice only); respeak speaks the given segments at their times; subtitles burns the given segments into the picture (a black one for a sound file) with the original sound, no voice. Ends with redub.done or redub.error. Errors at start: bad_request, not_found, not_ready, busy.",
+      "description": "convert runs the voice's RVC model over the source (trained voice only); respeak speaks the given segments at their times; subtitles burns the given segments into the picture (for a sound file a black one, or the images) with the original sound, no voice. Ends with redub.done or redub.error. Errors at start: bad_request, not_found, not_ready, busy.",
       "job": true,
       "events": [
         "redub.progress",
@@ -3207,6 +3207,28 @@
               "top"
             ],
             "default": "bottom"
+          },
+          "images": {
+            "type": "array",
+            "description": "Mode subtitles, a source without a picture: pictures shown over the sound; empty or absent: black. Ignored for a video",
+            "items": {
+              "type": "object",
+              "description": "A picture",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Absolute path of the picture"
+                },
+                "start": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Seconds; give it to every picture (the first 0, ascending) or to none (evenly spaced)"
+                }
+              },
+              "required": [
+                "path"
+              ]
+            }
           },
           "timing": {
             "type": "string",
@@ -7910,7 +7932,7 @@
           },
           "subtitle_note": {
             "type": "string",
-            "description": "Why the subtitles are not drawn into the picture, or not in the video at all"
+            "description": "Why the subtitles are not drawn into the picture, or not in the video at all; mode subtitles: also that a video's own picture was kept instead of the images"
           }
         },
         "required": [

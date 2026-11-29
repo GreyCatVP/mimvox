@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import subprocess
 
 import numpy as np
@@ -63,6 +64,38 @@ def test_bad_requests(tmp_path, sound, params, message):
     with pytest.raises(EngineError, match=message) as err:
         render(Ctx(tmp_path), path=str(sound), **params)
     assert err.value.code == "bad_request"
+
+
+@pytest.fixture
+def photos(tmp_path):
+    for name in ("a.png", "b.png"):
+        (tmp_path / name).write_bytes(b"png")
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("images", "code", "message"),
+    [
+        ("a.png", "bad_request", "'images' must be a list"),
+        (["a.png"], "bad_request", "image 1 needs a 'path'"),
+        ([{"start": 0}], "bad_request", "image 1 needs a 'path'"),
+        ([{"path": ""}], "bad_request", "image 1 needs a 'path'"),
+        ([{"path": "a.png", "start": 0}, {"path": "b.png", "start": True}], "bad_request", "the start of image 2"),
+        ([{"path": "a.png", "start": 0}, {"path": "b.png", "start": -1}], "bad_request", "the start of image 2"),
+        ([{"path": "a.png", "start": 0}, {"path": "b.png"}], "bad_request", "give every image a start, or none"),
+        ([{"path": "a.png", "start": 1}, {"path": "b.png", "start": 2}], "bad_request", "the first image must start"),
+        ([{"path": "a.png", "start": 0}, {"path": "b.png", "start": 0}], "bad_request", "image 2 must start after"),
+        ([{"path": "a.png"}, {"path": "gone.png"}], "not_found", "image not found"),
+    ],
+)
+def test_bad_images(tmp_path, sound, photos, images, code, message):
+    if isinstance(images, list):
+        images = [
+            {**i, "path": str(photos / i["path"])} if isinstance(i, dict) and i.get("path") else i for i in images
+        ]
+    with pytest.raises(EngineError, match=re.escape(message)) as err:
+        render(Ctx(tmp_path), path=str(sound), segments=LINES, images=images)
+    assert err.value.code == code
 
 
 def test_unknown_mode_names_the_modes(tmp_path, sound):
@@ -145,13 +178,38 @@ def test_a_sound_file_gets_a_black_mp4_with_its_sound(tmp_path, sound):
 
 
 @needs_x264
+def test_photos_follow_their_starts_over_a_sound_file(tmp_path, sound):
+    dark, light = tmp_path / "dark.png", tmp_path / "light.png"
+    ff("-f", "lavfi", "-i", "color=c=0x202020:s=320x180", "-frames:v", "1", dark)
+    ff("-f", "lavfi", "-i", "color=c=white:s=180x320", "-frames:v", "1", light)
+    late = [{"path": str(dark), "start": 0}, {"path": str(light), "start": 2.5}]
+    with pytest.raises(EngineError, match=r"image 2 starts at 2\.5 s, after the end") as err:
+        render(Ctx(tmp_path), path=str(sound), segments=LINES, images=late)
+    assert err.value.code == "bad_request"
+    images = [{"path": str(dark), "start": 0}, {"path": str(light), "start": 1.6}]
+    event, data = run(Ctx(tmp_path), path=str(sound), segments=LINES, language="en", images=images)
+    assert event == "redub.done", data
+    assert ("subtitle_note" in data) is not burns
+    streams = picture(data["video_path"])
+    assert (streams["video"]["width"], streams["video"]["height"]) == (1920, 1080)
+    for at in (0.05, 1.3, 1.5):
+        assert np.median(gray_frame(data["video_path"], at)) < 60, at
+    for at in (1.7, 2.3):
+        assert gray_frame(data["video_path"], at).min() > 200, at
+
+
+@needs_x264
 def test_a_video_keeps_its_picture_and_sound_with_the_words_burned_in(tmp_path):
     path = tmp_path / "clip.mp4"
     black = ["-f", "lavfi", "-i", "color=c=black:s=160x90:r=25:d=1.2", "-f", "lavfi", "-i", "sine=d=1.2"]
     ff(*black, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path)
-    event, data = run(Ctx(tmp_path), path=str(path), segments=LINES, language="en", subtitle_position="top")
+    photo = tmp_path / "photo.png"
+    ff("-f", "lavfi", "-i", "color=c=white:s=64x48", "-frames:v", "1", photo)
+    args = {"segments": LINES, "language": "en", "subtitle_position": "top", "images": [{"path": str(photo)}]}
+    event, data = run(Ctx(tmp_path), path=str(path), **args)
     assert event == "redub.done", data
     assert data["subtitles_burned"] is burns
+    assert "the photos were not used" in data["subtitle_note"]
     check_saved(tmp_path, data, ".mp4")
     streams = picture(data["video_path"])
     assert (streams["video"]["codec_name"], streams["audio"]["codec_name"]) == ("h264", "aac")

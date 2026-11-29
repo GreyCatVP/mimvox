@@ -1270,7 +1270,7 @@ anything needing ffmpeg answers `not_ready`.
   with `/dev/dri/renderD128`, CQP 23, frames uploaded with `hwupload`) that this ffmpeg has and that encodes a
   1-second 256x144 test (ffmpeg lists encoders the machine has no device for). Probed once per engine process and
   logged; none works: libx264. Quality 23 matched libx264 CRF 20 (SSIM 0.963 on noisy 1080p with NVENC). Redub's
-  burned subtitles and its Subtitles only mode use the same encoder. A video source that is re-encoded is decoded with
+  burned subtitles and its Video with subtitles mode use the same encoder. A video source that is re-encoded is decoded with
   `-hwaccel auto` (the frames come back to memory, so the filters work; without a usable device ffmpeg decodes in
   software).
 - **Video `path`** (`images` are ignored): the same container as `dest` and no subtitles: a plain file copy
@@ -1697,8 +1697,8 @@ importable format, also video) and convert it themselves: the app never has to.
 "voice_match":1.0,"expressiveness":0.8,"quality":"best","speed":1.0,"timing"?:"keep","output_format"?:"wav",
 "output"?:"audio","keep_background"?:false,"subtitles"?:false,"subtitle_position"?:"bottom","result_mode"?:"dub",
 "model"?:"auto"}` -> `{"job"}`
-- `subtitles` (Subtitles only): `{"path","mode":"subtitles","segments":[{"start","end","text"}],"language"?,
-  "subtitle_position"?:"bottom","output_format"?:"wav"}` -> `{"job"}`. Nothing is spoken and no model is used, only
+- `subtitles` (Video with subtitles): `{"path","mode":"subtitles","segments":[{"start","end","text"}],"language"?,
+  "subtitle_position"?:"bottom","images"?:[{"path","start"?}],"output_format"?:"wav"}` -> `{"job"}`. Nothing is spoken and no model is used, only
   ffmpeg: `voice_id` and the other voice, `output`, `keep_background` and `subtitles` parameters are ignored. `segments`
   are the edited transcript, times in the source, checked as for `respeak`; `language` (`"auto"` or a code, as
   from `redub.transcribe`; absent or `auto`: guessed from the text's script, else `null`) picks the CJK font and is
@@ -1707,8 +1707,11 @@ importable format, also video) and convert it themselves: the app never has to.
   sample sits (its start time minus the file's), and are burned in by the `video.export` code: a source with a
   picture is re-encoded with them (main picture `0:V:0` only, sound copied when the container takes its codec,
   else encoded as in `video.export`) in its own container (`mp4`, `mov`, `mkv`, `webm`; another one is written
-  as `mkv`); an audio-only source gets a black 1920x1080 MP4 (a still repeated each second and at every cue change,
-  H.264, its sound copied when AAC, else AAC 192 kbps). No subtitle track is added. Without libass the video is
+  as `mkv`); an audio-only source gets a 1920x1080 MP4 (a still repeated each second and at every cue change,
+  H.264, its sound copied when AAC, else AAC 192 kbps), black, or with `images` the pictures checked, spaced and
+  drawn as for an audio `path` of `video.export` (evenly spaced, or every one from its `start`: the first 0,
+  ascending, each before the end). A source with a picture keeps it: `images` are checked but not used, and
+  `subtitle_note` says so. No subtitle track is added. Without libass the video is
   written without text (copied as it is when the container is its own) and `subtitle_note` says why. The source's
   sound (44.1 kHz, mono or stereo as the source) is saved as the audio result in `output_format` with the video next
   to it under the same name; nothing reaches `outputs` before the video is done, so a cancel or an error leaves no
@@ -1716,7 +1719,7 @@ importable format, also video) and convert it themselves: the app never has to.
   ffmpeg's progress), then `redub.done {"path","path_play","format","duration_s","elapsed_s","mode":"subtitles",
   "language","timings_s","output":"video","video_path","subtitles_burned","subtitle_lines","subtitle_note"?,
   "segments"}` (`segments` as sent, cleaned and sorted) or `redub.error`. Errors at start: `bad_request` (segments,
-  position, language, a file without usable audio), `not_found`, `not_ready` (no ffmpeg, or no encoder for the
+  position, language, `images` or a `start`, a file without usable audio), `not_found` (the file or a picture), `not_ready` (no ffmpeg, or no encoder for the
   container; `output_format` not writable), `busy`; it takes the one job slot like the other renders.
 - `result_mode: "dub"` (with `respeak`) only changes what the result's sidecar records: the finish of a reviewed
   Translate & dub is a respeak the app lists as a dub.
@@ -1798,7 +1801,9 @@ importable format, also video) and convert it themselves: the app never has to.
   3. same-language re-speak: `redub.transcribe` -> edit -> `redub.render` (`mode:"respeak"`, `language` from the transcript;
      any language the speech model speaks);
   4. `redub.render` with `mode: "convert"` straight away;
-  5. subtitles only: `redub.transcribe` -> edit -> `redub.render` (`mode:"subtitles"`, `language` from the transcript).
+  5. video with subtitles: `redub.transcribe` -> edit -> `redub.render` (`mode:"subtitles"`, `language` from the
+     transcript; for a source with `has_video:false` the app's "Pictures: Black / Photos" choice as `images`, the
+     photos and their starts kept for the session as in the Export as dialog, cleared when another file is chosen).
 - **App side.** Translate & dub has "From" (Auto-detect or a language) and "To" (default English) language pickers with
   the engine's `languages`; Re-speak has "Spoken language" and "Translate the transcript" with "To". With both
   translators installed (`hello` `translators`) Translate & dub also offers "Translation quality: Better (1.3B) /
@@ -2032,7 +2037,7 @@ mimvox mcp [the same arguments]
 | `job_status` | `job` | the job's latest known state: `running`, `done`, `paused`, `error` (or `unknown`), its last progress data and its end data |
 | `wait_job` | `job`, `timeout_s`? | waits for the job's end event (300 s by default, at most 3600; then `running` with `timed_out`) |
 | `export_video` | `path` or `parts` (`[{path, segments?, segments_path?, image?}]`), `segments`?, `segments_path`?, `format`?, `subtitles`?, `subtitle_position`?, `images`?, `dest`?, `timeout_s`? | `video.export` (`format` default `mp4`; `subtitles` default true when any `segments` or `segments_path` is given, sent as `{position}`); waits for `video.done` (1800 s by default, then `running` with the job) and returns `dest`, a `mimvox://file/` link, `duration_s`, `parts` (where each part starts) and `subtitles`. Without `dest`: next to `path` when it lies in an `outputs` folder, else `<data>/outputs/videos/` (the data folder read from the first source's path: `outputs`, `api/uploads` or `design`; `bad_request` when it is none of them), named after the source, or for parts sharing a folder after that folder (a book's title), with `_2`, `_3`, ... when a file of that name exists (checked through `GET /files`). Cancelling the call sends `video.cancel` |
-| `subtitle_video` | `path`, `language`?, `subtitle_position`?, `segments`?, `timeout_s`? | without `segments`: `redub.transcribe` (`language` default `auto`) and its segments' `{start, end, text}`; then `redub.render` `mode:"subtitles"` with the transcript's `language`; returns `video_path`, a link, `subtitles_burned`, `subtitle_lines`, `subtitle_note`?, `transcribed` and the `segments` used. Progress: the transcription 0-50, the render 50-100. One timeout (1800 s) for both; cancelling sends `redub.cancel` |
+| `subtitle_video` | `path`, `language`?, `subtitle_position`?, `segments`?, `images`?, `timeout_s`? | without `segments`: `redub.transcribe` (`language` default `auto`) and its segments' `{start, end, text}`; then `redub.render` `mode:"subtitles"` with the transcript's `language` (and `images` as given, `[{path, start?}]` as for `export_video`); returns `video_path`, a link, `subtitles_burned`, `subtitle_lines`, `subtitle_note`?, `transcribed` and the `segments` used. Progress: the transcription 0-50, the render 50-100. One timeout (1800 s) for both; cancelling sends `redub.cancel` |
 | `dub_video` | `path`, `voice`?, `target_language`?, `source_language`?, `subtitles`?, `subtitle_position`?, `timeout_s`? | `redub.dub` with `output:"video"` in the voice (as for `speak`); waits for `redub.done` (1800 s) and returns `video_path` and the audio `path` with links, the languages, the subtitle and background fields and the whole `result`. Cancelling sends `redub.cancel` |
 | `upload_file` | `local_path` | `POST /files` (streamed): the path on the API's machine |
 | `download_file` | `path`, `dest`?, `overwrite`? | `GET /files` (streamed) to `dest` (a file or folder; default the Downloads folder) |

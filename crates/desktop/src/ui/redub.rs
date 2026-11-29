@@ -4,6 +4,7 @@ use super::components::{
 };
 use super::formats;
 use super::lang;
+use super::photos::{self, Photos};
 use super::playbar;
 use super::shell::{self, EngineStatus, VoiceInfo};
 use super::speak;
@@ -13,7 +14,7 @@ use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{
     self, EngineEvent, JobStarted, RedubDone, RedubDubParams, RedubMode, RedubOutput, RedubProbe, RedubReview,
-    RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage,
+    RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage, VideoImage,
 };
 use crate::state::{AppState, Screen};
 use rune::{Cx, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
@@ -108,7 +109,7 @@ impl Run {
     }
 }
 
-/// The language Redub's speech is in, for the Model choice (none in Convert voice and Subtitles only).
+/// The language Redub's speech is in, for the Model choice (none in Convert voice and Video with subtitles).
 pub fn speech_language(s: &AppState) -> Option<String> {
     match s.redub.mode {
         RedubMode::Dub => {
@@ -219,6 +220,7 @@ pub struct RedubState {
     keep_bg: bool,
     subtitles: bool,
     subtitles_top: bool,
+    photos: Photos,
     pub can_separate: bool,
     segments: Vec<Seg>,
     reviewing: bool,
@@ -253,6 +255,7 @@ impl Default for RedubState {
             keep_bg: true,
             subtitles: false,
             subtitles_top: false,
+            photos: Photos::default(),
             can_separate: true,
             segments: Vec::new(),
             reviewing: false,
@@ -325,6 +328,23 @@ fn source_is_video(r: &RedubState) -> bool {
     }
     f.path.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
+
+fn without_picture(r: &RedubState) -> bool {
+    r.file.as_ref().is_some_and(|f| matches!(f.probe, Probe::Ready(RedubProbe { has_video: Some(false), .. })))
+}
+
+fn source_duration(s: &AppState) -> f32 {
+    match s.redub.file.as_ref().map(|f| &f.probe) {
+        Some(Probe::Ready(p)) => p.duration_s,
+        _ => 0.0,
+    }
+}
+
+fn redub_photos(s: &mut AppState) -> &mut Photos {
+    &mut s.redub.photos
+}
+
+const PHOTOS: photos::Owner = photos::Owner { key: "subtitles", photos: redub_photos, duration: source_duration };
 
 /// Convert voice has no text to show.
 fn subtitles_on(r: &RedubState) -> bool {
@@ -823,6 +843,7 @@ pub fn set_file(s: &mut AppState, path: PathBuf) {
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     let r = &mut s.redub;
     r.file = Some(Source { path, name, probe: Probe::Pending, prepared: false });
+    r.photos.clear();
     r.clear_text();
     r.result = None;
     r.error = None;
@@ -836,6 +857,7 @@ fn clear_file(s: &mut AppState) {
     stop_play(s);
     let r = &mut s.redub;
     r.file = None;
+    r.photos.clear();
     r.clear_text();
     r.result = None;
     r.error = None;
@@ -1021,11 +1043,13 @@ fn segments_in(r: &RedubState) -> Vec<RedubSegmentIn> {
         .collect()
 }
 
-fn subtitles_request(s: &AppState, path: &Path) -> protocol::Request {
+/// Photos only go under a sound: a video keeps its own picture.
+fn subtitles_request(s: &AppState, path: &Path) -> Result<protocol::Request, String> {
     let r = &s.redub;
     let at = if r.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom };
     let lang = r.transcript_lang.as_deref().filter(|l| !l.trim().is_empty());
-    protocol::redub_subtitles(path, &segments_in(r), lang, at, &formats::output_format(s))
+    let images: Vec<VideoImage> = if without_picture(r) { r.photos.chosen(source_duration(s))? } else { Vec::new() };
+    Ok(protocol::redub_subtitles(path, &segments_in(r), lang, at, &images, &formats::output_format(s)))
 }
 
 fn start_subtitles(s: &mut AppState) {
@@ -1037,7 +1061,13 @@ fn start_subtitles(s: &mut AppState) {
         return;
     }
     let Some(src) = s.redub.file.clone() else { return };
-    let (method, params) = subtitles_request(s, &src.path);
+    let (method, params) = match subtitles_request(s, &src.path) {
+        Ok(r) => r,
+        Err(why) => {
+            shell::toast(s, Tone::Warning, why);
+            return;
+        }
+    };
     let Some(req) = shell::request(s, method, params) else {
         shell::toast(s, Tone::Danger, "Could not reach the engine.");
         return;
@@ -1719,8 +1749,8 @@ fn mode_block(s: &AppState, p: Palette) -> El {
                 .child(mode_card(
                     p,
                     "mode-subtitles",
-                    "Subtitles only",
-                    "Same sound, the words on screen",
+                    "Video with subtitles",
+                    "Same sound, words and pictures on screen",
                     m == RedubMode::Subtitles,
                     RedubMode::Subtitles,
                 )),
@@ -2055,6 +2085,9 @@ fn subtitles_only_block(s: &AppState, p: Palette) -> El {
             options = options.child(el().w_full().pb(6.0).child(transcription_choices(s, p)));
         }
         options = options.child(subtitle_position(s, p));
+        if without_picture(r) {
+            options = options.children(photos::block(p, PHOTOS, &r.photos, source_duration(s)));
+        }
     }
     c = c.child(options);
     if !r.segments.is_empty() {
@@ -2067,6 +2100,8 @@ fn subtitle_position(s: &AppState, p: Palette) -> El {
     let r = &s.redub;
     let caption = if source_is_video(r) {
         "The words are drawn into the picture, which is encoded again. The sound stays as it is."
+    } else if r.photos.on && without_picture(r) {
+        "The sound stays as it is, under your photos with the words drawn in."
     } else {
         "The sound stays as it is, on a black picture with the words drawn in."
     };
@@ -3179,6 +3214,15 @@ fn scene_subtitles_transcript(s: &mut AppState) {
     s.redub.mode = RedubMode::Subtitles;
 }
 
+fn scene_subtitles_photos(s: &mut AppState) {
+    scene_transcript(s);
+    s.redub.mode = RedubMode::Subtitles;
+    let photos = ["/tmp/photos/studio-desk.jpg", "/tmp/photos/microphone.png", "/tmp/photos/city-at-dusk.webp"];
+    s.redub.photos.on = true;
+    s.redub.photos.add(photos.map(PathBuf::from).to_vec(), 161.0);
+    s.redub.photos.list[1].start = TextEdit::new("0:30");
+}
+
 fn scene_subtitles_done(s: &mut AppState) {
     scene_subtitles_transcript(s);
     s.redub.history.insert(
@@ -3267,6 +3311,7 @@ pub fn scenes() -> &'static [super::Scene] {
         ("redub_output_menu", scene_output_menu),
         ("redub_subtitles_transcript", scene_subtitles_transcript),
         ("redub_subtitles_done", scene_subtitles_done),
+        ("redub_subtitles_photos", scene_subtitles_photos),
     ]
 }
 
@@ -3335,7 +3380,7 @@ mod tests {
         scene_subtitles_transcript(&mut s);
         s.redub.segments[2].edit = TextEdit::new("  ");
         s.redub.subtitles_top = true;
-        let (method, p) = subtitles_request(&s, Path::new("/tmp/game-tour.mp4"));
+        let (method, p) = subtitles_request(&s, Path::new("/tmp/game-tour.mp4")).unwrap();
         assert_eq!(method, "redub.render");
         assert_eq!((p["mode"].as_str(), p["subtitle_position"].as_str()), (Some("subtitles"), Some("top")));
         assert_eq!((p["path"].as_str(), p["language"].as_str()), (Some("/tmp/game-tour.mp4"), Some("en")));
@@ -3351,7 +3396,43 @@ mod tests {
             ]
         );
         s.redub.subtitles_top = false;
-        assert_eq!(subtitles_request(&s, Path::new("/tmp/a.wav")).1["subtitle_position"], "bottom");
+        assert_eq!(subtitles_request(&s, Path::new("/tmp/a.wav")).unwrap().1["subtitle_position"], "bottom");
+        assert!(p.get("images").is_none());
+    }
+
+    #[test]
+    fn subtitles_over_a_sound_send_the_photos() {
+        let mut s = AppState::default();
+        scene_subtitles_photos(&mut s);
+        let images = |s: &AppState| subtitles_request(s, Path::new("/tmp/talk.mp3")).map(|(_, p)| p["images"].clone());
+        assert_eq!(
+            images(&s).unwrap(),
+            json!([
+                {"path": "/tmp/photos/studio-desk.jpg", "start": 0.0},
+                {"path": "/tmp/photos/microphone.png", "start": 30.0},
+                {"path": "/tmp/photos/city-at-dusk.webp", "start": 107.0},
+            ])
+        );
+        s.redub.photos.list[1].start = TextEdit::new("2:00");
+        assert!(images(&s).unwrap_err().contains("after the photo above"));
+        s.redub.photos.list[1].start = TextEdit::new("0:54");
+        let even = json!([
+            {"path": "/tmp/photos/studio-desk.jpg"},
+            {"path": "/tmp/photos/microphone.png"},
+            {"path": "/tmp/photos/city-at-dusk.webp"},
+        ]);
+        assert_eq!(images(&s).unwrap(), even);
+        let id = s.redub.photos.list[0].id;
+        s.redub.photos.remove(id, source_duration(&s));
+        let starts: Vec<_> = s.redub.photos.list.iter().map(|p| p.start.text.clone()).collect();
+        assert_eq!(starts, ["0:00", "1:21"]);
+        s.redub.photos.on = false;
+        assert_eq!(images(&s).unwrap(), serde_json::Value::Null);
+        s.redub.photos.on = true;
+        demo_video(&mut s);
+        assert_eq!(images(&s).unwrap(), serde_json::Value::Null);
+        clear_file(&mut s);
+        assert!(s.redub.photos.list.is_empty() && !s.redub.photos.on);
     }
 
     #[test]

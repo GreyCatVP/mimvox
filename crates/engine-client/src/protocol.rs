@@ -1129,11 +1129,13 @@ pub fn redub_render(
     ("redub.render", with_accent(params, accent))
 }
 
+/// `images` empty: a sound file gets a black picture.
 pub fn redub_subtitles(
     path: &std::path::Path,
     segments: &[RedubSegmentIn],
     language: Option<&str>,
     position: SubtitlePosition,
+    images: &[VideoImage],
     output_format: &str,
 ) -> Request {
     let mut params = json!({
@@ -1145,6 +1147,9 @@ pub fn redub_subtitles(
     });
     if let Some(l) = language {
         params["language"] = json!(l);
+    }
+    if !images.is_empty() {
+        params["images"] = json!(images);
     }
     ("redub.render", params)
 }
