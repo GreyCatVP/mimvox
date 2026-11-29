@@ -320,7 +320,7 @@ def _events(
     size = measure.size
     pad_x, pad_y = round(size * 0.32), round(size * 0.1)
     box_h = size + 2 * pad_y
-    pitch = box_h + round(size * 0.14)
+    pitch = box_h
     radius = box_h * 0.32
     grow, wait, fade_in, roll, fade_out = (round(s * 1000) for s in (BOX_S, BOX_DELAY_S, FADE_IN_S, ROLL_S, FADE_OUT_S))
     out: list[tuple[int, float, float, str]] = []
