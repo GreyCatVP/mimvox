@@ -106,8 +106,8 @@ def test_captions_roll_up_word_by_word():
     lead = subtitles.LEAD_S
     assert [(c.start, c.lines) for c in shown] == [
         (0.0, ("One",)),
-        (pytest.approx(0.4 - lead), ("One two",)),
-        (pytest.approx(0.9 - lead), ("One two three.",)),
+        (pytest.approx(max(0.4 - lead, subtitles.BOX_S)), ("One two",)),
+        (pytest.approx(max(0.9 - lead, 2 * subtitles.BOX_S)), ("One two three.",)),
     ]
     assert shown[0].end == shown[1].start and shown[-1].end == pytest.approx(1.2 + subtitles.HOLD_S)
     long = "A caption line is filled with words until it is full and then rolls up into the line above it."
@@ -152,9 +152,13 @@ def test_ass_document():
     texts = [ln for ln in lines if ln.startswith("Dialogue: 1,")]
     assert len(boxes) == len(texts) and boxes
     assert all("\\p1}m " in b and " b " in b and "\\1a&H80&" in b for b in boxes)
-    assert texts[0].startswith("Dialogue: 1,0:00:00.20,0:01:01.25,Default,,0,0,0,,{\\an7\\pos(")
-    assert "\\fad(0,600)" in texts[0]
-    assert texts[0].endswith("}Hi \\{there\\} a\\\u200bN {\\1a&HFF&\\t(100,350,\\1a&H00&)}b{\\1a&H00&}")
+    shows = "{\\alpha&HFF&\\t(200,201,\\alpha&H00&)}"
+    assert texts[0].startswith("Dialogue: 1,0:00:00.20,0:00:00.40,Default,,0,0,0,,{\\an7\\pos(")
+    assert texts[0].endswith(f"}}{shows}Hi{{\\alpha&H00&}}")
+    whole = texts[3]
+    assert whole.startswith("Dialogue: 1,0:00:00.80,0:01:01.25,") and "\\fad(0,600)" in whole
+    assert whole.endswith(f"}}Hi \\{{there\\}} a\\\u200bN {shows}b{{\\alpha&H00&}}")
+    assert all("\\clip(" in t and "\\1a" not in t for t in texts)
     assert texts[-1].startswith("Dialogue: 1,1:01:00.70,1:01:02.00,")
     top_y = int(texts[0].split("\\pos(")[1].split(",")[1].split(")")[0])
     bottom = subtitles.ass(cues, 1280, 720, "bottom").split("[Events]")[1].strip().splitlines()[2]

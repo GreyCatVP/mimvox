@@ -1874,7 +1874,7 @@ step 5. The pipeline:
    cue's words are timed by Whisper's word times when the segments carry `words`, else by character count within
    their line. The track (SRT, ASS in MKV) has these cues; the burned picture rolls them up as YouTube captions do:
    each word appears at its time, a full line moves up, at most two lines show, a pause under 3 s keeps them, on a
-   75 % opaque dark box. Cues never overlap, and one shorter than 0.8 s stays up
+   half-transparent rounded dark box per line. Cues never overlap, and one shorter than 0.8 s stays up
    to 0.8 s when the next cue starts later. They are written as UTF-8 ASS (`PlayResX`/`PlayResY` = the picture's size
    after rotation, white text, dark outline and a soft half-transparent shadow, font size 5.5 % of the height (of
    0.65 x the width for a portrait picture), `Alignment` 2 bottom or 8 top; font: Arial on Windows, Helvetica Neue
