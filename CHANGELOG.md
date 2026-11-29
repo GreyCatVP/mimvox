@@ -24,6 +24,14 @@
   takes anywhere from -30 to -42 LUFS, some barely audible, while OmniVoice's came out near -24. Every take, and
   HolosTTS's reading of it, is now brought to the level chosen, short of clipping. `voices.design` and the MCP tool
   `design_voice` take `loudness`.
+* **Design remakes a VoxCPM2 take that hums:** VoxCPM2 now and then hums under a take, in a band near 800 Hz
+  (4 takes of 14); leveling made it audible. Such a take is now made again, up to 3 times.
+* **Number ranges are read as ranges:** "8–15 people" was read "eight fifteen" by every model; it is now "eight to
+  fifteen" ("від восьми до п'ятнадцяти" in Ukrainian, "acht bis fünfzehn" in German, and so on). Spelled-out numbers
+  lose num2words' comma ("eight thousand eight hundred"), and OmniVoice reads long text in pieces that end at
+  sentence ends.
+* **A recording added from files is not called "Part 824053":** the recordings summary says "the recording from
+  files", and its reference clip reads "From files".
 
 ## 0.7.0
 
