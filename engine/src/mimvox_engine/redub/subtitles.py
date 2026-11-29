@@ -23,7 +23,8 @@ MAX_LINES = 2
 GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
 CLEAR_S = 3.0  # rolling captions stay on screen through a shorter pause, as on YouTube
-BOX_S = 0.12  # a box widens (or appears) first, then its new word fades in
+BOX_S = 0.25  # a box widens (or appears) easing out, its new word fading in from BOX_DELAY_S on
+BOX_DELAY_S = 0.08
 FADE_IN_S = 0.25
 ROLL_S = 0.35
 LEAD_S = 0.3  # a word starts showing this much before it is said, so it is clear as it is heard
@@ -283,7 +284,10 @@ def change_times(items: list[Cue]) -> list[float]:
     for i, c in enumerate(shown):
         rolls = i > 0 and len(c.lines) == 2 and c.lines[0] == shown[i - 1].lines[-1]
         times.add(round(c.start, 3))
-        grid(c.start, c.start + (max(BOX_S + FADE_IN_S, ROLL_S) if rolls else BOX_S + FADE_IN_S))
+        grid(
+            c.start,
+            c.start + (max(BOX_S, BOX_DELAY_S + FADE_IN_S, ROLL_S) if rolls else max(BOX_S, BOX_DELAY_S + FADE_IN_S)),
+        )
         times.add(round(c.end, 3))
         if _clears(shown, i):
             grid(c.end - FADE_OUT_S, c.end)
@@ -318,20 +322,30 @@ def _events(
     box_h = size + 2 * pad_y
     pitch = box_h + round(size * 0.14)
     radius = box_h * 0.32
-    grow, fade_in, roll, fade_out = (round(s * 1000) for s in (BOX_S, FADE_IN_S, ROLL_S, FADE_OUT_S))
+    grow, wait, fade_in, roll, fade_out = (round(s * 1000) for s in (BOX_S, BOX_DELAY_S, FADE_IN_S, ROLL_S, FADE_OUT_S))
     out: list[tuple[int, float, float, str]] = []
 
     def row_y(row: int, rows: int) -> float:
         """Top of the box of a line: rows count from the anchored edge."""
         return anchor + row * pitch if top else anchor - box_h - (rows - 1 - row) * pitch
 
-    def tween(tag: str, v0: float, v1: float, dur: int, at: float, fmt: Callable[[float], str], delay: int = 0) -> str:
+    def tween(
+        tag: str,
+        v0: float,
+        v1: float,
+        dur: int,
+        at: float,
+        fmt: Callable[[float], str],
+        delay: int = 0,
+        accel: float = 1.0,
+    ) -> str:
         """``tag`` going from v0 to v1 over dur ms after ``delay`` ms from the line's start, as seen from an event
         starting at ``at`` ms."""
         if v0 == v1 or at >= delay + dur:
             return f"\\{tag}{fmt(v1)}"
-        now = v0 + (v1 - v0) * max(at - delay, 0) / dur
-        return f"\\{tag}{fmt(now)}\\t({max(delay - at, 0):.0f},{delay + dur - at:.0f},\\{tag}{fmt(v1)})"
+        now = v0 + (v1 - v0) * (max(at - delay, 0) / dur) ** accel
+        curve = f"{accel:g}," if accel != 1 else ""
+        return f"\\{tag}{fmt(now)}\\t({max(delay - at, 0):.0f},{delay + dur - at:.0f},{curve}\\{tag}{fmt(v1)})"
 
     def emit(start: float, end: float, x: float, y0: float, y1: float, body: _Body, tail: str = "") -> None:
         """One line's events: a slide from y0 to y1 in STEPS eased steps, then still; ``body(at)`` gives the tags and
@@ -362,9 +376,9 @@ def _events(
         org = f"\\org({left - pad_x:.0f},0)" if scale0 != 100 else ""
 
         def body(at: float) -> tuple[int, str]:
-            tags = "\\bord0\\shad0\\1c&H000000&" + tween("1a", alpha0, alpha1, adur, at, _hex)
+            tags = "\\bord0\\shad0\\1c&H000000&" + tween("1a", alpha0, alpha1, adur, at, _hex, accel=0.5)
             if scale0 != 100:
-                tags += org + tween("fscx", scale0, 100, grow, at, lambda v: f"{v:.1f}")
+                tags += org + tween("fscx", scale0, 100, grow, at, lambda v: f"{v:.1f}", accel=0.5)
             return 0, f"{tags}\\p1}}{_rounded(w, box_h, radius)}{{\\p0}}"
 
         return body
@@ -374,7 +388,7 @@ def _events(
             whole = tween("alpha", alpha0, alpha1, adur, at, _hex) if adur else ""
             if word is None:
                 return 1, f"{whole}}}{escape(head)}"
-            fade = "{" + tween("1a", 255, 0, fade_in, at, _hex, grow) + "}"
+            fade = "{" + tween("1a", 255, 0, fade_in, at, _hex, wait) + "}"
             return 1, f"{whole}}}{escape(head) + ' ' if head else ''}{fade}{escape(word)}"
 
         return body

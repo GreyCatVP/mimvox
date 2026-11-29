@@ -154,7 +154,7 @@ def test_ass_document():
     assert all("\\p1}m " in b and " b " in b and "\\1a&H80&" in b for b in boxes)
     assert texts[0].startswith("Dialogue: 1,0:00:00.20,0:01:01.25,Default,,0,0,0,,{\\an7\\pos(")
     assert "\\fad(0,600)}Hi \\{there\\} " in texts[0]
-    assert texts[0].endswith("a\\\u200bN {\\1a&HFF&\\t(120,370,\\1a&H00&)}b")
+    assert texts[0].endswith("a\\\u200bN {\\1a&HFF&\\t(80,330,\\1a&H00&)}b")
     assert texts[-1].startswith("Dialogue: 1,1:01:00.70,1:01:02.00,")
     top_y = int(texts[0].split("\\pos(")[1].split(",")[1].split(")")[0])
     bottom = subtitles.ass(cues, 1280, 720, "bottom").split("[Events]")[1].strip().splitlines()[2]
