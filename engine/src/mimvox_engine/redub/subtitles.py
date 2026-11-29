@@ -383,20 +383,24 @@ def _events(
 
         return body
 
-    def text(head: str, word: str | None, alpha0: float = 0, alpha1: float = 0, adur: int = 0) -> _Body:
-        if word is not None:
-            x0 = left + (measure(head + " ") if head else 0.0)
-            x1 = left + measure(f"{head} {word}" if head else word) + pad_x
+    def text(
+        line: str, reveal: tuple[float, float, int] | None = None, alpha0: float = 0, alpha1: float = 0, adur: int = 0
+    ) -> _Body:
+        """``reveal``: the line is wiped in from x0 to x1 after a delay."""
 
         def body(at: float) -> tuple[int, str]:
             whole = tween("alpha", alpha0, alpha1, adur, at, _hex) if adur else ""
-            if word is None:
-                return 1, f"{whole}}}{escape(head)}"
-            wipe = tween("clip", x0, x1, fade_in, at, lambda x: f"(0,0,{x:.0f},100000)", wait)
-            return 1, f"{whole}{wipe}}}{escape(head) + ' ' if head else ''}{escape(word)}"
+            if reveal is None:
+                return 1, f"{whole}}}{escape(line)}"
+            x0, x1, delay = reveal
+            wipe = tween("clip", x0, x1, fade_in, at, lambda x: f"(0,0,{x:.0f},100000)", delay)
+            return 1, f"{whole}{wipe}}}{escape(line)}"
 
         return body
 
+    growth: tuple[float, float, float, float, float, int] | None = (
+        None  # the last line: start, box from/to, wipe from/to, delay
+    )
     for i, c in enumerate(shown):
         before = shown[i - 1] if i and not _clears(shown, i - 1) else None
         rolled = before is not None and len(c.lines) == 2 and c.lines[0] == before.lines[-1]
@@ -414,14 +418,26 @@ def _events(
                 y0 = y1
             w = measure(line) + 2 * pad_x
             if last:
-                head, _, word = line.rpartition(" ")
-                if not head:
-                    b = box(w, 255, 0x80, grow)
+                head, _, _ = line.rpartition(" ")
+                x_end = left + measure(line) + pad_x
+                growing = before is not None and not rolled and growth is not None and head == before.lines[-1]
+                if growing:
+                    # The next word often comes before the last one is in: carry on from where box and wipe are.
+                    s0, w0, w1, r0, r1, d0 = growth
+                    dt = (c.start - s0) * 1000
+                    w_from = w0 + (w1 - w0) * min(dt / grow, 1.0) ** 0.5
+                    r_from = r0 + (r1 - r0) * min(max((dt - d0) / fade_in, 0.0), 1.0)
+                    delay = wait if r_from >= r1 - 0.5 else 0
+                    b = box(w, 0x80, 0x80, 0, max(min(w_from / w * 100, 100), 1))
                 else:
-                    b = box(w, 0x80, 0x80, 0, max(min((measure(head) + 2 * pad_x) / w * 100, 100), 1))
-                t = text(head, word)
+                    w_from = w
+                    r_from = left + (measure(head + " ") if head else 0.0)
+                    delay = wait
+                    b = box(w, 255 if not head else 0x80, 0x80, grow if not head else 0)
+                growth = (c.start, w_from, w, r_from, x_end, delay)
+                t = text(line, (r_from, x_end, delay))
             else:
-                b, t = box(w, 0x80, 0x80, 0), text(line, None)
+                b, t = box(w, 0x80, 0x80, 0), text(line)
             emit(c.start, c.end, left - pad_x, y0, y1, b, clear)
             emit(c.start, c.end, left, y0 + pad_y, y1 + pad_y, t, clear)
         if moving and len(before.lines) == 2:
