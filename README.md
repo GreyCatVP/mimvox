@@ -325,6 +325,10 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 | --- | --- |
 | ![Making a new voice from gender, age, pitch and accent](docs/screenshots/design.png) | ![Takes of new voices, one being kept as a voice](docs/screenshots/design-takes.png) |
 
+| Video with subtitles | Export as video |
+| --- | --- |
+| ![Subtitles over your photos, each starting at its own time](docs/screenshots/redub-subtitles.png) | ![Export as: a video with subtitles over photos](docs/screenshots/usage-export-video.png) |
+
 | Settings | API |
 | --- | --- |
 | ![Settings: the optional parts of the speech engine](docs/screenshots/settings.png) | ![Settings: the local API for scripts and AI assistants](docs/screenshots/usage-settings-api.png) |

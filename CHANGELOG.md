@@ -1,73 +1,46 @@
 # Changelog
 
-## Unreleased
-
-* **Each Redub mode keeps its own transcript:** switching modes no longer clears it (going to Translate & dub did, and
-  Re-speak and Video with subtitles shared one); it comes back when you return, also after a restart.
-
-* **Redub's settings cannot be opened while a job runs:** *Change* on Transcription, Output and Accent is gone until
-  it ends, and an open popover closes.
-
-* **Redub remembers your work:** the file, the transcript with your edits, its language and the photos come back after
-  the app restarts.
-* **Subtitle times can be edited** in Video with subtitles: each line's start and end are fields (`0:29.4`), and its
-  words follow the new time; **Transcribed times** puts them back.
-* **Burned captions in Chinese and Japanese** roll up a few characters at a time and wrap at the line's width: a line
-  without spaces came in as one piece, ran past the picture, and its box faded again with each new piece. A
-  transcript line without punctuation is a subtitle of its own, not run into the next ones.
-* **The Done card can be closed**; the result stays in Results.
-* **Space pauses and resumes the player from anywhere in the window**, not only with the bar focused; a text field
-  keeps its spaces.
-* **Photos can replace a video's picture** in Video with subtitles, not only go over an audio file.
-* **A box for the photos** in Export as and Video with subtitles: drag a photo to another place, **Replace…** it with
-  another file, **Even starts** after typing times, and optional **Fade in and between photos** (0.6 s, from black at
-  the start). For programs: `transitions` in `video.export` and `redub.render`, and in the MCP tools
-  `export_video` and `subtitle_video`.
-* **The Transcription popover** no longer leaves an empty row under *Transcribe again*.
-* **Video results play in the app:** *Open video* is gone from the Done card and the result rows.
-* **The player bar shows the video** of Redub's original or of a video result in a small window above it, in step with
-  the sound. Drag it anywhere, or expand it over everything but the top bar and the player; a button hides it and the
-  sound plays on.
-* **Video with subtitles can put a video on black:** for a video the picture choice is *Video / Black / Photos*; for
-  programs `picture: "black"` in `redub.render` and the MCP tool `subtitle_video`.
-* **Photos show a preview** in their box; the folder buttons replace *Replace…* and Redub's *Change…*. Each subtitle line's start and end sit side by side, centred on its text.
+## 0.8.0
 
 * **Redub's Video with subtitles mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes
   it, you fix the text, and **Make video** writes the video: a video keeps its picture, audio gets a black one or your
   photos (spread evenly or from start times you type). No voice and no speech model are needed.
-* **Subtitles roll up like YouTube's captions:** the words appear as they are spoken, each line on its own rounded
-  half-transparent box that widens smoothly for the next word; a full line scrolls up, at most two lines show, and a
-  pause under 3 s keeps them on screen. Their times come from Whisper's word times, so
-  they no longer show early or vanish before a phrase ends; a line you edited keeps the times of the words left.
-  A subtitle is a whole sentence or clause, never a piece of a clip, and a book's chapter title is one of its own.
-* **Video export for programs:** `video.export` joins several sound files into one video (`parts`, such as a book's
-  chapters: each with its subtitles from its segment file and its picture from its start) and reports where each part
-  starts, for chapter marks. H.264 is encoded on the GPU when there is one (NVENC, Quick Sync, AMF, VideoToolbox,
-  VA-API), else by x264: an hour of ten chapters with pictures and subtitles takes about 15 s.
-* **MCP tools `export_video`, `subtitle_video` and `dub_video`:** an episode from chapters with pictures at custom
-  times, Video with subtitles in one call (with photos for audio), and Translate & dub as a video with subtitles; each waits for the video and
-  returns its path and link.
-* **MCP covers the app:** new tools `create_voice`, `voice_recordings`, `manage_voice`, `train_voice`,
-  `transcribe`, `respeak`, `convert_voice`, `list_results`, `export_audio` and `delete_result`, so an assistant can
-  make, train and manage voices, transcribe, re-speak, convert and handle results without raw engine calls.
 * **Export as makes a video of any result** (Speak, Redub, Design): MP4, MKV, WebM or MOV, on a black picture or
   your photos (spread evenly or from start times you type; each photo fitted over a blurred copy of itself), with
   optional subtitles at the bottom or the top. New results record where each sentence is spoken; for older ones the
   times are estimated from the text in an instant. A redub that is already a video is copied or converted to the
   container asked. It takes seconds: about 4 s for 6 minutes of speech. For programs: `video.export`,
   `video.cancel`, and `formats.list`'s `export_video`.
-* **Redub fits the new speech to the original timing again with ffmpeg 8:** ffmpeg 8 lists its filters with two flag
-  columns instead of three, so Mimvox found no time-stretch filter (rubberband, atempo) and a clip longer than
-  its slot ran on past it.
-* **Redub's results follow the mode:** Translate & dub, Convert voice and Re-speak each list only their own results.
-  A result whose mode is not known (made before results recorded it) shows in all three.
-* **Convert voice's Style panel shows only Voice match:** Speed, Expressiveness and Quality set the speech models, which
-  Convert voice does not use.
-* **Export as hides Quality for WAV, FLAC and AIFF:** a lossless file keeps every detail, so there is nothing to pick.
+* **Subtitles roll up like YouTube's captions:** the words appear as they are spoken, each line on its own rounded
+  half-transparent box that widens smoothly for the next word; a full line scrolls up, at most two lines show, and a
+  pause under 3 s keeps them on screen. Their times come from Whisper's word times, so
+  they no longer show early or vanish before a phrase ends; a line you edited keeps the times of the words left.
+  A subtitle is a whole sentence or clause, never a piece of a clip, and a book's chapter title is one of its own.
 * **Redub subtitles:** a video result of Translate & dub or Re-speak can have **Subtitles in** the spoken language,
   drawn into the picture and shown exactly while each line is spoken, at the **Bottom** or the **Top** (clear of
   subtitles the video already has). MKV and WebM also get them as a subtitle track. For programs, `redub.dub` and
   `redub.render` take `subtitles` and `subtitle_position`.
+* **The player bar shows the video** of Redub's original or of a video result in a small window above it, in step with
+  the sound. Drag it anywhere, or expand it over everything but the top bar and the player; a button hides it and the
+  sound plays on.
+* **A box for the photos** in Export as and Video with subtitles: drag a photo to another place, **Replace…** it with
+  another file, **Even starts** after typing times, and optional **Fade in and between photos** (0.6 s, from black at
+  the start). For programs: `transitions` in `video.export` and `redub.render`, and in the MCP tools
+  `export_video` and `subtitle_video`.
+* **Export as is wider while photos are listed**, so their names fit next to their buttons.
+* **Photos show a preview** in their box; the folder buttons replace *Replace…* and Redub's *Change…*. Each subtitle line's start and end sit side by side, centred on its text.
+* **Photos can replace a video's picture** in Video with subtitles, not only go over an audio file.
+* **Video with subtitles can put a video on black:** for a video the picture choice is *Video / Black / Photos*; for
+  programs `picture: "black"` in `redub.render` and the MCP tool `subtitle_video`.
+* **Subtitle times can be edited** in Video with subtitles: each line's start and end are fields (`0:29.4`), and its
+  words follow the new time; **Transcribed times** puts them back.
+* **Redub remembers your work:** the file, the transcript with your edits, its language and the photos come back after
+  the app restarts.
+* **Each Redub mode keeps its own transcript:** switching modes no longer clears it (going to Translate & dub did, and
+  Re-speak and Video with subtitles shared one); it comes back when you return, also after a restart.
+* **Video results play in the app:** *Open video* is gone from the Done card and the result rows.
+* **Space pauses and resumes the player from anywhere in the window**, not only with the bar focused; a text field
+  keeps its spaces.
 * **Design takes have one loudness, set by a new Loudness slider** (50% to 150% of the usual loudness of speech,
   100% by default): VoxCPM2 made takes anywhere from -30 to -42 LUFS, some barely audible, while OmniVoice's came
   out near -24. Every take, and HolosTTS's reading of it, is now brought to the level chosen, short of clipping.
@@ -78,6 +51,31 @@
   fifteen" ("від восьми до п'ятнадцяти" in Ukrainian, "acht bis fünfzehn" in German, and so on). Spelled-out numbers
   lose num2words' comma ("eight thousand eight hundred"), and OmniVoice reads long text in pieces that end at
   sentence ends.
+* **Video export for programs:** `video.export` joins several sound files into one video (`parts`, such as a book's
+  chapters: each with its subtitles from its segment file and its picture from its start) and reports where each part
+  starts, for chapter marks. H.264 is encoded on the GPU when there is one (NVENC, Quick Sync, AMF, VideoToolbox,
+  VA-API), else by x264: an hour of ten chapters with pictures and subtitles takes about 15 s.
+* **MCP covers the app:** new tools `create_voice`, `voice_recordings`, `manage_voice`, `train_voice`,
+  `transcribe`, `respeak`, `convert_voice`, `list_results`, `export_audio` and `delete_result`, so an assistant can
+  make, train and manage voices, transcribe, re-speak, convert and handle results without raw engine calls.
+* **MCP tools `export_video`, `subtitle_video` and `dub_video`:** an episode from chapters with pictures at custom
+  times, Video with subtitles in one call (with photos for audio), and Translate & dub as a video with subtitles; each waits for the video and
+  returns its path and link.
+* **Redub's settings cannot be opened while a job runs:** *Change* on Transcription, Output and Accent is gone until
+  it ends, and an open popover closes.
+* **Burned captions in Chinese and Japanese** roll up a few characters at a time and wrap at the line's width: a line
+  without spaces came in as one piece, ran past the picture, and its box faded again with each new piece. A
+  transcript line without punctuation is a subtitle of its own, not run into the next ones.
+* **The Done card can be closed**; the result stays in Results.
+* **The Transcription popover** no longer leaves an empty row under *Transcribe again*.
+* **Redub fits the new speech to the original timing again with ffmpeg 8:** ffmpeg 8 lists its filters with two flag
+  columns instead of three, so Mimvox found no time-stretch filter (rubberband, atempo) and a clip longer than
+  its slot ran on past it.
+* **Redub's results follow the mode:** Translate & dub, Convert voice and Re-speak each list only their own results.
+  A result whose mode is not known (made before results recorded it) shows in all three.
+* **Convert voice's Style panel shows only Voice match:** Speed, Expressiveness and Quality set the speech models, which
+  Convert voice does not use.
+* **Export as hides Quality for WAV, FLAC and AIFF:** a lossless file keeps every detail, so there is nothing to pick.
 * **A recording added from files is not called "Part 824053":** the recordings summary says "the recording from
   files", and its reference clip reads "From files".
 

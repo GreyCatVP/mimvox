@@ -852,6 +852,8 @@ for the lossy formats (for example MP3 at 320, 192 or 128 kbps). Your last choic
 
 The same menu also makes a **video** of any result (Speak, Redub, Design): MP4, MKV, WebM or MOV.
 
+![Export as a video: subtitles and photos](screenshots/usage-export-video.png)
+
 - **Subtitles** (off by default) draw the spoken text at the **Bottom** or the **Top**. Results made since this
   version know where each sentence is spoken; for older ones the times are estimated from the text and the pauses in
   the audio, so nothing has to be transcribed. A redub made by an older version has no text and gets no subtitles.
@@ -1191,6 +1193,8 @@ When the text is English (spoken or translated) and the voice has no English cli
 it.
 
 ### Video with subtitles
+
+![Video with subtitles over photos at their own times](screenshots/redub-subtitles.png)
 
 1. Choose an audio or video file and select **Video with subtitles**. No voice is needed, and the Style panel is hidden.
 2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
