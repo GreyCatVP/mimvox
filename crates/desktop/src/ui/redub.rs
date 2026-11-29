@@ -2564,7 +2564,7 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
     if let Some(d) = r.drift_s {
         meta = format!("{meta} · {d:.1} s longer than the original");
     }
-    let mut head = row().w_full().gap(10.0).center_y().child(badge(p, "Done", Tone::Success)).child(
+    let head = row().w_full().gap(10.0).center_y().child(badge(p, "Done", Tone::Success)).child(
         col()
             .grow(1.0)
             .min_w(0.0)
@@ -2572,20 +2572,6 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
             .child(text(format!("Your redub of {} is ready", r.name)).font(ty::LABEL).color(p.text).truncate())
             .child(text(meta).font(ty::CAPTION).color(p.text_faint)),
     );
-    if let Some(v) = r.video.clone() {
-        head = head.child(
-            Button::new("Open video")
-                .small()
-                .icon(&icons::OPEN)
-                .key(format!("open-video-main{}", r.id))
-                .on_press(move |s| {
-                    if let Err(e) = speak::open_file(&v) {
-                        shell::toast(s, Tone::Danger, e);
-                    }
-                })
-                .build(p),
-        );
-    }
     glass_card(p)
         .key("result-card")
         .w_full()
@@ -2802,19 +2788,6 @@ fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|_| r.name.starts_with("redub_"))
         .unwrap_or_else(|| r.name.clone());
-    let video_btn = r.video.clone().map(|v| {
-        Button::new("Open video")
-            .small()
-            .grow()
-            .icon(&icons::OPEN)
-            .key(format!("open-video-h{}", r.id))
-            .on_press(move |s| {
-                if let Err(e) = speak::open_file(&v) {
-                    shell::toast(s, Tone::Danger, e);
-                }
-            })
-            .build(p)
-    });
     let mut meta = format!("{} · {}", capitalize(&mode_past(r)), fmt_time(r.duration_s));
     if let Some(e) = r.elapsed_s {
         meta = format!("{meta} · {e:.0} s");
@@ -2842,7 +2815,6 @@ fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
                 .child(text(meta).font(ty::CAPTION).color(p.text_faint).truncate()),
         )
         .child(ab_buttons(s, p, r, "h"))
-        .children(video_btn.map(|b| row().w_full().child(b)))
         .child(if trash::confirming(s, trash::Kind::Redub, r.id) {
             trash::confirm_row(s, p, trash::Kind::Redub, r.id, &r.path, &r.play)
         } else {

@@ -1021,13 +1021,10 @@ fn loading_bar(p: Palette, loaded: Option<f32>, track: f32, knob: f32) -> El {
     }
 }
 
-/// `window`: the window's size in points, from the last layout.
-pub fn overlay(s: &AppState, p: Palette, window: Option<[f32; 2]>) -> Option<El> {
+/// The video's picture, then the speed menu over it; `window`: the window's size in points, from the last layout.
+pub fn overlay(s: &AppState, p: Palette, window: Option<[f32; 2]>) -> Vec<El> {
     let video = video_panel(s, p, window.unwrap_or([1300.0, 820.0]));
-    match speed_menu(s, p) {
-        Some(layer) => Some(layer.children(video)),
-        None => video,
-    }
+    video.into_iter().chain(speed_menu(s, p)).collect()
 }
 
 const SMALL_W: f32 = 384.0;

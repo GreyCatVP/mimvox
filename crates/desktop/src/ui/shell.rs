@@ -694,8 +694,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     for overlay in overlays {
         root = root.child(overlay);
     }
-    if let Some(menu) = super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
-        root = root.child(menu);
+    for layer in super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
+        root = root.child(layer);
     }
     let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));
     if rounded {

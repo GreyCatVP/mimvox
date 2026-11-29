@@ -1130,8 +1130,7 @@ Example: a Ukrainian video into English, keeping the music.
 3. Leave **Output** as it is: the line reads *Video with the new voice · music and sounds kept · original timing*.
 4. Press **Translate & dub**. After the speaking, the progress shows *Mixing your voice with the background* and
    *Writing the video*.
-5. The Done card has **Open video** (it opens in your system's video player), **Result** to hear the audio in the
-   app, **Original** to compare, and **Show in folder**. The result is `outputs/redub_<date>_<time>.mp4`, next to the
+5. The Done card has **Result** to play it in the app (with its picture over the player bar), **Original** to compare, and **Show in folder**. The result is `outputs/redub_<date>_<time>.mp4`, next to the
    audio file of the same name. In **Results** the row has a **Video** badge.
 
 The video keeps its container (MP4, MOV, MKV, WebM, AVI), its subtitles, chapters and metadata; its sound track is
@@ -1213,8 +1212,8 @@ over your photos.
 Redub remembers what you were working on: the file, the transcript with your edits, its language and the photos come
 back after the app restarts (unless the file has been moved or deleted). The sound is also saved as the result's audio, in the
 **Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
-subtitled videos yet* before the first one); each row says *Subtitled* and has **Open video** and **Export as…**, as
-other video results do.
+subtitled videos yet* before the first one); each row says *Subtitled* and has **Result** (the video plays over the player bar) and
+**Export as…**, as other video results do.
 
 ### Supported formats and exporting
 

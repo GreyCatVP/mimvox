@@ -12,6 +12,7 @@
   the start). For programs: `transitions` in `video.export` and `redub.render`, and in the MCP tools
   `export_video` and `subtitle_video`.
 * **The Transcription popover** no longer leaves an empty row under *Transcribe again*.
+* **Video results play in the app:** *Open video* is gone from the Done card and the result rows.
 * **The player bar shows the video** of Redub's original or of a video result in a small window above it, in step with
   the sound. Drag it anywhere, or expand it over everything but the top bar and the player; a button hides it and the
   sound plays on.

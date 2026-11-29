@@ -1828,7 +1828,7 @@ importable format, also video) and convert it themselves: the app never has to.
   `subtitles` and `subtitle_position`; a `subtitle_note` is shown as a warning toast. With the video output "Keep
   original timing" is shown ticked and locked ("A video result always keeps the
   original timing ..."). The Done card and the history rows play the audio result (`path_play`) with the player,
-  "Open video" opens `video_path` in the system player, "Show in folder" selects the video (the audio sits next to it
+  the player bar shows `video_path`'s picture in step with the audio, "Show in folder" selects the video (the audio sits next to it
   under the same name), "Export as..." converts the audio; a history row of a video result has a "Video" badge. A
   `background_note` is shown as a warning toast.
 
