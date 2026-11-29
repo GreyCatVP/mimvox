@@ -16,6 +16,7 @@ MIN_S = 0.8
 LINE_UNITS = 42.0
 WIDE_UNITS = 2.6  # a line holds 16 Chinese or Japanese characters, the usual limit for them
 MAX_LINES = 2
+GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+|(?<=[。！？])")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[，、；：])|\s+(?=[—–]\s)")
@@ -72,35 +73,40 @@ def _even(text: str, limit: float) -> list[str]:
     for tok in tokens:
         nxt = _join(cur, tok)
         if cur and len(out) < n - 1 and width(nxt) > target and width(nxt) - target > target - width(cur):
-            out.append(cur)
-            cur = tok
+            # A piece does not end on a short word ("to", "of", "і"): it goes on with the next piece.
+            words = cur.split(" ")
+            carry = []
+            while " " in text and len(words) > 1 and _short(words[-1]) and width(" ".join([*carry, tok])) < limit:
+                carry.insert(0, words.pop())
+            out.append(" ".join(words))
+            cur = " ".join([*carry, tok])
         else:
             cur = nxt
     return [*out, cur] if cur else out
 
 
+def _short(word: str) -> bool:
+    return len(word) <= 3 and word.isalpha() and word.islower()
+
+
 def _groups(text: str, limit: float) -> list[str]:
-    """Whole sentences share a cue; a sentence too long for one is split at clauses (then words) and its parts share
-    cues only with each other."""
+    """A cue per sentence; a longer sentence is split at its clauses (whole clauses may share a cue), and a clause too
+    long for a cue into even pieces of words."""
     out: list[str] = []
-    whole = False
     for sentence in filter(None, (s.strip() for s in _SENTENCE.split(text))):
         if width(sentence) <= limit:
-            if whole and width(_join(out[-1], sentence)) <= limit:
-                out[-1] = _join(out[-1], sentence)
-            else:
-                out.append(sentence)
-            whole = True
+            out.append(sentence)
             continue
-        parts: list[str] = []
-        for clause in filter(None, (c.strip() for c in _CLAUSE.split(sentence))):
-            for piece in [clause] if width(clause) <= limit else _even(clause, limit):
-                if parts and width(_join(parts[-1], piece)) <= limit:
-                    parts[-1] = _join(parts[-1], piece)
-                else:
-                    parts.append(piece)
-        out.extend(parts)
         whole = False
+        for clause in filter(None, (c.strip() for c in _CLAUSE.split(sentence))):
+            if width(clause) > limit:
+                out.extend(_even(clause, limit))
+                whole = False
+            elif whole and width(_join(out[-1], clause)) <= limit:
+                out[-1] = _join(out[-1], clause)
+            else:
+                out.append(clause)
+                whole = True
     return out
 
 
@@ -141,20 +147,49 @@ def _shares(weights: list[float], total: float, floor: float) -> list[float]:
         fixed |= low
 
 
-def cues(lines: list[Line]) -> list[Cue]:
-    """Each clip's text in cues of at most two lines, split at sentences, then clauses, then words; the clip's time is
-    shared by character count. Cues never overlap and stay at least ``MIN_S`` on screen where the gap after allows."""
-    raw: list[tuple[float, float, str]] = []
+def _runs(lines: list[Line]) -> list[tuple[str, list[tuple[int, int, float, float]]]]:
+    """Lines joined into continuous text until a pause of ``GAP_S``: a sentence that a transcript or a dub cut into
+    clips is one again. Each run keeps where every line's characters are: (first, past the last, start, end)."""
+    runs: list[tuple[str, list[tuple[int, int, float, float]]]] = []
+    text, spans, last_end = "", [], -math.inf
     for start, end, spoken in sorted(lines, key=lambda ln: ln[0]):
-        text = re.sub(r"\s+", " ", spoken).strip()
-        if not text or end <= start:
+        piece = re.sub(r"\s+", " ", spoken).strip()
+        if not piece or end <= start:
             continue
-        groups = _groups(text, LINE_UNITS * MAX_LINES)
-        weights = [float(max(len(g.replace(" ", "")), 1)) for g in groups]
-        t = start
-        for g, d in zip(groups, _shares(weights, end - start, MIN_S)):
-            raw.append((t, t + d, g))
-            t += d
+        if text and start - last_end >= GAP_S:
+            runs.append((text, spans))
+            text, spans = "", []
+        joined = _join(text, piece)
+        spans.append((len(joined) - len(piece), len(joined), start, end))
+        text, last_end = joined, max(last_end, end)
+    if text:
+        runs.append((text, spans))
+    return runs
+
+
+def _time_at(spans: list[tuple[int, int, float, float]], k: int) -> float:
+    before = spans[0][2]
+    for a, b, start, end in spans:
+        if k < a:
+            return before
+        if k < b:
+            return start + (end - start) * (k - a) / max(b - a, 1)
+        before = end
+    return before
+
+
+def cues(lines: list[Line]) -> list[Cue]:
+    """Subtitles that each show a whole thought: sentences (short ones share a cue), a long sentence split at its
+    commas, then into even words; at most two lines. A cue's time is where its words are in the lines. Cues never
+    overlap and stay at least ``MIN_S`` on screen where the gap after allows."""
+    raw: list[tuple[float, float, str]] = []
+    for text, spans in _runs(lines):
+        pos = 0
+        for g in _groups(text, LINE_UNITS * MAX_LINES):
+            i = text.find(g, pos)
+            i = pos if i < 0 else i
+            pos = i + len(g)
+            raw.append((_time_at(spans, i), _time_at(spans, pos), g))
     out: list[Cue] = []
     for i, (a, b, text) in enumerate(raw):
         nxt = raw[i + 1][0] if i + 1 < len(raw) else math.inf
