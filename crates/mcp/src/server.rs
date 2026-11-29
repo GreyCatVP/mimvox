@@ -309,6 +309,10 @@ pub struct Line {
     /// Seconds.
     pub end: f64,
     pub text: String,
+    /// Whisper's words of a transcript line, [start, end, word]: subtitles then follow each word, also after the text
+    /// was edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<(f64, f64, String)>>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -991,7 +995,16 @@ impl Mimvox {
                     language = lang.to_string();
                 }
                 let lines = t["segments"].as_array().cloned().unwrap_or_default();
-                lines.iter().map(|s| json!({ "start": s["start"], "end": s["end"], "text": s["text"] })).collect()
+                lines
+                    .iter()
+                    .map(|s| {
+                        let mut line = json!({ "start": s["start"], "end": s["end"], "text": s["text"] });
+                        if s["words"].is_array() {
+                            line["words"] = s["words"].clone();
+                        }
+                        line
+                    })
+                    .collect()
             }
         };
         if segments.is_empty() {
