@@ -165,6 +165,9 @@ pub struct SpeechModel {
     pub name: String,
     #[serde(default)]
     pub languages: Vec<String>,
+    /// Makes a new voice from a description (`voices.design`).
+    #[serde(default)]
+    pub design: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -198,6 +198,10 @@ WHISPER_URL = f"https://openaipublic.azureedge.net/main/whisper/models/{WHISPER_
 # torchaudio's HDEMUCS_HIGH_MUSDB_PLUS weights (the file that bundle downloads); the speech worker loads them from
 # <data>/runtime/models/demucs.
 DEMUCS_URL = "https://download.pytorch.org/torchaudio/models/hdemucs_high_trained.pt"
+# fastText's language identification model: Design warns when the text is in another language than the one picked.
+LID_URL = "https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz"
+LID_SHA256 = "8f3472cfe8738a7b6099e8e999c3cbfae0dcd15696aac7d7738a8039db603e83"
+LID_DIR, LID_FILE = "lid", "lid.176.ftz"
 DEMUCS_DIR = "demucs"
 DEMUCS_FILE = "hdemucs_high_trained.pt"
 DEMUCS_SIZE = 334_697_255
@@ -1755,10 +1759,14 @@ class Setup:
         whisper_dir = self.models_dir / "whisper"
         if (whisper_dir / WHISPER_FILE).is_file():
             say("Whisper turbo checkpoint: present.")
-            return
-        say("Whisper turbo checkpoint: downloading (about 1.6 GB, resumable)...")
-        expect_download(url_bytes(WHISPER_URL))
-        fetch_checked(WHISPER_URL, whisper_dir / WHISPER_FILE, WHISPER_SHA256, "the Whisper checkpoint")
+        else:
+            say("Whisper turbo checkpoint: downloading (about 1.6 GB, resumable)...")
+            expect_download(url_bytes(WHISPER_URL))
+            fetch_checked(WHISPER_URL, whisper_dir / WHISPER_FILE, WHISPER_SHA256, "the Whisper checkpoint")
+        lid = self.models_dir / LID_DIR / LID_FILE
+        if not lid.is_file():
+            say("Language identification model (fastText lid.176): downloading (about 1 MB)...")
+            fetch_checked(LID_URL, lid, LID_SHA256, "the language identification model")
 
     def speech_models(self) -> None:
         py = self.engine_python()

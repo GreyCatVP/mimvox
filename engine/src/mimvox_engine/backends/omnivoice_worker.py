@@ -9,6 +9,8 @@ Ops (wire format: ``worker_kit.py``):
   synth    {"text","lang","ref","out", "steps":32, "speed":1.0, "duration":null, "normalize":true, "ref_text":null,
             "model_lang", "position_temperature", "class_temperature", "guidance_scale"}
                                                       -> {"out","sr","duration_s","gen_s","text"}
+  design   {"text","lang","model_lang","instruct","out","steps"}
+                                                      -> {"out","sr","duration_s","gen_s","text"}
   warm     {"ref","ref_text"?}                        -> {"elapsed_s"}
   inspect  {"ref","detect"?:true}                     -> {"language","text","elapsed_s"}  (Whisper only, no TTS model)
   release  {}                                         -> {}
@@ -454,6 +456,10 @@ def op_synth(req):
     _check_ram()
     t0 = time.time()
     audio = _generate(text=text, language=req.get("model_lang") or lang, voice_clone_prompt=prompt, **kw)[0]
+    return _save(out, audio, t0, text)
+
+
+def _save(out, audio, t0, text):
     gen_s = time.time() - t0
     audio = np.asarray(audio, dtype=np.float32).reshape(-1)
     if torch.cuda.is_available():
@@ -462,6 +468,32 @@ def op_synth(req):
     Path(out).absolute().parent.mkdir(parents=True, exist_ok=True)
     sf.write(out, np.clip(audio, -1.0, 1.0), sr, subtype="PCM_16")
     return {"out": out, "sr": sr, "duration_s": round(len(audio) / sr, 3), "gen_s": round(gen_s, 3), "text": text}
+
+
+def op_design(req):
+    """A new voice from ``instruct`` (OmniVoice's own terms, e.g. "female, elderly, low pitch") and no reference."""
+    text, out = req.get("text"), req.get("out")
+    if not isinstance(text, str) or not text.strip() or not out:
+        raise kit.OpError("bad_request", "design needs 'text' and 'out'")
+    lang = str(req.get("lang") or "").lower() or None
+    instruct = str(req.get("instruct") or "").strip() or None
+    if instruct:
+        from omnivoice.models.omnivoice import _resolve_instruct
+
+        try:
+            instruct = _resolve_instruct(instruct)
+        except ValueError as exc:
+            raise kit.OpError("bad_request", str(exc)) from None
+    _check_ram()
+    op_load()
+    if lang:
+        text = text_norm.normalize(text, lang)
+    kit_worker.check_cancel()
+    t0 = time.time()
+    audio = _generate(
+        text=text, language=req.get("model_lang") or lang, instruct=instruct, num_step=int(req.get("steps") or 32)
+    )[0]
+    return _save(out, audio, t0, text)
 
 
 def _generate(**kw):
@@ -524,6 +556,7 @@ kit_worker = kit.Worker(
     {
         "load": op_load,
         "synth": op_synth,
+        "design": op_design,
         "warm": op_warm,
         "inspect": op_inspect,
         "release": op_release,

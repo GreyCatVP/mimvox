@@ -21,8 +21,8 @@ pub fn uploads_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("api").join("uploads")
 }
 
-fn served_roots(data_dir: &Path) -> [PathBuf; 3] {
-    [data_dir.join("outputs"), data_dir.join("tmp"), uploads_dir(data_dir)]
+fn served_roots(data_dir: &Path) -> [PathBuf; 4] {
+    [data_dir.join("outputs"), data_dir.join("tmp"), uploads_dir(data_dir), data_dir.join("design")]
 }
 
 /// `<books>/<book id>/segments/<NNN>.json`, a finished chapter's segment timing; nothing else under `books`.
@@ -190,7 +190,7 @@ pub async fn download(State(st): State<AppState>, Query(q): Query<DownloadQuery>
         ApiError::new(
             StatusCode::FORBIDDEN,
             "forbidden",
-            "only files under the data folder's outputs, tmp, api/uploads and books/<id>/segments are served",
+            "only files under the data folder's outputs, tmp, api/uploads, design and books/<id>/segments are served",
         )
     };
     let roots = served_roots(&st.cfg.data_dir);

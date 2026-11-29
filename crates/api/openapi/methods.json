@@ -2027,12 +2027,17 @@
                     "type": "string",
                     "description": "ISO 639-1 code"
                   }
+                },
+                "design": {
+                  "type": "boolean",
+                  "description": "It makes voices from a description (voices.design)"
                 }
               },
               "required": [
                 "id",
                 "name",
-                "languages"
+                "languages",
+                "design"
               ]
             }
           }
@@ -4567,6 +4572,337 @@
         },
         "required": [
           "voice"
+        ]
+      }
+    },
+    {
+      "name": "voices.design",
+      "summary": "Make a take in a new voice from a description",
+      "description": "Speaks text in a new voice made from a description, with no reference clip, and keeps it as a take in <data>/design (the last 40; see voices.design_takes). voices.import with the take's reference as reference_path keeps it as a voice. Ukrainian with exact_stress (and HolosTTS installed) is read again by HolosTTS in the new voice, as Speak reads it. Errors: bad_request (a model that cannot design, a language it does not speak, empty text, OmniVoice terms it does not know), not_ready (the model is not installed or still loading), busy (another generation is running), no_memory.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "Model that makes the voice; absent or auto: the first installed that speaks the language (OmniVoice before VoxCPM2)",
+            "enum": [
+              "auto",
+              "omnivoice",
+              "voxcpm"
+            ]
+          },
+          "language": {
+            "type": "string",
+            "description": "ISO 639-1 code the model speaks"
+          },
+          "text": {
+            "type": "string",
+            "description": "What the new voice says"
+          },
+          "description": {
+            "type": "string",
+            "description": "The voice (at most 400 characters): for voxcpm any words; for omnivoice comma-separated terms from gender (male, female), age (child, teenager, young adult, middle-aged, elderly), pitch (very low pitch ... very high pitch), whisper and, for English, an accent (american accent, british accent, ...). Empty lets the model choose.",
+            "default": ""
+          },
+          "exact_stress": {
+            "type": "boolean",
+            "description": "Ukrainian: HolosTTS reads the text in the new voice with exact word stress",
+            "default": true
+          }
+        },
+        "required": [
+          "language",
+          "text"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "description": "A take: the clip to play and the clip to keep",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Take id (its folder name under <data>/design)"
+          },
+          "path": {
+            "type": "string",
+            "description": "The WAV to play"
+          },
+          "reference": {
+            "type": "string",
+            "description": "The designed voice's WAV: voices.import keeps it as reference_path"
+          },
+          "duration_s": {
+            "type": "number",
+            "description": "Length of path in seconds"
+          },
+          "model": {
+            "type": "string",
+            "description": "Model that made the voice"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code"
+          },
+          "description": {
+            "type": "string",
+            "description": "The description as given"
+          },
+          "text": {
+            "type": "string",
+            "description": "What the voice says"
+          },
+          "exact_stress": {
+            "type": "boolean",
+            "description": "HolosTTS read path (Ukrainian with exact stress)"
+          },
+          "created": {
+            "type": "string",
+            "description": "UTC ISO 8601 (...Z)",
+            "format": "date-time"
+          },
+          "when": {
+            "type": "string",
+            "description": "Local date and time it was made (YYYY-MM-DD HH:MM:SS)"
+          },
+          "clear": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whisper heard the text in an OmniVoice take (else after 3 tries the last take is kept); null for VoxCPM2, not checked"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "reference",
+          "duration_s",
+          "model",
+          "language",
+          "description",
+          "text",
+          "exact_stress",
+          "created",
+          "when"
+        ]
+      }
+    },
+    {
+      "name": "voices.design_cancel",
+      "summary": "Stop the take being made",
+      "description": "Stops the take voices.design is making; that call then answers cancelled and keeps nothing.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "False when no take was being made"
+          }
+        },
+        "required": [
+          "cancelled"
+        ]
+      }
+    },
+    {
+      "name": "voices.design_takes",
+      "summary": "List the kept design takes",
+      "description": "The takes voices.design made, newest first (at most 40).",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "takes": {
+            "type": "array",
+            "description": "Newest first",
+            "items": {
+              "type": "object",
+              "description": "A take: the clip to play and the clip to keep",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Take id (its folder name under <data>/design)"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The WAV to play"
+                },
+                "reference": {
+                  "type": "string",
+                  "description": "The designed voice's WAV: voices.import keeps it as reference_path"
+                },
+                "duration_s": {
+                  "type": "number",
+                  "description": "Length of path in seconds"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Model that made the voice"
+                },
+                "language": {
+                  "type": "string",
+                  "description": "Language code"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "The description as given"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What the voice says"
+                },
+                "exact_stress": {
+                  "type": "boolean",
+                  "description": "HolosTTS read path (Ukrainian with exact stress)"
+                },
+                "created": {
+                  "type": "string",
+                  "description": "UTC ISO 8601 (...Z)",
+                  "format": "date-time"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Local date and time it was made (YYYY-MM-DD HH:MM:SS)"
+                },
+                "clear": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whisper heard the text in an OmniVoice take (else after 3 tries the last take is kept); null for VoxCPM2, not checked"
+                }
+              },
+              "required": [
+                "id",
+                "path",
+                "reference",
+                "duration_s",
+                "model",
+                "language",
+                "description",
+                "text",
+                "exact_stress",
+                "created",
+                "when"
+              ]
+            }
+          }
+        },
+        "required": [
+          "takes"
+        ]
+      }
+    },
+    {
+      "name": "voices.design_delete",
+      "summary": "Delete design takes",
+      "description": "Deletes one take (id) or every take (all: true) from <data>/design. Voices kept from them stay. Errors: not_found (no such take).",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Take id, as in voices.design_takes"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Delete every take",
+            "default": false
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "takes": {
+            "type": "array",
+            "description": "Newest first",
+            "items": {
+              "type": "object",
+              "description": "A take: the clip to play and the clip to keep",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Take id (its folder name under <data>/design)"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "The WAV to play"
+                },
+                "reference": {
+                  "type": "string",
+                  "description": "The designed voice's WAV: voices.import keeps it as reference_path"
+                },
+                "duration_s": {
+                  "type": "number",
+                  "description": "Length of path in seconds"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "Model that made the voice"
+                },
+                "language": {
+                  "type": "string",
+                  "description": "Language code"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "The description as given"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What the voice says"
+                },
+                "exact_stress": {
+                  "type": "boolean",
+                  "description": "HolosTTS read path (Ukrainian with exact stress)"
+                },
+                "created": {
+                  "type": "string",
+                  "description": "UTC ISO 8601 (...Z)",
+                  "format": "date-time"
+                },
+                "when": {
+                  "type": "string",
+                  "description": "Local date and time it was made (YYYY-MM-DD HH:MM:SS)"
+                },
+                "clear": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whisper heard the text in an OmniVoice take (else after 3 tries the last take is kept); null for VoxCPM2, not checked"
+                }
+              },
+              "required": [
+                "id",
+                "path",
+                "reference",
+                "duration_s",
+                "model",
+                "language",
+                "description",
+                "text",
+                "exact_stress",
+                "created",
+                "when"
+              ]
+            }
+          }
+        },
+        "required": [
+          "takes"
         ]
       }
     },

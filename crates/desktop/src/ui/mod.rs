@@ -2,6 +2,7 @@ pub mod api;
 pub mod book;
 pub mod caption;
 pub mod components;
+pub mod design;
 pub mod events;
 pub mod formats;
 pub mod history;
@@ -115,6 +116,7 @@ pub fn all_scenes() -> &'static [Scene] {
         all.extend_from_slice(book::scenes());
         all.extend_from_slice(update::scenes());
         all.extend_from_slice(settings::scenes());
+        all.extend_from_slice(design::scenes());
         all
     })
 }

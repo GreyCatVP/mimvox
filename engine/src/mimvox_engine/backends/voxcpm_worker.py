@@ -38,5 +38,16 @@ def speak(model, text, lang, prompt, req):
     return wav, model.tts_model.sample_rate
 
 
-common.run("voxcpm", INP, OUT, args, load, speak)
+def design(model, text, lang, description, req):
+    # VoxCPM2 reads a voice description from parentheses at the start of the text.
+    description = description.replace("(", " ").replace(")", " ").strip()
+    wav = model.generate(
+        text=f"({description}){text}" if description else text,
+        cfg_value=2.0,
+        inference_timesteps=STEPS.get(req.get("quality"), STEPS["best"]),
+    )
+    return wav, model.tts_model.sample_rate
+
+
+common.run("voxcpm", INP, OUT, args, load, speak, design=design)
 os._exit(0)

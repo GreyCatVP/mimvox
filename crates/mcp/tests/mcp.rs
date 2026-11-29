@@ -17,10 +17,14 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const WAIT: Duration = Duration::from_secs(30);
-const TOOLS: [&str; 12] = [
+const TOOLS: [&str; 16] = [
     "engine_call",
     "list_voices",
     "speak",
+    "design_voice",
+    "list_design_takes",
+    "keep_design_take",
+    "delete_design_take",
     "import_text",
     "start_book",
     "book_status",
@@ -404,6 +408,51 @@ async fn cancelling_speak_cancels_its_job() {
     let res = mcp.call("wait_job", json!({ "job": "job1", "timeout_s": 20 })).await;
     assert_eq!(res["isError"], true, "{res}");
     assert_eq!(res["structuredContent"]["error"]["code"], "cancelled", "{res}");
+}
+
+#[tokio::test]
+async fn design_takes_kept_and_deleted() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+
+    let made =
+        mcp.call("design_voice", json!({ "text": "Hello there.", "language": "en", "description": "male" })).await;
+    assert_ne!(made["isError"], true, "{made}");
+    let summary = &made["structuredContent"];
+    let take = summary["take"].as_str().unwrap().to_string();
+    let path = summary["path"].as_str().unwrap().to_string();
+    assert_eq!(Path::new(&path).parent().unwrap().parent().unwrap().file_name().unwrap(), "design");
+    let content = made["content"].as_array().unwrap();
+    let audio = content.iter().find(|c| c["type"] == "audio").expect("audio content: /files serves design takes");
+    assert_eq!(BASE64.decode(audio["data"].as_str().unwrap()).unwrap(), std::fs::read(&path).unwrap());
+
+    let listed = mcp.ok("list_design_takes", json!({})).await;
+    assert_eq!(listed["takes"][0]["id"], take.as_str());
+    let kept = mcp.ok("keep_design_take", json!({ "take": take, "name": "Designed" })).await;
+    assert_eq!(kept["voice"]["name"], "Designed");
+    assert_eq!(kept["voice"]["language"], "en");
+    let res = mcp.err("keep_design_take", json!({ "take": "nope", "name": "X" })).await;
+    assert_eq!(res["structuredContent"]["error"]["code"], "not_found");
+    let res = mcp.err("delete_design_take", json!({})).await;
+    assert_eq!(res["structuredContent"]["error"]["code"], "bad_request");
+    let left = mcp.ok("delete_design_take", json!({ "take": take })).await;
+    assert_eq!(left["takes"], json!([]));
+
+    let id = 98;
+    let call = json!({ "name": "design_voice", "arguments": { "text": "A slow one.", "language": "en" } });
+    mcp.send(json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": call })).await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let cancel = json!({ "requestId": id, "reason": "test" });
+    mcp.send(json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": cancel })).await;
+    let marker = api.data.join("design-cancelled");
+    for _ in 0..50 {
+        if marker.is_file() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(marker.is_file(), "cancelling design_voice did not cancel the take");
 }
 
 #[tokio::test]

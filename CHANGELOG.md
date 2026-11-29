@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+* **Design, a new tab after Redub:** makes a voice with no recording. Pick the model and its language, then the voice:
+  gender, age, pitch, style and accent with OmniVoice, or your own words with VoxCPM2. **Generate** plays a take; every
+  take stays in the list (the last 40, named after the choices, numbered and dated), the trash or **Clear all** removes
+  takes, **Export as** saves a take as an audio file, and **Keep** saves the one you like as a voice for Speak and
+  Redub. Ukrainian can be read by HolosTTS with
+  exact word stress. A warning shows when the text is not in the language picked. The choices and texts are kept when
+  the app closes. OmniVoice is the default; with neither model
+  installed the tab offers to install them. For programs, `voices.design` makes a take, `voices.design_takes` lists
+  them, `voices.design_delete` removes them, `voices.design_cancel` stops one being made, and `voices.import` keeps one
+  as a voice; the API serves the takes' audio, and the MCP server has `design_voice`, `list_design_takes`,
+  `keep_design_take` and `delete_design_take`.
+* **The language of a text is told by fastText** (Meta's language identification model, 176 languages, about 1 MB,
+  which setup now downloads): Design's warning, the language of recording texts and imported books, of a reference
+  clip's transcript and of a Redub transcript. Without the model the earlier guesses stay.
+
 ## 0.6.3
 
 * **AMD GPUs on Linux read new text about eight times faster:** text the card had not read before took about as long

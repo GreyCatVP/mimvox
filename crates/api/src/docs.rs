@@ -423,7 +423,7 @@ pub fn spec() -> Value {
                 },
                 "get": {
                     "tags": ["Files"], "operationId": "download", "summary": "Download a result",
-                    "description": "Files inside <data>/outputs, <data>/tmp or <data>/api/uploads, and books' segments/<NNN>.json. 403 outside, 400 relative or a folder, 404 missing.",
+                    "description": "Files inside <data>/outputs, <data>/tmp, <data>/api/uploads or <data>/design (Design takes), and books' segments/<NNN>.json. 403 outside, 400 relative or a folder, 404 missing.",
                     "parameters": [{ "name": "path", "in": "query", "required": true, "description": "Absolute path on the API's machine", "schema": { "type": "string" } }],
                     "responses": download_responses,
                 },

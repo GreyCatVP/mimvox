@@ -7,7 +7,7 @@ import os
 import re
 import shutil
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -786,6 +786,20 @@ def start_exclusive(
     _ACTIVE[0] = job
     _HOLDER[0] = holder
     return job
+
+
+@contextlib.contextmanager
+def holding(holder: str, busy_message: str = "another generation or Redub job is running") -> Iterator[None]:
+    """The one generation slot for work that is no job (``voices.design``); others are refused with ``holder``. Loop
+    thread only, entered with no await before it (the check-and-take is atomic there)."""
+    if _ACTIVE[0] is not None:
+        raise EngineError("busy", _HOLDER[0] or busy_message)
+    token = f"hold-{time.monotonic_ns()}"
+    _ACTIVE[0], _HOLDER[0] = token, holder
+    try:
+        yield
+    finally:
+        release_job(token)
 
 
 def release_job(job: str) -> None:

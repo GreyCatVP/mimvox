@@ -30,6 +30,8 @@ rfd = "0.15"
 cargo-packager-updater = "0.2.3"
 # Unpacks the gzipped uv of the Linux installers (see src/ui/setuprun.rs).
 flate2 = "1"
+# Design's check that the text is in the language picked.
+fasttext = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 # The seek strip, the player's knob in a small window of its own (see src/ui/seekstrip.rs).

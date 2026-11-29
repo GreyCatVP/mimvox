@@ -49,6 +49,10 @@ Apache-2.0, BSD).
   field of the Hugging Face repo, checked 2026-11-12). The optional "better translation" model of Redub, downloaded by
   setup (by default only with an NVIDIA GPU). Setup stores the weights in half precision (fp16 safetensors) on your
   computer; this changes only the number format, and the project does not redistribute them. Non-commercial only.
+- **fastText language identification** (`lid.176.ftz`, Meta, <https://fasttext.cc/docs/en/language-identification.html>):
+  **CC BY-SA 3.0**. Downloaded by setup into `<runtime>/models/lid`, unmodified; Design uses it to warn when the text
+  is in another language than the one picked. Paper: A. Joulin, E. Grave, P. Bojanowski, T. Mikolov, *Bag of Tricks for
+  Efficient Text Classification* (2016).
 - **g2p_en** (Apache-2.0) with NLTK data (CMUdict, BSD-style), for the English recording-text analysis.
 - **ukrainian-word-stress** (lang-uk, MIT) with the stress dictionary in its package, and **marisa-trie** (MIT; the
   bundled libmarisa is BSD-2-Clause or LGPL-2.1-or-later), for the optional automatic Ukrainian word stress in the
@@ -240,6 +244,7 @@ The IndexTTS-2.5 checkpoint files themselves (`gpt.pth`, `s2mel.pth`, `codec.pth
 | `anyhow` | MIT OR Apache-2.0 |
 | `toml` | MIT OR Apache-2.0 |
 | `dirs` | MIT OR Apache-2.0 |
+| `fasttext` (pure Rust fastText inference, Design's language check) | MIT |
 
 ### Direct Rust dependencies of the HTTP API and `mimvox-server` (`crates/api`, `crates/server`)
 

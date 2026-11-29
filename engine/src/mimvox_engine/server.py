@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import __version__, aio, config, media, memguard, paths
+from . import __version__, aio, config, media, memguard, paths, textlang
 from .registry import EngineError, handlers, method, methods
 
 log = logging.getLogger("mimvox.server")
@@ -305,7 +305,10 @@ def speech_models(ctx: Server) -> list[dict[str, Any]]:
         probe = getattr(b, "probe", None)
         if probe is not None:
             probe(ctx.runtime)
-    return [{"id": b.name, "name": b.label, "languages": sorted(b.languages)} for b in backends.selectable()]
+    return [
+        {"id": b.name, "name": b.label, "languages": sorted(b.languages), "design": b.designs}
+        for b in backends.selectable()
+    ]
 
 
 def hello_info(ctx: Server) -> dict[str, Any]:
@@ -339,7 +342,7 @@ async def tts_languages(ctx: Server, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _load_handlers() -> None:
-    from . import book, components, media, results, textimport, tts, voices  # noqa: F401 - register their methods
+    from . import book, components, design, media, results, textimport, tts, voices  # noqa: F401 - register their methods
 
     for pkg in ("dataset", "training", "redub"):  # written by other modules; may not exist in every checkout
         try:
@@ -365,6 +368,7 @@ async def serve(runtime_path: str, data_dir: str, out: BinaryIO, inp: BinaryIO) 
     await aio.run_io(components.load, data.root)
     server.device = await aio.run_io(_device_info, runtime)
     media.configure(runtime)
+    textlang.configure(runtime)
     media.add_to_path()
     await aio.run_io(_load_handlers)
     from . import tts

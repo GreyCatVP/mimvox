@@ -27,11 +27,18 @@ class WorkerBackend(TtsBackend):
     """``missing`` (not installed), ``idle`` (installed, loads when it first speaks), ``ready`` or ``paused``."""
 
     def __init__(
-        self, name: str, label: str, languages: frozenset[str], required: tuple[str, ...], transcript: bool
+        self,
+        name: str,
+        label: str,
+        languages: frozenset[str],
+        required: tuple[str, ...],
+        transcript: bool,
+        designs: bool = False,
     ) -> None:
         self.name, self.label, self.languages = name, label, languages
         self.required = required
         self.transcript = transcript
+        self.designs = designs
         self._client: WorkerClient | None = None
         self._runtime: dict[str, Any] = {}
         self._status = "missing"
@@ -192,12 +199,31 @@ class WorkerBackend(TtsBackend):
             prompt.update(ref_text=str(side["text"]), start=float(side.get("start") or 0.0), end=float(side["end"]))
         return prompt
 
-    async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
-        lang = (lang or "").lower()
+    def _check_ready(self, lang: str) -> None:
         if lang not in self.languages:
             raise EngineError("bad_request", f"{self.label} does not speak {lang!r}")
         if self._status in ("missing", "paused"):
             raise EngineError("not_ready", f"{self.label} is not available")
+
+    async def design(self, text: str, lang: str, description: str, out_path: str | Path) -> str:
+        if not self.designs:
+            return await super().design(text, lang, description, out_path)
+        lang = (lang or "").lower()
+        self._check_ready(lang)
+        if not self._loaded and self._device() == "cuda":
+            # Loading beside OmniVoice, HolosTTS and RVC ran out of VRAM twice before it freed them (37 s on 12 GB).
+            await stop_idle(self._ensure_client())
+        await self._ensure_loaded()
+        t0 = time.time()
+        res = await self._call(
+            "design", {"text": text, "lang": lang, "description": description, "out": str(out_path)}, **self._limits()
+        )
+        log.info("%s designed a voice in %s: %.2fs (%r)", self.label, lang, time.time() - t0, description)
+        return str(res.get("out") or out_path)
+
+    async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
+        lang = (lang or "").lower()
+        self._check_ready(lang)
         await self._ensure_loaded()
         prompt = await self._prompt(reference, lang, params)
         t0 = time.time()
@@ -294,7 +320,12 @@ CHATTERBOX_LANGS = frozenset(
 _ALL: list[WorkerBackend] = []
 
 VOXCPM = WorkerBackend(
-    "voxcpm", "VoxCPM2", VOXCPM_LANGS, ("model.safetensors", "audiovae.pth", "config.json"), transcript=True
+    "voxcpm",
+    "VoxCPM2",
+    VOXCPM_LANGS,
+    ("model.safetensors", "audiovae.pth", "config.json"),
+    transcript=True,
+    designs=True,
 )
 CHATTERBOX = WorkerBackend(
     "chatterbox",

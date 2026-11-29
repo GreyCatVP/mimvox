@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import textlang
 from .backends import names
 
 SIDECAR_SUFFIX = ".omnivoice.json"
@@ -242,6 +243,9 @@ _WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
 
 
 def script_language(text: str) -> str | None:
+    found = textlang.detect(text or "")
+    if found:
+        return found
     low = (text or "").lower()
     counts = {
         "cyr": 0,

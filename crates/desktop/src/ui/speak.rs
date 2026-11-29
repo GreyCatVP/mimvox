@@ -324,6 +324,9 @@ fn blocker(s: &AppState) -> Option<&'static str> {
     if s.book.running() {
         return Some("A book is being read. Pause it in Book mode to speak other text.");
     }
+    if super::design::generating(s) {
+        return Some("Design is making a voice. Speak when it is done.");
+    }
     None
 }
 
@@ -742,10 +745,14 @@ pub fn replace_text(t: &mut TextEdit, text: &str) {
     t.focused = true;
 }
 
+/// The word count and about how long reading the text takes, at 2.6 words a second.
+pub fn speech_estimate(text: &str) -> Option<String> {
+    let words = text.split_whitespace().count();
+    (words > 0).then(|| format!("{words} words · about {} of speech", fmt_time((words as f32 / 2.6).round())))
+}
+
 fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
-    let words = s.speak.text.text.split_whitespace().count();
-    let est = (words as f32 / 2.6).round();
-    let meta = if words == 0 { String::new() } else { format!("{words} words · about {} of speech", fmt_time(est)) };
+    let meta = speech_estimate(&s.speak.text.text).unwrap_or_default();
     let open = Button::new("Open text file…")
         .ghost()
         .small()
@@ -1620,6 +1627,7 @@ pub(crate) fn demo_models(s: &mut AppState) {
         id: id.into(),
         name: name.into(),
         languages: langs.iter().map(|c| (*c).to_owned()).collect(),
+        design: id != "chatterbox",
     };
     s.shell.speech_models = vec![
         model("omnivoice", "OmniVoice", &["en", "uk", "de", "pl"]),

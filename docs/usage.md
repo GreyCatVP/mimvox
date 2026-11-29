@@ -387,6 +387,8 @@ claude mcp add mimvox -- /path/to/Mimvox.AppImage mcp
 paragraph in my voice and save it as MP3".
 
 The tools: `speak` (text in a voice, saved in your results and handed back to the assistant as audio), `list_voices`,
+`design_voice`, `list_design_takes`, `keep_design_take` and `delete_design_take` (a new voice from a description, as
+the Design tab makes it),
 `import_text` and `start_book` (a document read as an audiobook), `book_status`, `pause_book` and `resume_book`,
 `job_status` and `wait_job` (long jobs, with progress), `upload_file` and `download_file` (files to and from the
 computer that runs Mimvox), and `engine_call` for every other engine method, from making a voice to training it.

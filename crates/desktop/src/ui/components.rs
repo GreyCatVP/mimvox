@@ -676,6 +676,7 @@ pub struct TextArea<'a> {
     placeholder: String,
     font: TextStyle,
     min_h: f32,
+    lines: Option<(usize, usize)>,
     on_submit: Option<Handler>,
 }
 
@@ -688,6 +689,7 @@ impl<'a> TextArea<'a> {
             placeholder: String::new(),
             font: ty::EDITOR,
             min_h: 120.0,
+            lines: None,
             on_submit: None,
         }
     }
@@ -703,6 +705,11 @@ impl<'a> TextArea<'a> {
         self.min_h = h;
         self
     }
+    /// Sized to its text instead of its parent: `min` lines tall, growing to `max`, then scrolling.
+    pub fn grow_lines(mut self, min: usize, max: usize) -> Self {
+        self.lines = Some((min, max));
+        self
+    }
     /// Runs on Ctrl/Cmd+Enter.
     pub fn on_submit(mut self, f: impl Fn(&mut AppState) + 'static) -> Self {
         self.on_submit = Some(Rc::new(f));
@@ -711,10 +718,11 @@ impl<'a> TextArea<'a> {
 
     pub fn build(self, p: Palette) -> El {
         let access = self.access;
-        let mut field = text_input(self.edit, self.font)
-            .key(self.key.clone())
-            .w_full()
-            .min_h(self.min_h)
+        let mut field = text_input(self.edit, self.font).key(self.key.clone()).w_full();
+        if self.lines.is_none() {
+            field = field.min_h(self.min_h);
+        }
+        field = field
             .color(p.text)
             .placeholder(self.placeholder, p.text_faint)
             .caret(p.accent, p.accent.alpha(0.3))
@@ -729,6 +737,9 @@ impl<'a> TextArea<'a> {
                     false
                 }
             });
+        }
+        if let Some((min, max)) = self.lines {
+            return well(p).w_full().padding(14.0).child(rune::auto_grow(field, min, max).scroll_edge_fade(14.0));
         }
         let viewport = col()
             .key(format!("{}-scroll", self.key))
