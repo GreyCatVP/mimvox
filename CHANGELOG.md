@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Each Redub mode keeps its own transcript:** switching modes no longer clears it (going to Translate & dub did, and
+  Re-speak and Video with subtitles shared one); it comes back when you return, also after a restart.
+
 * **Redub's settings cannot be opened while a job runs:** *Change* on Transcription, Output and Accent is gone until
   it ends, and an open popover closes.
 
