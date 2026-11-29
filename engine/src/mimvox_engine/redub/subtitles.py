@@ -24,8 +24,8 @@ GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
 CLEAR_S = 3.0  # rolling captions stay on screen through a shorter pause, as on YouTube
 BOX_S = 0.25  # a box widens (or appears) easing out, its new word fading in from BOX_DELAY_S on
-BOX_DELAY_S = 0.08
-FADE_IN_S = 0.25
+BOX_DELAY_S = 0.1  # then the new word is wiped in, left to right, fully opaque
+FADE_IN_S = 0.18
 ROLL_S = 0.35
 LEAD_S = 0.3  # a word starts showing this much before it is said, so it is clear as it is heard
 FADE_OUT_S = 0.6
@@ -384,12 +384,16 @@ def _events(
         return body
 
     def text(head: str, word: str | None, alpha0: float = 0, alpha1: float = 0, adur: int = 0) -> _Body:
+        if word is not None:
+            x0 = left + (measure(head + " ") if head else 0.0)
+            x1 = left + measure(f"{head} {word}" if head else word) + pad_x
+
         def body(at: float) -> tuple[int, str]:
             whole = tween("alpha", alpha0, alpha1, adur, at, _hex) if adur else ""
             if word is None:
                 return 1, f"{whole}}}{escape(head)}"
-            fade = "{" + tween("1a", 255, 0, fade_in, at, _hex, wait) + "}"
-            return 1, f"{whole}}}{escape(head) + ' ' if head else ''}{fade}{escape(word)}"
+            wipe = tween("clip", x0, x1, fade_in, at, lambda x: f"(0,0,{x:.0f},100000)", wait)
+            return 1, f"{whole}{wipe}}}{escape(head) + ' ' if head else ''}{escape(word)}"
 
         return body
 
