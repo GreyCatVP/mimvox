@@ -20,10 +20,10 @@
   drawn into the picture and shown exactly while each line is spoken, at the **Bottom** or the **Top** (clear of
   subtitles the video already has). MKV and WebM also get them as a subtitle track. For programs, `redub.dub` and
   `redub.render` take `subtitles` and `subtitle_position`.
-* **Design takes have one loudness, set by a new Loudness slider** (-32 to -16 LUFS, -23 by default): VoxCPM2 made
-  takes anywhere from -30 to -42 LUFS, some barely audible, while OmniVoice's came out near -24. Every take, and
-  HolosTTS's reading of it, is now brought to the level chosen, short of clipping. `voices.design` and the MCP tool
-  `design_voice` take `loudness`.
+* **Design takes have one loudness, set by a new Loudness slider** (50% to 150% of the usual loudness of speech,
+  100% by default): VoxCPM2 made takes anywhere from -30 to -42 LUFS, some barely audible, while OmniVoice's came
+  out near -24. Every take, and HolosTTS's reading of it, is now brought to the level chosen, short of clipping.
+  `voices.design` and the MCP tool `design_voice` take `loudness` in LUFS (100% is -23).
 * **Design remakes a VoxCPM2 take that hums:** VoxCPM2 now and then hums under a take, in a band near 800 Hz
   (4 takes of 14); leveling made it audible. Such a take is now made again, up to 3 times.
 * **Number ranges are read as ranges:** "8–15 people" was read "eight fifteen" by every model; it is now "eight to
