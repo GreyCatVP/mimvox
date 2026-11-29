@@ -43,26 +43,30 @@ const ICONS: [(&[u8], &str); 2] = [
     (include_bytes!("../../../tools/release/icons/mcp_256x256.png"), "256x256"),
 ];
 
-const INSTRUCTIONS: &str = "Mimvox clones a voice and speaks text with it, on the user's machine; design_voice makes a \
-new voice from a description instead. export_video turns results into a video (one result, or book chapters \
-joined into one episode with a picture and subtitles per chapter), subtitle_video burns subtitles into a video and \
-dub_video translates a video and dubs it in a voice. This server is a \
-client of the Mimvox local HTTP API (on in Mimvox Settings, API, or `mimvox serve`). Paths in requests and answers are \
-on the API's machine: with a remote API, upload_file a local file first and download_file results. Only clone the \
-user's own voice or one whose owner gave explicit permission; the speech model weights are CC BY-NC 4.0, so \
-generated speech is for non-commercial use only.";
+const INSTRUCTIONS: &str = "Mimvox clones a voice and speaks text with it, on the user's machine. create_voice makes a \
+voice from recordings of the speaker (voice_recordings adds more, train_voice trains it for a closer likeness, \
+manage_voice renames, deletes or exports it); design_voice makes a new voice from a description instead. \
+export_video turns results into a video (one result, or book chapters joined into one episode with a picture and \
+subtitles per chapter), transcribe turns speech into timed lines, subtitle_video burns subtitles into a video, \
+dub_video translates a video and dubs it in a voice, respeak speaks a file's (edited) lines again in a voice and \
+convert_voice turns its speech into a trained voice. list_results, export_audio and delete_result handle the saved \
+results. This server is a client of the Mimvox local HTTP API (on in Mimvox Settings, API, or `mimvox serve`). \
+Paths in requests and answers are on the API's machine: with a remote API, upload_file a local file first and \
+download_file results. Only clone the user's own voice or one whose owner gave explicit permission; the speech model \
+weights are CC BY-NC 4.0, so generated speech is for non-commercial use only.";
 
 const ENGINE_CALL: &str = "Call any Mimvox engine method through the API's /rpc and return its result as is. Covers \
 everything the app can do. Method families: hello, components.set; voices.* (list, create, rename, delete, import, \
-warm, reference_candidates, set_reference, add_reference, remove_reference, reference_from_media, media_cancel, \
-clear_media, design, design_cancel, design_takes, design_delete); media.combine; video.export, video.cancel; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, \
-dataset.remove, dataset.summary; train.start, train.pause, train.resume, train.cancel; tts.generate, tts.cancel, \
-tts.languages; outputs.list, outputs.play, outputs.delete; formats.list, audio.export; book.start, book.resume, \
-book.pause, book.cancel, book.list, book.get, book.delete, book.reread, book.play; redub.probe, redub.prepare, \
-redub.transcribe, redub.dub, redub.render (modes convert, respeak, subtitles), redub.cancel; shutdown. Parameters and results are documented in \
-contract/engine-protocol.md of the Mimvox repository. Methods that answer {job} run in the background: follow them \
-with wait_job or job_status. Errors carry the engine's code (bad_request, not_found, busy, not_ready, paused, \
-cancelled, no_memory, internal).";
+export, warm, reference_candidates, set_reference, add_reference, remove_reference, reference_from_media, \
+media_cancel, clear_media, design, design_cancel, design_takes, design_delete); media.combine; video.export, \
+video.cancel; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, dataset.remove, \
+dataset.summary; train.start, train.pause, train.resume, train.cancel; tts.generate, tts.cancel, tts.languages; \
+outputs.list, outputs.play, outputs.delete; formats.list, audio.export; book.start, book.resume, book.pause, \
+book.cancel, book.list, book.get, book.delete, book.reread, book.play; redub.probe, redub.prepare, redub.transcribe, \
+redub.dub, redub.render (modes convert, respeak, subtitles), redub.cancel; shutdown. Parameters and results are \
+documented in contract/engine-protocol.md of the Mimvox repository. Methods that answer {job} run in the background: \
+follow them with wait_job or job_status. Errors carry the engine's code (bad_request, not_found, busy, not_ready, \
+paused, cancelled, no_memory, internal).";
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -440,6 +444,261 @@ pub struct DownloadArgs {
     pub overwrite: Option<bool>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum VoiceAction {
+    Rename,
+    Delete,
+    Export,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum RecordingsAction {
+    #[default]
+    List,
+    Add,
+    Remove,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum TrainAction {
+    #[default]
+    Start,
+    Status,
+    Pause,
+    Resume,
+    Cancel,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Output {
+    Audio,
+    Video,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Timing {
+    Keep,
+    Natural,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportQuality {
+    High,
+    Standard,
+    Small,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ResultKind {
+    Speak,
+    Redub,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CreateVoiceArgs {
+    /// Name of the new voice; default: the first file's name (with bundle: the bundle's own).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Recordings of one speaker on the API's machine: audio or video files, any number (up to 20 minutes are used).
+    /// Give this or bundle.
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
+    /// ISO 639-1 code of the language spoken in them; default: heard in the files.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Remove background music first: true for every file, false for none; default: only videos with sound under
+    /// the voice, and only with a GPU.
+    #[serde(default)]
+    pub remove_music: Option<bool>,
+    /// A voice bundle (.mimvoice, from manage_voice export) on the API's machine, instead of paths.
+    #[serde(default)]
+    pub bundle: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ManageVoiceArgs {
+    /// Voice id or name (case-insensitive).
+    pub voice: String,
+    /// rename (name, language or both), delete, or export as a bundle.
+    pub action: VoiceAction,
+    /// rename: the new name.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// rename: ISO 639-1 code of the language the voice was recorded in.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// export: absolute path of the bundle on the API's machine (replaced when it exists); default:
+    /// <data>/tmp/export/, which download_file serves until the engine restarts.
+    #[serde(default)]
+    pub dest: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct VoiceRecordingsArgs {
+    /// Voice id or name (case-insensitive).
+    pub voice: String,
+    /// list (default), add (paths) or remove (part).
+    #[serde(default)]
+    pub action: Option<RecordingsAction>,
+    /// add: more recordings of the speaker on the API's machine (audio or video), joined into one new part.
+    #[serde(default)]
+    pub paths: Option<Vec<String>>,
+    /// add: remove background music first, as in create_voice.
+    #[serde(default)]
+    pub remove_music: Option<bool>,
+    /// remove: the part's index, as list shows it.
+    #[serde(default)]
+    pub part: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TrainVoiceArgs {
+    /// Voice id or name (case-insensitive).
+    pub voice: String,
+    /// start (default), status, pause, resume or cancel.
+    #[serde(default)]
+    pub action: Option<TrainAction>,
+    /// start: epochs, 1 to 2000; default: the number recommended for the recordings (status shows it).
+    #[serde(default)]
+    pub epochs: Option<u32>,
+    /// start: discard a paused training of this voice and start over (default false).
+    #[serde(default)]
+    pub restart: Option<bool>,
+    /// pause, cancel: the training's job; default: the training that runs.
+    #[serde(default)]
+    pub job: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TranscribeArgs {
+    /// An audio or video file on the API's machine.
+    pub path: String,
+    /// ISO 639-1 code of the speech, or "auto" (default) to detect it.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Also translate every line into this language (ISO 639-1).
+    #[serde(default)]
+    pub translate_to: Option<String>,
+    /// Keep Whisper's word times in each line ([start, end, word]; long), for subtitle_video (default false).
+    #[serde(default)]
+    pub include_words: Option<bool>,
+    /// Seconds to wait (default 1800); after that the job goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct RespeakArgs {
+    /// An audio or video file on the API's machine.
+    pub path: String,
+    /// Voice id or name (case-insensitive); default: the first voice of list_voices.
+    #[serde(default)]
+    pub voice: Option<String>,
+    /// The lines to speak, each at its time in the file (transcribe's, edited); without them the file is transcribed.
+    #[serde(default)]
+    pub segments: Option<Vec<Line>>,
+    /// ISO 639-1 code of the speech ("auto", the default, detects it) or, with segments, of their text (default:
+    /// guessed from the script).
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Without segments: translate the transcript into this language (ISO 639-1) and speak the translation.
+    #[serde(default)]
+    pub translate_to: Option<String>,
+    /// Speaking speed, 0.8 to 1.3; default 1.0.
+    #[serde(default)]
+    pub speed: Option<f64>,
+    /// keep (default): each line fits its original time; natural: at the voice's pace, the result can be longer.
+    /// A video result always keeps the timing.
+    #[serde(default)]
+    pub timing: Option<Timing>,
+    /// audio or video; default: video for a video file (by its extension).
+    #[serde(default)]
+    pub output: Option<Output>,
+    /// Keep the original music and sounds under the new voice; default true for a video result.
+    #[serde(default)]
+    pub keep_background: Option<bool>,
+    /// Video result: draw the spoken text into the picture (default false).
+    #[serde(default)]
+    pub subtitles: Option<bool>,
+    /// Where the subtitles go; default bottom.
+    #[serde(default)]
+    pub subtitle_position: Option<Position>,
+    /// Format of the saved audio; default wav.
+    #[serde(default)]
+    pub format: Option<AudioFormat>,
+    /// Voice-cloning model: omnivoice, voxcpm or chatterbox when installed; default: the engine's choice.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Seconds to wait for both steps (default 1800); after that the job goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ConvertVoiceArgs {
+    /// An audio or video file on the API's machine.
+    pub path: String,
+    /// A trained voice's id or name (case-insensitive); default: the first voice of list_voices.
+    #[serde(default)]
+    pub voice: Option<String>,
+    /// How closely the timbre follows the voice's recordings, 0 to 1 (RVC index rate); default 1.
+    #[serde(default)]
+    pub voice_match: Option<f64>,
+    /// audio or video; default: video for a video file (by its extension).
+    #[serde(default)]
+    pub output: Option<Output>,
+    /// Keep the original music and sounds under the new voice; default true for a video result.
+    #[serde(default)]
+    pub keep_background: Option<bool>,
+    /// Format of the saved audio; default wav.
+    #[serde(default)]
+    pub format: Option<AudioFormat>,
+    /// Seconds to wait (default 1800); after that the job goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExportAudioArgs {
+    /// An audio file on the API's machine: a result, a book chapter, a design take.
+    pub path: String,
+    /// The format to write.
+    pub format: AudioFormat,
+    /// Lossy formats only: high, standard (default) or small.
+    #[serde(default)]
+    pub quality: Option<ExportQuality>,
+    /// Absolute path of the new file on the API's machine (replaced when it exists); default: next to path with the
+    /// format's extension.
+    #[serde(default)]
+    pub dest: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ListResultsArgs {
+    /// Only Speak or only Redub results; default both.
+    #[serde(default)]
+    pub kind: Option<ResultKind>,
+    /// At most this many, 1 to 500 (default 20).
+    #[serde(default)]
+    pub limit: Option<u32>,
+    /// Only results made before this time (unix seconds): the created of the last entry, for the next page.
+    #[serde(default)]
+    pub before: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteResultArgs {
+    /// The result's path, as list_results shows it.
+    pub path: String,
+}
+
 #[derive(Clone)]
 pub struct Mimvox {
     api: Arc<Api>,
@@ -484,6 +743,7 @@ pub fn mime_for(path: &str) -> &'static str {
         "webm" => "video/webm",
         "avi" => "video/x-msvideo",
         "json" => "application/json",
+        "mimvoice" | "zip" => "application/zip",
         "txt" | "srt" | "vtt" => "text/plain",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
@@ -602,6 +862,67 @@ fn with_links(summary: Value, paths: &[&str]) -> CallToolResult {
     let mut res = CallToolResult::success(content);
     res.structured_content = Some(summary);
     res
+}
+
+/// Recordings added from files are parts from 1000 on, as the app numbers them: apart from the reading parts.
+const FILES_PART: u64 = 1000;
+const VIDEO_EXTENSIONS: [&str; 6] = ["mp4", "m4v", "mov", "mkv", "webm", "avi"];
+
+fn put<const N: usize>(params: &mut Value, pairs: [(&str, Option<Value>); N]) {
+    for (key, value) in pairs {
+        if let Some(v) = value {
+            params[key] = v;
+        }
+    }
+}
+
+fn is_video(path: &str) -> bool {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    VIDEO_EXTENSIONS.contains(&ext.as_str())
+}
+
+/// The app's default name for a voice made from files: the first file's name in words.
+fn stem_name(path: &str) -> String {
+    let name = file_name(path);
+    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).replace(['_', '-'], " ");
+    let words: String = stem.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
+    if words.is_empty() { "My voice".into() } else { words }
+}
+
+/// A `redub.done` as the Redub tools answer it, with links to its video (when made) and its audio.
+fn redub_answer(job: &str, voice: Option<&Value>, r: Value, extra: Value) -> CallToolResult {
+    let video = r["video_path"].as_str().unwrap_or_default().to_string();
+    let audio = r["path"].as_str().unwrap_or_default().to_string();
+    let mut summary = json!({
+        "job": job,
+        "state": "done",
+        "mode": r["mode"],
+        "video_path": r["video_path"],
+        "uri": file_uri(if video.is_empty() { &audio } else { &video }),
+        "path": audio,
+        "path_play": r["path_play"],
+        "format": r["format"],
+        "duration_s": r["duration_s"],
+        "language": r["language"],
+        "target_language": r["target_language"],
+        "keep_background": r["keep_background"],
+    });
+    if let Some(v) = voice {
+        summary["voice"] = v["name"].clone();
+        summary["voice_id"] = v["id"].clone();
+    }
+    for key in ["subtitles_burned", "subtitle_lines", "subtitle_note", "background_note", "timing", "drift_s"] {
+        if let Some(v) = r.get(key) {
+            summary[key] = v.clone();
+        }
+    }
+    if let Some(extra) = extra.as_object() {
+        for (k, v) in extra {
+            summary[k] = v.clone();
+        }
+    }
+    summary["result"] = r;
+    with_links(summary, &[&video, &audio])
 }
 
 /// The default folder and name (no extension) of a video of `sources` (paths on the API's machine): next to a single
@@ -1077,30 +1398,7 @@ impl Mimvox {
         let Ran::Done(r) = ran else {
             return Ok(still_running(&job, "still dubbing: follow it with wait_job"));
         };
-        let video = r["video_path"].as_str().unwrap_or_default().to_string();
-        let audio = r["path"].as_str().unwrap_or_default().to_string();
-        let mut summary = json!({
-            "job": job,
-            "state": "done",
-            "voice": voice["name"],
-            "voice_id": voice["id"],
-            "video_path": video,
-            "uri": file_uri(&video),
-            "path": audio,
-            "path_play": r["path_play"],
-            "format": r["format"],
-            "duration_s": r["duration_s"],
-            "language": r["language"],
-            "target_language": r["target_language"],
-            "keep_background": r["keep_background"],
-            "result": r,
-        });
-        for key in ["subtitles_burned", "subtitle_lines", "subtitle_note", "background_note"] {
-            if let Some(v) = summary["result"].get(key).cloned() {
-                summary[key] = v;
-            }
-        }
-        Ok(with_links(summary, &[&video, &audio]))
+        Ok(redub_answer(&job, Some(&voice), r, json!({})))
     }
 
     async fn keep_inner(&self, args: KeepTakeArgs) -> Result<Value, ApiError> {
@@ -1120,6 +1418,376 @@ impl Mimvox {
             (None, false) => return Err(ApiError::new("bad_request", "give a take id, or all: true")),
         };
         self.api.rpc("voices.design_delete", params).await
+    }
+
+    /// A voice by id or name, never a default: for the tools that change a voice.
+    async fn named_voice(&self, wanted: &str) -> Result<Value, ApiError> {
+        if wanted.trim().is_empty() {
+            return Err(ApiError::new("bad_request", "give the voice's id or name (see list_voices)"));
+        }
+        self.voice(Some(wanted)).await
+    }
+
+    /// Record's "Use recordings you already have": `media.combine` of the files, then `dataset.add` as one new part.
+    async fn add_recordings(
+        &self,
+        voice_id: &str,
+        paths: &[String],
+        remove_music: Option<bool>,
+        detect: bool,
+    ) -> Result<Value, ApiError> {
+        let mut params = json!({ "paths": paths, "voice_id": voice_id });
+        put(
+            &mut params,
+            [("language", detect.then(|| json!("auto"))), ("remove_music", remove_music.map(Value::from))],
+        );
+        let combined = self.api.rpc("media.combine", params).await?;
+        let summary = self.api.rpc("dataset.summary", json!({ "voice_id": voice_id })).await?;
+        let last = summary["parts"].as_array().into_iter().flatten().filter_map(|p| p["index"].as_u64()).max();
+        let part = last.map_or(FILES_PART, |i| (i + 1).max(FILES_PART));
+        let params = json!({ "voice_id": voice_id, "part_index": part, "path": combined["path"] });
+        let added = self.api.rpc("dataset.add", params).await?;
+        let mut out = json!({
+            "part": added["part"],
+            "recordings": added["summary"],
+            "files": combined["files"],
+            "skipped": combined["skipped"],
+            "unused": combined["unused"],
+            "music_removed": combined["music_removed"],
+            "music_files": combined["music_files"],
+        });
+        put(
+            &mut out,
+            [
+                ("music_reason", combined.get("music_reason").filter(|r| !r.is_null()).cloned()),
+                ("language_heard", (combined["language_set"] == true).then(|| combined["language"].clone())),
+            ],
+        );
+        Ok(out)
+    }
+
+    async fn create_voice_inner(&self, args: CreateVoiceArgs) -> Result<Value, ApiError> {
+        let paths = args.paths.unwrap_or_default();
+        match (args.bundle, paths.is_empty()) {
+            (Some(bundle), true) => {
+                let mut params = json!({ "bundle": bundle });
+                put(&mut params, [("name", args.name.filter(|n| !n.trim().is_empty()).map(Value::from))]);
+                let made = self.api.rpc("voices.import", params).await?;
+                return Ok(json!({ "voice": made["voice"], "from": "bundle" }));
+            }
+            (None, false) => {}
+            _ => return Err(ApiError::new("bad_request", "give either paths (recordings) or bundle")),
+        }
+        let name = args.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| stem_name(&paths[0]));
+        let language = args.language.filter(|l| !l.trim().is_empty() && !l.eq_ignore_ascii_case("auto"));
+        let params = json!({ "name": name, "language": language.as_deref().unwrap_or("en") });
+        let created = self.api.rpc("voices.create", params).await?;
+        let id = created["voice"]["id"].as_str().unwrap_or_default().to_string();
+        let mut out = match self.add_recordings(&id, &paths, args.remove_music, language.is_none()).await {
+            Ok(out) => out,
+            Err(e) => {
+                let _ = self.api.rpc("voices.delete", json!({ "id": id })).await;
+                return Err(e);
+            }
+        };
+        let voices = self.voices().await?;
+        out["voice"] = voices.into_iter().find(|v| v["id"] == id.as_str()).unwrap_or_else(|| created["voice"].clone());
+        Ok(out)
+    }
+
+    async fn manage_voice_inner(&self, args: ManageVoiceArgs) -> Result<CallToolResult, ApiError> {
+        let voice = self.named_voice(&args.voice).await?;
+        let id = voice["id"].clone();
+        match args.action {
+            VoiceAction::Rename => {
+                if args.name.is_none() && args.language.is_none() {
+                    return Err(ApiError::new("bad_request", "rename needs a name, a language or both"));
+                }
+                let mut params = json!({ "id": id });
+                put(&mut params, [("name", args.name.map(Value::from)), ("language", args.language.map(Value::from))]);
+                Ok(ok(self.api.rpc("voices.rename", params).await?))
+            }
+            VoiceAction::Delete => {
+                self.api.rpc("voices.delete", json!({ "id": id })).await?;
+                Ok(ok(json!({ "deleted": id, "name": voice["name"] })))
+            }
+            VoiceAction::Export => {
+                let mut params = json!({ "id": id });
+                put(&mut params, [("dest", args.dest.map(Value::from))]);
+                let mut bundle = self.api.rpc("voices.export", params).await?;
+                let path = bundle["path"].as_str().unwrap_or_default().to_string();
+                bundle["uri"] = json!(file_uri(&path));
+                Ok(with_links(bundle, &[&path]))
+            }
+        }
+    }
+
+    async fn recordings_inner(&self, args: VoiceRecordingsArgs) -> Result<Value, ApiError> {
+        let voice = self.named_voice(&args.voice).await?;
+        let id = voice["id"].as_str().unwrap_or_default();
+        let mut out = match args.action.unwrap_or_default() {
+            RecordingsAction::List => self.api.rpc("dataset.summary", json!({ "voice_id": id })).await?,
+            RecordingsAction::Add => {
+                let paths = args.paths.filter(|p| !p.is_empty());
+                let paths = paths.ok_or_else(|| ApiError::new("bad_request", "add needs paths: the recordings"))?;
+                self.add_recordings(id, &paths, args.remove_music, true).await?
+            }
+            RecordingsAction::Remove => {
+                let part = args.part.ok_or_else(|| ApiError::new("bad_request", "remove needs part: its index"))?;
+                let params = json!({ "voice_id": id, "part_index": part });
+                self.api.rpc("dataset.remove", params).await?
+            }
+        };
+        out["voice"] = voice["name"].clone();
+        out["voice_id"] = voice["id"].clone();
+        Ok(out)
+    }
+
+    /// The given job, else the training that runs (the engine trains one voice at a time).
+    async fn training_job(&self, given: Option<String>) -> Result<String, ApiError> {
+        if let Some(job) = given.filter(|j| !j.trim().is_empty()) {
+            return Ok(job);
+        }
+        let _ = self.events.ready(Duration::from_secs(2)).await;
+        self.events.running("train.").map(|s| s.job).ok_or_else(|| ApiError::new("not_found", "no training is running"))
+    }
+
+    async fn train_inner(&self, args: TrainVoiceArgs) -> Result<Value, ApiError> {
+        let voice = self.named_voice(&args.voice).await?;
+        let id = voice["id"].clone();
+        let action = args.action.unwrap_or_default();
+        match action {
+            TrainAction::Start | TrainAction::Resume => {
+                self.events_ready().await?;
+                let (method, params) = match action {
+                    TrainAction::Resume => ("train.resume", json!({ "voice_id": id })),
+                    _ => {
+                        let mut params = json!({ "voice_id": id, "epochs": args.epochs });
+                        put(&mut params, [("restart", args.restart.map(Value::from))]);
+                        ("train.start", params)
+                    }
+                };
+                let started = self.api.rpc(method, params).await?;
+                let job = started["job"].as_str().unwrap_or_default().to_string();
+                self.events.started(&job, method);
+                Ok(json!({
+                    "job": job,
+                    "state": "running",
+                    "voice": voice["name"],
+                    "voice_id": id,
+                    "message": "training in the background (minutes to hours): follow it with wait_job (progress per \
+                                epoch) or status; Speak, Design and Redub answer not_ready until it ends",
+                }))
+            }
+            TrainAction::Pause => {
+                let job = self.training_job(args.job).await?;
+                let paused = self.api.rpc("train.pause", json!({ "job": job })).await?;
+                Ok(json!({
+                    "job": job,
+                    "pausing": paused["pausing"],
+                    "message": "it stops at the next checkpoint (at most 5 epochs): wait_job then answers paused, and \
+                                resume goes on from there",
+                }))
+            }
+            TrainAction::Cancel => match self.training_job(args.job).await {
+                Ok(job) => {
+                    self.api.rpc("train.cancel", json!({ "job": job })).await?;
+                    Ok(json!({ "job": job, "cancelled": true }))
+                }
+                Err(_) if !voice["training_paused"].is_null() => {
+                    self.api.rpc("train.cancel", json!({ "voice_id": id })).await?;
+                    Ok(json!({ "voice": voice["name"], "voice_id": id, "discarded": true }))
+                }
+                Err(_) => Err(ApiError::new(
+                    "not_found",
+                    format!(
+                        "no training is running, and {} has no paused one",
+                        voice["name"].as_str().unwrap_or("the voice")
+                    ),
+                )),
+            },
+            TrainAction::Status => {
+                let summary = self.api.rpc("dataset.summary", json!({ "voice_id": id })).await?;
+                let running = self.events.running("train.");
+                Ok(json!({
+                    "voice": voice["name"],
+                    "voice_id": id,
+                    "trained": voice["trained"],
+                    "trained_epochs": voice["trained_epochs"],
+                    "trained_at": voice["trained_at"],
+                    "training_paused": voice["training_paused"],
+                    "usable_minutes": summary["usable_minutes"],
+                    "level": summary["level"],
+                    "recommended_epochs": summary["recommended_epochs"],
+                    "message": summary["message"],
+                    "running": running.map(|s| json!({ "job": s.job, "progress": s.progress })),
+                }))
+            }
+        }
+    }
+
+    async fn transcribe_inner(
+        &self,
+        args: TranscribeArgs,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let mut params = json!({ "path": args.path, "language": args.language.unwrap_or_else(|| "auto".into()) });
+        put(&mut params, [("translate_to", args.translate_to.map(Value::from))]);
+        let timeout = timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let (job, ran) = self.run_job("redub.transcribe", params, "redub.cancel", timeout, progress, cancel).await?;
+        let Ran::Done(mut t) = ran else {
+            return Ok(still_running(&job, "still transcribing: follow it with wait_job"));
+        };
+        if !args.include_words.unwrap_or(false) {
+            for s in t["segments"].as_array_mut().into_iter().flatten() {
+                if let Some(obj) = s.as_object_mut() {
+                    obj.remove("words");
+                }
+            }
+        }
+        t["job"] = json!(job);
+        t["state"] = json!("done");
+        Ok(ok(t))
+    }
+
+    async fn respeak_inner(
+        &self,
+        args: RespeakArgs,
+        mut progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let voice = self.voice(args.voice.as_deref()).await?;
+        let deadline = tokio::time::Instant::now() + timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let left = || deadline.saturating_duration_since(tokio::time::Instant::now()).max(Duration::from_secs(1));
+        let output = args.output.unwrap_or(if is_video(&args.path) { Output::Video } else { Output::Audio });
+        let mut params = json!({ "voice_id": voice["id"], "path": args.path, "mode": "respeak", "output": output });
+        let transcribed = args.segments.is_none();
+        let segments: Vec<Value> = match args.segments {
+            Some(given) => {
+                let language = args.language.filter(|l| !l.eq_ignore_ascii_case("auto"));
+                put(&mut params, [("language", language.map(Value::from))]);
+                given.iter().map(|s| json!(s)).collect()
+            }
+            None => {
+                if let Some(p) = progress.as_deref_mut() {
+                    p.span = (0.0, 30.0);
+                }
+                let language = args.language.unwrap_or_else(|| "auto".into());
+                let mut asked = json!({ "path": args.path, "language": language });
+                put(&mut asked, [("translate_to", args.translate_to.map(Value::from))]);
+                let (job, ran) = self
+                    .run_job("redub.transcribe", asked, "redub.cancel", left(), progress.as_deref_mut(), cancel)
+                    .await?;
+                let Ran::Done(t) = ran else {
+                    return Ok(still_running(
+                        &job,
+                        "still transcribing: follow it with wait_job, then give its segments to respeak",
+                    ));
+                };
+                let translated = t["translated"] == true;
+                if translated {
+                    params["language"] = t["target_language"].clone();
+                    params["translated"] = json!(true);
+                    params["target_language"] = t["target_language"].clone();
+                } else {
+                    params["language"] = t["language"].clone();
+                }
+                let lines = t["segments"].as_array().cloned().unwrap_or_default();
+                lines
+                    .iter()
+                    .map(|s| {
+                        let mut line = json!({ "start": s["start"], "end": s["end"], "text": s["text"] });
+                        if !translated && s["words"].is_array() {
+                            line["words"] = s["words"].clone();
+                        }
+                        line
+                    })
+                    .collect()
+            }
+        };
+        if segments.is_empty() {
+            return Err(ApiError::new("bad_request", "no speech was found in this file: nothing to re-speak"));
+        }
+        if let Some(p) = progress.as_deref_mut() {
+            p.span = if transcribed { (30.0, 100.0) } else { (0.0, 100.0) };
+        }
+        params["segments"] = json!(segments);
+        put(
+            &mut params,
+            [
+                ("speed", args.speed.map(Value::from)),
+                ("timing", args.timing.map(|t| json!(t))),
+                ("keep_background", args.keep_background.map(Value::from)),
+                ("subtitles", args.subtitles.map(Value::from)),
+                ("subtitle_position", args.subtitle_position.map(|p| json!(p.as_str()))),
+                ("output_format", args.format.map(|f| json!(f.as_str()))),
+                ("model", args.model.map(Value::from)),
+            ],
+        );
+        let (job, ran) = self.run_job("redub.render", params, "redub.cancel", left(), progress, cancel).await?;
+        let Ran::Done(r) = ran else {
+            return Ok(still_running(&job, "still speaking: follow it with wait_job"));
+        };
+        let extra = if transcribed {
+            json!({ "transcribed": true, "segments": segments })
+        } else {
+            json!({ "transcribed": false })
+        };
+        Ok(redub_answer(&job, Some(&voice), r, extra))
+    }
+
+    async fn convert_inner(
+        &self,
+        args: ConvertVoiceArgs,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let voice = self.voice(args.voice.as_deref()).await?;
+        let output = args.output.unwrap_or(if is_video(&args.path) { Output::Video } else { Output::Audio });
+        let mut params = json!({ "voice_id": voice["id"], "path": args.path, "mode": "convert", "output": output });
+        put(
+            &mut params,
+            [
+                ("voice_match", args.voice_match.map(Value::from)),
+                ("keep_background", args.keep_background.map(Value::from)),
+                ("output_format", args.format.map(|f| json!(f.as_str()))),
+            ],
+        );
+        let timeout = timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let (job, ran) = self.run_job("redub.render", params, "redub.cancel", timeout, progress, cancel).await?;
+        let Ran::Done(r) = ran else {
+            return Ok(still_running(&job, "still converting: follow it with wait_job"));
+        };
+        Ok(redub_answer(&job, Some(&voice), r, json!({})))
+    }
+
+    async fn export_audio_inner(&self, args: ExportAudioArgs) -> Result<CallToolResult, ApiError> {
+        let mut params = json!({ "path": args.path, "format": args.format.as_str() });
+        put(&mut params, [("quality", args.quality.map(|q| json!(q))), ("dest", args.dest.map(Value::from))]);
+        let r = self.api.rpc("audio.export", params).await?;
+        let path = r["path"].as_str().unwrap_or_default().to_string();
+        let summary = json!({
+            "path": path,
+            "uri": file_uri(&path),
+            "format": args.format.as_str(),
+            "size_bytes": r["size_bytes"],
+        });
+        Ok(with_links(summary, &[&path]))
+    }
+
+    async fn list_results_inner(&self, args: ListResultsArgs) -> Result<Value, ApiError> {
+        let mut params = json!({ "limit": args.limit.unwrap_or(20).clamp(1, 500) });
+        put(&mut params, [("kind", args.kind.map(|k| json!(k))), ("before", args.before.map(Value::from))]);
+        let mut list = self.api.rpc("outputs.list", params).await?;
+        for entry in list["results"].as_array_mut().into_iter().flatten() {
+            for (key, uri) in [("path", "uri"), ("video_path", "video_uri")] {
+                if let Some(path) = entry[key].as_str().map(file_uri) {
+                    entry[uri] = json!(path);
+                }
+            }
+        }
+        Ok(list)
     }
 
     /// A file of the API, unless it is larger than `max`.
@@ -1505,6 +2173,128 @@ impl Mimvox {
     ) -> Result<CallToolResult, ErrorData> {
         let mut progress = Progress::new(&meta, peer);
         Ok(self.dub_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Make a new voice from recordings of one speaker (Record's \"Use recordings you already \
+                          have\"): audio or video files on the API's machine are cleaned (background music removed \
+                          from videos when a GPU is there), joined (up to 20 minutes) and kept as the voice's \
+                          recordings; the best clip becomes its reference and, unless language is given, the \
+                          language spoken is heard in them. Answers the voice, which speaks at once (speak), and its \
+                          recordings; more of them (voice_recordings add) make it closer, and from about 3 minutes \
+                          train_voice trains it. With bundle instead, imports a voice bundle (.mimvoice). Only the \
+                          user's own voice or one whose owner gave explicit permission.")]
+    async fn create_voice(&self, Parameters(args): Parameters<CreateVoiceArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.create_voice_inner(args).await))
+    }
+
+    #[tool(
+        description = "Rename a voice (a new name, or the language it was recorded in), delete it with its \
+                       recordings, reference and training, or export it as a voice bundle (.mimvoice: what it needs \
+                       to speak on another computer, which create_voice with bundle imports). export answers the \
+                       bundle's path with a mimvox://file/ link for download_file.",
+        annotations(destructive_hint = true)
+    )]
+    async fn manage_voice(&self, Parameters(args): Parameters<ManageVoiceArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.manage_voice_inner(args).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "A voice's recordings, its training data. list (default): each part's length and verdict, \
+                          the usable minutes, the level (too_short, zero_shot, trainable from 3 minutes, great from \
+                          10), the recommended training epochs and the reference clip. add: more recordings of the \
+                          speaker (audio or video files, cleaned and joined into one new part; the reference is \
+                          picked again). remove: one part, by its index.")]
+    async fn voice_recordings(
+        &self,
+        Parameters(args): Parameters<VoiceRecordingsArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.recordings_inner(args).await))
+    }
+
+    #[tool(description = "Train a voice's own voice-conversion model (RVC) from its recordings, for a closer \
+                          likeness; it needs about 3 usable minutes (voice_recordings list). start answers at once \
+                          with the job: training takes minutes to hours, and Speak, Design and Redub answer not_ready \
+                          until it ends; follow it with wait_job (progress per epoch) or status. pause stops at the \
+                          next checkpoint and resume goes on from there, also after a restart. cancel stops the \
+                          training that runs (one runs at a time) or, when none does, discards this voice's paused \
+                          one. status: whether the voice is trained, a paused run, the usable minutes, the \
+                          recommended epochs and the progress of the training that runs.")]
+    async fn train_voice(&self, Parameters(args): Parameters<TrainVoiceArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.train_inner(args).await))
+    }
+
+    #[tool(description = "Transcribe the speech of an audio or video file on the API's machine (Whisper), \
+                          optionally translated: the language and the lines, each with start and end in seconds (and \
+                          its original text when translated). Waits for the transcript, with progress. Edit the lines \
+                          and give them to respeak or subtitle_video. Cancelling the call stops the job.")]
+    async fn transcribe(
+        &self,
+        Parameters(args): Parameters<TranscribeArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.transcribe_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Speak a file's speech again in a voice, each line at its original time (Redub's \
+                          Re-speak): the given segments (transcribe's lines, edited), else the file is transcribed \
+                          first and, with translate_to, translated. A video source gives a video with the new voice \
+                          over its original music and sounds (output audio: the sound alone). Waits for redub.done \
+                          (minutes) and returns the paths with mimvox://file/ links. Use only the user's own voice or \
+                          one they have permission to use. Cancelling the call stops the job.")]
+    async fn respeak(
+        &self,
+        Parameters(args): Parameters<RespeakArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.respeak_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Turn the speech of an audio or video file into a trained voice (Redub's Convert voice): \
+                          the same delivery and timing in the voice's timbre; only a voice train_voice trained can do \
+                          it. A video source gives a video with the converted voice over its original music and \
+                          sounds. Waits for redub.done and returns the paths with mimvox://file/ links. Use only the \
+                          user's own voice or one they have permission to use. Cancelling the call stops the job.")]
+    async fn convert_voice(
+        &self,
+        Parameters(args): Parameters<ConvertVoiceArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.convert_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Save an audio file of the API's machine (a result, a book chapter, a design take) in \
+                          another format (the app's Export as...): wav, mp3, flac, ogg, opus, m4a or aiff, by default \
+                          next to it under the same name. Returns the new file's path and a mimvox://file/ link.")]
+    async fn export_audio(&self, Parameters(args): Parameters<ExportAudioArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(self.export_audio_inner(args).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(
+        description = "The saved results (Speak's and Redub's Results), newest first: kind, path, video_path, \
+                       voice, text or mode, length, created, with mimvox://file/ links (uri, video_uri). For older \
+                       ones pass before: the created of the last entry.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_results(&self, Parameters(args): Parameters<ListResultsArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.list_results_inner(args).await))
+    }
+
+    #[tool(
+        description = "Delete a saved result (its trash button in the app): the file at path in <data>/outputs \
+                       and the files of the same result beside it (a Redub result's video and audio, its record). \
+                       Returns the paths deleted.",
+        annotations(destructive_hint = true)
+    )]
+    async fn delete_result(&self, Parameters(args): Parameters<DeleteResultArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.api.rpc("outputs.delete", json!({ "path": args.path })).await))
     }
 
     #[tool(description = "Upload a local file to the API's machine (needed when the API runs on another computer) \

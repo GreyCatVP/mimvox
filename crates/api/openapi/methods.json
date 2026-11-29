@@ -2873,6 +2873,11 @@
               "natural"
             ],
             "default": "keep"
+          },
+          "model": {
+            "type": "string",
+            "description": "Voice-cloning model, as for tts.generate: auto, or an installed one in hello speech_models (omnivoice, voxcpm, chatterbox) that speaks target_language",
+            "default": "auto"
           }
         },
         "required": [
@@ -3095,6 +3100,26 @@
                 "text": {
                   "type": "string",
                   "description": "Text to speak"
+                },
+                "words": {
+                  "type": "array",
+                  "description": "Whisper's words of the line, [start, end, word] in seconds (from redub.transcript): subtitles are timed by them, also after the text was edited",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
                 }
               },
               "required": [
@@ -3245,6 +3270,11 @@
             "enum": [
               "dub"
             ]
+          },
+          "model": {
+            "type": "string",
+            "description": "Voice-cloning model, as for tts.generate: auto, or an installed one in hello speech_models (omnivoice, voxcpm, chatterbox) that speaks the language (respeak)",
+            "default": "auto"
           }
         },
         "required": [
@@ -7614,6 +7644,26 @@
                 "source_text": {
                   "type": "string",
                   "description": "Original text (only when translated)"
+                },
+                "words": {
+                  "type": "array",
+                  "description": "Whisper's words of the line with their times, [start, end, word] in seconds",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
                 }
               },
               "required": [
@@ -7743,6 +7793,26 @@
                 "source_text": {
                   "type": "string",
                   "description": "Original text (only when translated)"
+                },
+                "words": {
+                  "type": "array",
+                  "description": "Whisper's words of the line, as sent (subtitles)",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
                 }
               },
               "required": [
