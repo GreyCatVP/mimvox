@@ -103,7 +103,12 @@ def test_word_times_place_each_cue_where_its_words_are_spoken():
 def test_captions_roll_up_word_by_word():
     words = [(0.0, 0.3, "One"), (0.4, 0.8, "two"), (0.9, 1.2, "three.")]
     shown = subtitles.rollup(subtitles.cues([(0.0, 1.2, "One two three.")], [words]))
-    assert [(c.start, c.lines) for c in shown] == [(0.0, ("One",)), (0.4, ("One two",)), (0.9, ("One two three.",))]
+    lead = subtitles.LEAD_S
+    assert [(c.start, c.lines) for c in shown] == [
+        (0.0, ("One",)),
+        (pytest.approx(0.4 - lead), ("One two",)),
+        (pytest.approx(0.9 - lead), ("One two three.",)),
+    ]
     assert shown[0].end == shown[1].start and shown[-1].end == pytest.approx(1.2 + subtitles.HOLD_S)
     long = "A caption line is filled with words until it is full and then rolls up into the line above it."
     rolled = subtitles.rollup(subtitles.cues([(0.0, 20.0, long)]))
@@ -113,7 +118,7 @@ def test_captions_roll_up_word_by_word():
 
 def test_a_short_pause_keeps_the_caption_and_a_long_one_clears_it():
     shown = subtitles.rollup(subtitles.cues([(0.0, 1.0, "Hello."), (2.0, 3.0, "Again."), (9.0, 10.0, "Later.")]))
-    assert shown[0].end == shown[1].start == 2.0
+    assert shown[0].end == shown[1].start == pytest.approx(2.0 - subtitles.LEAD_S)
     assert shown[1].lines == ("Hello. Again.",)
     assert shown[2].lines == ("Later.",) and shown[1].end < 9.0
 
@@ -140,14 +145,15 @@ def test_ass_document():
     head, events = doc.split("[Events]")
     assert "PlayResX: 1280\nPlayResY: 720\n" in head
     style = dict(zip(head.split("\nFormat: ")[1].split("\n")[0].split(", "), head.split("\nStyle: ")[1].split(",")))
-    assert style["Alignment"] == "8"
+    assert style["Alignment"] == "7"
     assert style["Fontsize"] == str(round(720 * 0.055))
     assert style["PrimaryColour"] == "&H00FFFFFF"
     lines = events.strip().splitlines()
-    assert lines[1] == "Dialogue: 0,0:00:00.50,0:01:01.25,Default,,0,0,0,,Hi \\{there\\} a\\\u200bN b"
+    assert lines[1].startswith("Dialogue: 0,0:00:00.30,0:01:01.25,Default,,0,0,0,,{\\fad(0,500)}Hi \\{there\\} ")
+    assert lines[1].endswith("a\\\u200bN {\\1a&HFF&\\t(0,200,\\1a&H00&)}b")
     assert style["BorderStyle"] == "3"
-    assert lines[2].startswith("Dialogue: 0,1:01:01.00,1:01:02.00,")
-    assert "Alignment" in head and ",2," in subtitles.ass(cues, 1280, 720, "bottom").split("\nStyle: ")[1]
+    assert lines[2].startswith("Dialogue: 0,1:01:00.80,1:01:02.00,")
+    assert "Alignment" in head and ",1," in subtitles.ass(cues, 1280, 720, "bottom").split("\nStyle: ")[1]
 
 
 def test_escape_flattens_newlines():

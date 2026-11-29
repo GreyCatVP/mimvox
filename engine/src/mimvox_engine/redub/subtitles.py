@@ -21,6 +21,11 @@ MAX_LINES = 2
 GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
 CLEAR_S = 3.0  # rolling captions stay on screen through a shorter pause, as on YouTube
+FADE_IN_S = 0.2
+ROLL_S = 0.25
+LEAD_S = 0.2  # a word shows this much before it is said, fully faded in as it is heard
+FADE_OUT_S = 0.5
+FRAME_S = 0.04  # a picture made of stills gets frames this far apart while a caption fades
 
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+|(?<=[。！？])")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[，、；：])|\s+(?=[—–]\s)")
@@ -234,11 +239,14 @@ def rollup(items: list[Cue]) -> list[Cue]:
     done: list[str] = []
     cur = ""
     last_end = -math.inf
+    last_t = 0.0
     for c in items:
         said = c.words or tuple((c.start, w) for w in " ".join(c.lines).split())
         if c.start - last_end > CLEAR_S:
             done, cur = [], ""
-        for t, word in said:
+        for spoken, word in said:
+            t = max(spoken - LEAD_S, last_t)
+            last_t = t
             nxt = _join(cur, word)
             if cur and width(nxt) > LINE_UNITS:
                 done.append(cur)
@@ -256,9 +264,49 @@ def rollup(items: list[Cue]) -> list[Cue]:
     return out
 
 
+def _clears(shown: list[Cue], i: int) -> bool:
+    return i + 1 == len(shown) or shown[i + 1].start - shown[i].end > 1e-3
+
+
 def change_times(items: list[Cue]) -> list[float]:
-    """Every moment a burned caption changes: a picture made of stills needs a frame there."""
-    return sorted({t for c in rollup(items) for t in (c.start, c.end)})
+    """Every moment a burned caption changes, fades included: a picture made of stills needs a frame there."""
+    shown = rollup(items)
+    times: set[float] = set()
+    for i, c in enumerate(shown):
+        rolls = i > 0 and len(c.lines) == 2 and c.lines[0] == shown[i - 1].lines[-1]
+        span = max(FADE_IN_S, ROLL_S) if rolls else FADE_IN_S
+        times.update(round(c.start + k * FRAME_S, 3) for k in range(round(span / FRAME_S) + 1))
+        times.add(round(c.end, 3))
+        if _clears(shown, i):
+            times.update(round(c.end - k * FRAME_S, 3) for k in range(1, round(FADE_OUT_S / FRAME_S) + 1))
+    return sorted(times)
+
+
+def _events(shown: list[Cue], x: int, y: int, line_px: int, top: bool) -> list[tuple[float, float, str]]:
+    """ASS events of rolling captions: the newest word fades in; when a line starts, the text slides up a line and the
+    line that leaves drifts up and fades; a caption fades out when it clears. (x, y) is where the block is anchored:
+    its bottom left corner, or its top left one for captions at the top."""
+    fade_in, roll, fade_out = (round(s * 1000) for s in (FADE_IN_S, ROLL_S, FADE_OUT_S))
+    out: list[tuple[float, float, str]] = []
+    for i, c in enumerate(shown):
+        lines = [escape(ln) for ln in c.lines]
+        head, _, word = lines[-1].rpartition(" ")
+        fade = f"{{\\1a&HFF&\\t(0,{fade_in},\\1a&H00&)}}"
+        lines[-1] = f"{head} {fade}{word}" if head else f"{fade}{word}"
+        tags = f"\\fad(0,{fade_out})" if _clears(shown, i) else ""
+        before = shown[i - 1] if i and not _clears(shown, i - 1) else None
+        rolled = before is not None and len(c.lines) == 2 and c.lines[0] == before.lines[-1]
+        if rolled and (not top or len(before.lines) == 2):
+            tags += f"\\move({x},{y + line_px},{x},{y},0,{roll})"
+        elif rolled or before is not None:
+            tags += f"\\pos({x},{y})"
+        out.append((c.start, c.end, (f"{{{tags}}}" if tags else "") + "\\N".join(lines)))
+        if rolled and len(before.lines) == 2:
+            gone = escape(before.lines[0])
+            ya = y - line_px if not top else y
+            leave = f"{{\\move({x},{ya},{x},{ya - line_px},0,{roll})\\fad(0,{roll})}}"
+            out.append((c.start, c.start + ROLL_S, leave + gone))
+    return out
 
 
 def font_name(language: str | None, platform: str = sys.platform) -> str:
@@ -285,6 +333,9 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
     box = round(size * 0.18, 1)
     margin_v = round(height_px * 0.05)
     margin_h = round(width_px * 0.06)
+    # Lines grow from a fixed left edge, as on YouTube: a centred line would shift with every word. The edge is where
+    # a full line (LINE_UNITS at about half an em each) starts when centred.
+    left = max(margin_h, round((width_px - LINE_UNITS * size * 0.5) / 2))
     style = [
         ("Name", "Default"),
         ("Fontname", font_name(language)),
@@ -304,8 +355,8 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         ("BorderStyle", 3),
         ("Outline", f"{box:g}"),
         ("Shadow", 0),
-        ("Alignment", 8 if position == "top" else 2),
-        ("MarginL", margin_h),
+        ("Alignment", 7 if position == "top" else 1),
+        ("MarginL", left),
         ("MarginR", margin_h),
         ("MarginV", margin_v),
         ("Encoding", 1),
@@ -326,9 +377,11 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
+    top = position == "top"
+    anchor_y = margin_v if top else height_px - margin_v
     events = [
-        f"Dialogue: 0,{_time(c.start)},{_time(c.end)},Default,,0,0,0,,{'\\N'.join(escape(ln) for ln in c.lines)}"
-        for c in rollup(items)
+        f"Dialogue: 0,{_time(a)},{_time(b)},Default,,0,0,0,,{text}"
+        for a, b, text in _events(rollup(items), left, anchor_y, round(size * 1.25), top)
     ]
     return "\n".join([*head, *events]) + "\n"
 
