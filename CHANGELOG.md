@@ -2,11 +2,12 @@
 
 ## Unreleased
 
-* **Redub's Subtitles only mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes it,
-  you fix the text, and **Make video** writes the video: a video keeps its picture, audio gets a black one (Export as
-  can redo it with photos). No voice and no speech model are needed.
-* **Subtitles roll up like YouTube's captions:** the words appear as they are spoken, a full line moves up, at most two
-  lines show on a dark box, and a pause under 3 s keeps them on screen. Their times come from Whisper's word times, so
+* **Redub's Video with subtitles mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes
+  it, you fix the text, and **Make video** writes the video: a video keeps its picture, audio gets a black one or your
+  photos (spread evenly or from start times you type). No voice and no speech model are needed.
+* **Subtitles roll up like YouTube's captions:** the words appear as they are spoken, each line on its own rounded
+  half-transparent box that widens smoothly for the next word; a full line scrolls up, at most two lines show, and a
+  pause under 3 s keeps them on screen. Their times come from Whisper's word times, so
   they no longer show early or vanish before a phrase ends; a line you edited keeps the times of the words left.
   A subtitle is a whole sentence or clause, never a piece of a clip, and a book's chapter title is one of its own.
 * **Video export for programs:** `video.export` joins several sound files into one video (`parts`, such as a book's
@@ -14,8 +15,11 @@
   starts, for chapter marks. H.264 is encoded on the GPU when there is one (NVENC, Quick Sync, AMF, VideoToolbox,
   VA-API), else by x264: an hour of ten chapters with pictures and subtitles takes about 15 s.
 * **MCP tools `export_video`, `subtitle_video` and `dub_video`:** an episode from chapters with pictures at custom
-  times, Subtitles only in one call, and Translate & dub as a video with subtitles; each waits for the video and
+  times, Video with subtitles in one call (with photos for audio), and Translate & dub as a video with subtitles; each waits for the video and
   returns its path and link.
+* **MCP covers the app:** new tools `create_voice`, `voice_recordings`, `manage_voice`, `train_voice`,
+  `transcribe`, `respeak`, `convert_voice`, `list_results`, `export_audio` and `delete_result`, so an assistant can
+  make, train and manage voices, transcribe, re-speak, convert and handle results without raw engine calls.
 * **Export as makes a video of any result** (Speak, Redub, Design): MP4, MKV, WebM or MOV, on a black picture or
   your photos (spread evenly or from start times you type; each photo fitted over a blurred copy of itself), with
   optional subtitles at the bottom or the top. New results record where each sentence is spoken; for older ones the
