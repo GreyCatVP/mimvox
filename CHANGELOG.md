@@ -14,6 +14,10 @@
   drawn into the picture and shown exactly while each line is spoken, at the **Bottom** or the **Top** (clear of
   subtitles the video already has). MKV and WebM also get them as a subtitle track. For programs, `redub.dub` and
   `redub.render` take `subtitles` and `subtitle_position`.
+* **Design takes have one loudness, set by a new Loudness slider** (-32 to -16 LUFS, -23 by default): VoxCPM2 made
+  takes anywhere from -30 to -42 LUFS, some barely audible, while OmniVoice's came out near -24. Every take, and
+  HolosTTS's reading of it, is now brought to the level chosen, short of clipping. `voices.design` and the MCP tool
+  `design_voice` take `loudness`.
 
 ## 0.7.0
 
