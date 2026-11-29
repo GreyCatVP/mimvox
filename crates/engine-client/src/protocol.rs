@@ -762,6 +762,18 @@ pub enum EngineEvent {
         job: Option<String>,
         error: EngineError,
     },
+    VideoProgress {
+        job: Option<String>,
+        progress: VideoProgress,
+    },
+    VideoDone {
+        job: Option<String>,
+        done: VideoDone,
+    },
+    VideoError {
+        job: Option<String>,
+        error: EngineError,
+    },
     /// Unknown event or a payload that did not match the contract (kept raw).
     Other(Event),
 }
@@ -780,7 +792,10 @@ impl EngineEvent {
             | Self::RedubTranscript { job, .. }
             | Self::RedubReview { job, .. }
             | Self::RedubDone { job, .. }
-            | Self::RedubError { job, .. } => job.as_deref(),
+            | Self::RedubError { job, .. }
+            | Self::VideoProgress { job, .. }
+            | Self::VideoDone { job, .. }
+            | Self::VideoError { job, .. } => job.as_deref(),
             Self::VoiceWarm(_) => None,
             Self::Other(e) => e.job.as_deref(),
         }
@@ -807,6 +822,9 @@ impl Event {
             "redub.review" => data(self).map(|review| EngineEvent::RedubReview { job, review }),
             "redub.done" => data(self).map(|done| EngineEvent::RedubDone { job, done }),
             "redub.error" => data(self).map(|error| EngineEvent::RedubError { job, error }),
+            "video.progress" => data(self).map(|progress| EngineEvent::VideoProgress { job, progress }),
+            "video.done" => data(self).map(|done| EngineEvent::VideoDone { job, done }),
+            "video.error" => data(self).map(|error| EngineEvent::VideoError { job, error }),
             _ => None,
         };
         typed.unwrap_or_else(|| EngineEvent::Other(self.clone()))
@@ -1105,6 +1123,78 @@ pub fn redub_render(
 
 pub fn redub_cancel(job: &str) -> Request {
     ("redub.cancel", json!({ "job": job }))
+}
+
+/// `stage` is `prepare` or `encode`; `pct` is 0-100.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct VideoProgress {
+    #[serde(default)]
+    pub stage: String,
+    #[serde(default, deserialize_with = "de::f32_or_zero")]
+    pub pct: f32,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct VideoSubtitles {
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub lines: u32,
+    /// `recorded` | `estimated`.
+    #[serde(default)]
+    pub source: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VideoDone {
+    pub dest: PathBuf,
+    #[serde(default, deserialize_with = "de::f32_or_zero")]
+    pub duration_s: f32,
+    /// The result was already a video in that container and was copied as it is.
+    #[serde(default)]
+    pub copied: bool,
+    #[serde(default)]
+    pub subtitles: Option<VideoSubtitles>,
+    #[serde(default)]
+    pub subtitle_note: Option<String>,
+}
+
+/// `start` in seconds of the result; none at all spreads the photos evenly.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VideoImage {
+    pub path: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct VideoExportParams<'a> {
+    /// The result file, or a Redub result's video.
+    pub path: &'a std::path::Path,
+    pub dest: &'a std::path::Path,
+    /// `mp4`, `mkv`, `webm` or `mov`.
+    pub format: &'a str,
+    pub subtitles: Option<SubtitlePosition>,
+    /// Empty: a black picture.
+    pub images: &'a [VideoImage],
+    pub sidecar: Option<&'a std::path::Path>,
+}
+
+/// Answers `{"job"}`; `video.progress`, `video.done` or `video.error` follow.
+pub fn video_export(p: &VideoExportParams<'_>) -> Request {
+    let mut params = json!({
+        "path": p.path,
+        "dest": p.dest,
+        "format": p.format,
+        "subtitles": p.subtitles.map(|at| json!({ "position": at.as_str() })),
+        "images": p.images,
+    });
+    if let Some(sidecar) = p.sidecar {
+        params["sidecar"] = json!(sidecar);
+    }
+    ("video.export", params)
+}
+
+pub fn video_cancel(job: &str) -> Request {
+    ("video.cancel", json!({ "job": job }))
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

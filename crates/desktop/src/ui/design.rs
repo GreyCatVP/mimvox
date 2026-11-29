@@ -914,15 +914,21 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
         );
     }
     let folder_id = id.clone();
-    r = r.child(super::formats::export_button(*p, format!("design-export-{id}"), &t.path, &t.path, false)).child(
-        super::components::icon_button(
-            *p,
-            &format!("design-folder-{id}"),
-            &icons::FOLDER,
-            "Show this take's files",
-            move |s: &mut AppState| open_folder(s, &folder_id),
-        ),
-    );
+    let menu = super::formats::Menu {
+        anchor: format!("design-export-{id}"),
+        src: t.path.clone(),
+        audio: t.path.clone(),
+        video: None,
+        duration_s: t.duration,
+        sidecar: t.path.parent().map(|d| d.join("take.json")),
+    };
+    r = r.child(super::formats::export_button(*p, menu, false)).child(super::components::icon_button(
+        *p,
+        &format!("design-folder-{id}"),
+        &icons::FOLDER,
+        "Show this take's files",
+        move |s: &mut AppState| open_folder(s, &folder_id),
+    ));
     let trash_id = id.clone();
     r = r.child(super::components::icon_button_if(
         *p,

@@ -87,6 +87,7 @@ pub const SCENES: &[Scene] = &[
     ("speak_trash_confirm", speak::scene_trash_confirm),
     ("speak_toast_long", speak::scene_toast_long),
     ("speak_export_menu", speak::scene_export_menu),
+    ("speak_export_video", speak::scene_export_video),
     ("speak_output_menu", speak::scene_output_menu),
     ("move_confirm", relocate::scene_confirm),
     ("move_running", relocate::scene_running),

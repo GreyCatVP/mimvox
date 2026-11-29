@@ -21,6 +21,6 @@ FFMPEG_8 = """Filters:
 def test_stretch_filters_read_from_both_listings(monkeypatch, listing):
     monkeypatch.setattr(media, "ffmpeg_path", lambda: "ffmpeg")
     monkeypatch.setattr(media, "_run", lambda cmd, timeout: SimpleNamespace(stdout=listing.encode()))
-    monkeypatch.delitem(media._cache, "filters", raising=False)
+    monkeypatch.setattr(media, "_cache", {})
     assert media.stretch_filters() == ["rubberband", "atempo"]
     assert "anullsrc" in media._ffmpeg_filters()

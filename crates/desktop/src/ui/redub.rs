@@ -1044,6 +1044,17 @@ fn stop_play(s: &mut AppState) {
     playbar::stop_from(s, playbar::Source::Redub);
 }
 
+fn export_menu(r: &Redub, anchor: String) -> formats::Menu {
+    formats::Menu {
+        anchor,
+        src: r.path.clone(),
+        audio: r.play.clone(),
+        video: r.video.clone(),
+        duration_s: r.duration_s,
+        sidecar: None,
+    }
+}
+
 pub fn remove_result(s: &mut AppState, id: u64) {
     s.redub.history.retain(|r| r.id != id);
     if s.redub.result == Some(id) {
@@ -2176,7 +2187,7 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
         .padding(12.0)
         .gap(10.0)
         .child(
-            head.child(formats::export_button(p, format!("export-main{}", r.id), &r.path, &r.play, false))
+            head.child(formats::export_button(p, export_menu(r, format!("export-main{}", r.id)), false))
                 .child(reveal)
                 .children(r.video.is_none().then_some(open)),
         )
@@ -2415,7 +2426,7 @@ fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
                 .w_full()
                 .gap(8.0)
                 .center_y()
-                .child(formats::export_button(p, format!("export-h{}", r.id), &r.path, &r.play, true))
+                .child(formats::export_button(p, export_menu(r, format!("export-h{}", r.id)), true))
                 .child(reveal)
                 .child(open)
                 .child(trash::button(p, trash::Kind::Redub, r.id))
@@ -2659,8 +2670,15 @@ fn scene_export_menu(s: &mut AppState) {
         anchor: "export-main3".into(),
         src: "/tmp/redub3.wav".into(),
         audio: "/tmp/redub3.wav".into(),
+        duration_s: 161.0,
+        ..Default::default()
     });
     s.formats.format = "mp3".into();
+}
+
+fn scene_export_video(s: &mut AppState) {
+    scene_export_menu(s);
+    formats::scene_video(s);
 }
 
 fn scene_output_menu(s: &mut AppState) {
@@ -3055,6 +3073,7 @@ pub fn scenes() -> &'static [super::Scene] {
         ("redub_convert_untrained", scene_convert_untrained),
         ("redub_training_busy", scene_training_busy),
         ("redub_export_menu", scene_export_menu),
+        ("redub_export_video", scene_export_video),
         ("redub_output_menu", scene_output_menu),
     ]
 }

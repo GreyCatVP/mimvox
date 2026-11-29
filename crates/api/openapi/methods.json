@@ -1769,7 +1769,7 @@
     },
     {
       "name": "formats.list",
-      "summary": "List the audio formats for import and export",
+      "summary": "List the audio and video formats for import and export",
       "description": "Lists the lower-case extensions (without a dot) the found ffmpeg can read and write, for file pickers. Without ffmpeg only WAV, FLAC, OGG and AIFF can be read.",
       "job": false,
       "params": {
@@ -1809,6 +1809,19 @@
             },
             "description": "Formats audio.export and output_format can write"
           },
+          "export_video": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "mp4",
+                "mkv",
+                "webm",
+                "mov"
+              ]
+            },
+            "description": "Containers video.export can write"
+          },
           "qualities": {
             "type": "array",
             "items": {
@@ -1833,6 +1846,7 @@
           "import",
           "import_video",
           "export",
+          "export_video",
           "qualities",
           "ffmpeg"
         ]
@@ -4106,6 +4120,131 @@
         },
         "required": [
           "languages"
+        ]
+      }
+    },
+    {
+      "name": "video.cancel",
+      "summary": "Cancel a video export",
+      "description": "Stops the video export job (without job: the one running); it ends with video.error code cancelled.",
+      "job": false,
+      "events": [
+        "video.error"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "Job id"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "False when no such export runs"
+          }
+        },
+        "required": [
+          "cancelled"
+        ]
+      }
+    },
+    {
+      "name": "video.export",
+      "summary": "Export a result as a video",
+      "description": "Starts a job that makes an MP4, MKV, WebM or MOV video of a result: its audio over black or over pictures (evenly spaced or from given starts), or the video of a Redub result copied, remuxed or re-encoded; subtitles from the sidecar's recorded segments or estimated from its text can be drawn in. Answers {job} at once and reports through video.* events. Errors at start: bad_request (format, dest, subtitles, images, starts), not_found (path, a picture or the sidecar), not_ready (no ffmpeg or no encoder for the format), busy (another video export runs).",
+      "job": true,
+      "events": [
+        "video.progress",
+        "video.done",
+        "video.error"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path of the result: its audio, or the video of a Redub result"
+          },
+          "dest": {
+            "type": "string",
+            "description": "Absolute path of the video to write; its extension is the format's"
+          },
+          "format": {
+            "type": "string",
+            "description": "Container",
+            "enum": [
+              "mp4",
+              "mkv",
+              "webm",
+              "mov"
+            ]
+          },
+          "subtitles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "null: no subtitles; else drawn into the picture",
+            "properties": {
+              "position": {
+                "type": "string",
+                "enum": [
+                  "bottom",
+                  "top"
+                ],
+                "default": "bottom",
+                "description": "Where they are drawn"
+              }
+            }
+          },
+          "images": {
+            "type": "array",
+            "description": "Pictures shown over an audio result; empty or absent: black",
+            "items": {
+              "type": "object",
+              "description": "A picture",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Absolute path of the picture"
+                },
+                "start": {
+                  "type": "number",
+                  "minimum": 0,
+                  "description": "Seconds; give it to every picture (the first 0, ascending) or to none (evenly spaced)"
+                }
+              },
+              "required": [
+                "path"
+              ]
+            }
+          },
+          "sidecar": {
+            "type": "string",
+            "description": "Sidecar with the text (a Design take's take.json); default <name>.result.json next to path"
+          }
+        },
+        "required": [
+          "path",
+          "dest",
+          "format"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "Job id"
+          }
+        },
+        "required": [
+          "job"
         ]
       }
     },
@@ -7707,6 +7846,119 @@
           "code": {
             "type": "string",
             "description": "Error code"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable message"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      }
+    },
+    {
+      "name": "video.progress",
+      "job": true,
+      "description": "Progress of a video.export job.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string",
+            "description": "Current stage",
+            "enum": [
+              "prepare",
+              "encode"
+            ]
+          },
+          "pct": {
+            "type": "number",
+            "description": "Overall progress (prepare 0-10, encode 10-100)",
+            "minimum": 0,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "stage",
+          "pct"
+        ]
+      }
+    },
+    {
+      "name": "video.done",
+      "job": true,
+      "description": "Sent when a video.export job wrote the video.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "dest": {
+            "type": "string",
+            "description": "Path of the video"
+          },
+          "duration_s": {
+            "type": "number",
+            "description": "Length of the video, seconds"
+          },
+          "copied": {
+            "type": "boolean",
+            "description": "The source video was copied as it is"
+          },
+          "subtitles": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "The subtitles drawn in, or null",
+            "properties": {
+              "lines": {
+                "type": "integer",
+                "description": "Cues drawn"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "recorded",
+                  "estimated"
+                ],
+                "description": "Timings recorded with the result, or estimated from its text"
+              }
+            },
+            "required": [
+              "lines",
+              "source"
+            ]
+          },
+          "subtitle_note": {
+            "type": "string",
+            "description": "Why the subtitles asked for are not there"
+          }
+        },
+        "required": [
+          "dest",
+          "duration_s",
+          "copied",
+          "subtitles"
+        ]
+      }
+    },
+    {
+      "name": "video.error",
+      "job": true,
+      "description": "Sent when a video.export job failed or was cancelled; no video is written.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Error code",
+            "enum": [
+              "cancelled",
+              "bad_request",
+              "not_ready",
+              "internal"
+            ]
           },
           "message": {
             "type": "string",

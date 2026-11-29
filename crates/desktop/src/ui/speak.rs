@@ -1519,7 +1519,14 @@ fn take_row(s: &AppState, p: Palette, t: &Take) -> El {
         Some(e) => format!("{} · made in {:.1} s", fmt_time(t.duration_s), e),
         None => fmt_time(t.duration_s),
     };
-    let export = super::formats::export_button(p, format!("export-take{id}"), &t.path, &t.play, true);
+    let menu = super::formats::Menu {
+        anchor: format!("export-take{id}"),
+        src: t.path.clone(),
+        audio: t.play.clone(),
+        duration_s: t.duration_s,
+        ..Default::default()
+    };
+    let export = super::formats::export_button(p, menu, true);
     glass_card(p)
         .key(format!("take{id}"))
         .w_full()
@@ -1809,8 +1816,15 @@ pub fn scene_export_menu(s: &mut AppState) {
         anchor: "export-take3".into(),
         src: "/tmp/out3.wav".into(),
         audio: "/tmp/out3.wav".into(),
+        duration_s: 14.2,
+        ..Default::default()
     });
     s.formats.format = "opus".into();
+}
+
+pub fn scene_export_video(s: &mut AppState) {
+    scene_export_menu(s);
+    super::formats::scene_video(s);
 }
 
 pub fn scene_output_menu(s: &mut AppState) {
