@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
 
 * **Design, a new tab after Redub:** makes a voice with no recording. Pick the model and its language, then the voice:
   gender, age, pitch, style and accent with OmniVoice, or your own words with VoxCPM2. **Generate** plays a take; every

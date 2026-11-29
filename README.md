@@ -321,6 +321,14 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 | --- | --- |
 | ![Reading a book into an audiobook, chapter by chapter](docs/screenshots/book.png) | ![A video dubbed into English in your voice](docs/screenshots/redub.png) |
 
+| Design | Design takes |
+| --- | --- |
+| ![Making a new voice from gender, age, pitch and accent](docs/screenshots/design.png) | ![Takes of new voices, one being kept as a voice](docs/screenshots/design-takes.png) |
+
+| Settings | API |
+| --- | --- |
+| ![Settings: the optional parts of the speech engine](docs/screenshots/settings.png) | ![Settings: the local API for scripts and AI assistants](docs/screenshots/usage-settings-api.png) |
+
 ---
 
 ## Troubleshooting
