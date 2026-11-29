@@ -235,8 +235,10 @@ buttons, and messages pop up just above it.
 
 - **Play / Pause**. The **×** at the right end ends playback and hides the bar.
 - **Video** (only for the sound of a video: Redub's original video or a video result): its picture shows in a small
-  window above the bar's right end, in step with the sound, also after a seek or a speed change. The video button
-  (or the **×** on the picture) hides it, and the sound plays on; press the button again to show it.
+  window above the bar's right end, in step with the sound, also after a seek or a speed change. Drag the window
+  anywhere; its expand button spreads it over everything between the window's top bar and the player (the shrink
+  button brings it back). The video button (or the **×** on the picture) hides it, and the sound plays on; press the
+  button again to show it.
 - The **title** of what plays (the start of the text, the file name, the clip) and where it comes from
   (*Speak · result*, *Redub · original*, *Voices · My voice*, *Record*).
 - The **time** played and the total, with a **seek bar**: click or drag anywhere on it to jump. With the seek bar
@@ -1198,12 +1200,13 @@ it.
    on the **Transcription** line; that replaces your edits.
 4. Pick **Subtitles position**: **Bottom** or **Top** (*Top* keeps them clear of subtitles the video already has).
    The choice is remembered.
-5. Pick **Pictures**: **Black** (a video keeps its own picture) or **Photos**, which show over the sound in place of
-   black or of the video's picture, in the same box as in [Export as…](#results-and-export): **Add photos…**, drag to
-   reorder, **Replace…**, start times, **Even starts** and **Fade in and between photos**.
+5. Pick **Pictures**: for an audio file **Black** or **Photos**; for a video **Video** (its own picture), **Black** or
+   **Photos**. Photos show over the sound in the same box as in [Export as…](#results-and-export): **Add photos…**,
+   previews, drag to reorder, the folder button to replace one, start times, **Even starts** and **Fade in and
+   between**.
 6. Press **Make video**.
 
-A video keeps its picture (unless photos replace it), encoded again with the words drawn in, and its original sound,
+A video keeps its picture (unless Black or photos replace it), encoded again with the words drawn in, and its original sound,
 in its own container. An audio file, or a video with photos, gets a 1920x1080 picture with the words on it, on black or
 over your photos.
 

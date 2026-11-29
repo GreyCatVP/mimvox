@@ -8,36 +8,42 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-pub const W: u32 = 640;
-pub const H: u32 = 360;
+/// The frame size: small in the floating window, larger over the whole screen.
+pub const SMALL: (u32, u32) = (640, 360);
+pub const BIG: (u32, u32) = (1280, 720);
 const FPS: f32 = 25.0;
 
 struct Viewer {
     path: PathBuf,
     track: u64,
+    size: (u32, u32),
     pixels: rune::Pixels,
     stop: Arc<AtomicBool>,
 }
 
 static VIEWER: Mutex<Option<Viewer>> = Mutex::new(None);
 
-/// Shows the picture of `want` (a video and the player's track), and stops what showed before.
-pub fn follow(want: Option<(&Path, u64)>) {
+/// Shows the picture of `want` (a video, the player's track and the frame size), and stops what showed before.
+pub fn follow(want: Option<(&Path, u64, (u32, u32))>) {
     let mut viewer = VIEWER.lock().unwrap_or_else(|e| e.into_inner());
-    if let (Some(v), Some((path, track))) = (viewer.as_ref(), want)
+    if let (Some(v), Some((path, track, size))) = (viewer.as_ref(), want)
         && v.path == path
         && v.track == track
+        && v.size == size
     {
         return;
     }
+    // A new size keeps showing the old frames until the first new one is ready.
+    let pixels =
+        viewer.as_ref().filter(|v| want.is_some_and(|(p, t, _)| v.path == p && v.track == t)).map(|v| v.pixels.clone());
     if let Some(old) = viewer.take() {
         old.stop.store(true, Relaxed);
     }
-    let Some((path, track)) = want else { return };
-    let (pixels, stop) = (rune::Pixels::new(), Arc::new(AtomicBool::new(false)));
+    let Some((path, track, size)) = want else { return };
+    let (pixels, stop) = (pixels.unwrap_or_default(), Arc::new(AtomicBool::new(false)));
     let (p, px, st) = (path.to_path_buf(), pixels.clone(), stop.clone());
-    std::thread::spawn(move || run(&p, track, &px, &st));
-    *viewer = Some(Viewer { path: path.to_path_buf(), track, pixels, stop });
+    std::thread::spawn(move || run(&p, track, size, &px, &st));
+    *viewer = Some(Viewer { path: path.to_path_buf(), track, size, pixels, stop });
 }
 
 /// The frame shown now, while a video plays.
@@ -45,9 +51,9 @@ pub fn pixels() -> Option<rune::Pixels> {
     VIEWER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|v| v.pixels.clone())
 }
 
-fn spawn(path: &Path, at: f32) -> Option<Child> {
+fn spawn(path: &Path, at: f32, (w, h): (u32, u32)) -> Option<Child> {
     let fit = format!(
-        "fps={FPS},scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,format=rgba"
+        "fps={FPS},scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,format=rgba"
     );
     super::ffmpeg::command()?
         .args(["-v", "error", "-ss", &format!("{:.3}", at.max(0.0)), "-i"])
@@ -65,8 +71,8 @@ fn end(child: &mut Option<Child>) {
     }
 }
 
-fn run(path: &Path, track: u64, pixels: &rune::Pixels, stop: &AtomicBool) {
-    let size = (W * H * 4) as usize;
+fn run(path: &Path, track: u64, (w, h): (u32, u32), pixels: &rune::Pixels, stop: &AtomicBool) {
+    let size = (w * h * 4) as usize;
     let (mut child, mut next, mut ended) = (None::<Child>, 0.0_f32, false);
     while !stop.load(Relaxed) {
         let Some(t) = super::playbar::position(track) else {
@@ -77,7 +83,7 @@ fn run(path: &Path, track: u64, pixels: &rune::Pixels, stop: &AtomicBool) {
         let jumped = t < next - 0.3 || (!ended && t > next + 1.0);
         if (child.is_none() && !ended) || jumped {
             end(&mut child);
-            child = spawn(path, t);
+            child = spawn(path, t, (w, h));
             (next, ended) = (t, child.is_none());
         }
         if ended || next > t + 0.01 {
@@ -90,7 +96,7 @@ fn run(path: &Path, track: u64, pixels: &rune::Pixels, stop: &AtomicBool) {
             Some(Ok(())) => {
                 next += 1.0 / FPS;
                 if next > t - 0.1 {
-                    pixels.set(W, H, frame);
+                    pixels.set(w, h, frame);
                 }
             }
             _ => ended = true,
@@ -116,8 +122,8 @@ mod tests {
             .unwrap()
             .success();
         assert!(ok);
-        let mut child = spawn(&clip, 1.0).unwrap();
-        let mut frame = vec![0u8; (W * H * 4) as usize];
+        let mut child = spawn(&clip, 1.0, SMALL).unwrap();
+        let mut frame = vec![0u8; (SMALL.0 * SMALL.1 * 4) as usize];
         child.stdout.as_mut().unwrap().read_exact(&mut frame).unwrap();
         assert!(frame.chunks(4).any(|px| px[..3] != [0, 0, 0]));
         assert_eq!(frame[..4], [0, 0, 0, 255], "pillarboxed: a 4:3 picture leaves black at the sides");

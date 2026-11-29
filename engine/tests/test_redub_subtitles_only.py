@@ -221,6 +221,11 @@ def test_a_video_keeps_its_picture_and_sound_with_the_words_burned_in_unless_pho
     event, data = run(Ctx(tmp_path), path=str(path), **args, images=[{"path": str(photo)}])
     assert event == "redub.done", data
     assert np.median(gray_frame(data["video_path"], 0.4)) > 200
+    event, data = run(Ctx(tmp_path), path=str(path), **args, picture="black")
+    assert event == "redub.done", data
+    assert np.median(gray_frame(data["video_path"], 0.4)) < 30
+    with pytest.raises(EngineError, match="'picture'"):
+        render(Ctx(tmp_path), path=str(path), segments=LINES, picture="blue")
     assert media.probe(data["video_path"])["duration_s"] == pytest.approx(1.2, abs=0.1)
 
 

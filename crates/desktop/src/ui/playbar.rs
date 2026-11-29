@@ -60,6 +60,11 @@ pub struct PlaybarState {
     pub speed_menu: bool,
     /// The picture of a video is hidden: only its sound plays.
     pub hide_video: bool,
+    /// The picture covers the screen between the header and the bar.
+    pub video_big: bool,
+    /// Where the floating picture was dragged, from its place over the bar's right end; where a drag started.
+    video_at: [f32; 2],
+    video_from: [f32; 2],
 }
 
 impl Default for PlaybarState {
@@ -73,6 +78,9 @@ impl Default for PlaybarState {
             speed: 1.0,
             speed_menu: false,
             hide_video: false,
+            video_big: false,
+            video_at: [0.0; 2],
+            video_from: [0.0; 2],
         }
     }
 }
@@ -128,7 +136,8 @@ pub fn settle(s: &mut AppState, tx: &mut rune::Tx) -> bool {
     PLAYING.store(n.is_some_and(|n| n.status == Status::Playing), Relaxed);
     SPEED.store(s.playbar.speed.to_bits(), Relaxed);
     let show = !s.playbar.hide_video && !s.shell.scripted();
-    super::video::follow(n.filter(|_| show).and_then(|n| n.video.as_deref().map(|v| (v, n.track))));
+    let size = if s.playbar.video_big { super::video::BIG } else { super::video::SMALL };
+    super::video::follow(n.filter(|_| show).and_then(|n| n.video.as_deref().map(|v| (v, n.track, size))));
     let Some((track, due)) = s.playbar.watch else { return false };
     let now = shell::clock_now(s);
     if now < due {
@@ -1019,29 +1028,63 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
     }
 }
 
-/// The video's picture over the bar's right end, while its sound plays and it is not hidden.
+/// The video's picture, while its sound plays and it is not hidden: a small window over the bar's right end that
+/// can be dragged anywhere, or the whole screen between the header and the bar.
 fn video_panel(s: &AppState, p: Palette) -> Option<El> {
     s.playbar.now.as_ref().filter(|n| n.video.is_some() && !s.playbar.hide_video)?;
     let pixels = super::video::pixels()?;
-    let (w, h) = (super::video::W as f32 * 0.6, super::video::H as f32 * 0.6);
-    let hide = round_button(p, "pb-video-hide", &icons::CLOSE, "Hide the video (the sound plays on)", false, |s| {
-        s.playbar.hide_video = true;
-    })
-    .fill(Color::BLACK.alpha(0.45))
-    .absolute(w - 38.0, 6.0);
-    Some(
-        el().key("pb-video-panel")
-            .size(w, h)
-            .radius(radius::CARD)
-            .fill(Color::BLACK)
-            .pixels_fit(&pixels, rune::SurfaceFit::Fit)
-            .border_gradient(1.0, p.rim_top, p.rim_bottom)
-            .shadow(14.0, 40.0, p.shadow)
-            .anchored("pb-video", Side::Top, Align::End, 10.0)
-            .transition(rune::Transition::scale(0.98))
-            .child(hide),
-    )
+    let big = s.playbar.video_big;
+    let size = |b: &'static rune::Icon, key: &str, label: &str, f: fn(&mut AppState)| {
+        round_button(p, key, b, label, false, f).fill(Color::BLACK.alpha(0.45))
+    };
+    let controls = row()
+        .gap(6.0)
+        .child(if big {
+            size(&icons::SHRINK, "pb-video-small", "Back to a small window", |s| s.playbar.video_big = false)
+        } else {
+            size(&icons::EXPAND, "pb-video-big", "Over the whole screen", |s| s.playbar.video_big = true)
+        })
+        .child(size(&icons::CLOSE, "pb-video-hide", "Hide the video (the sound plays on)", |s| {
+            s.playbar.hide_video = true;
+        }));
+    let panel = el()
+        .key("pb-video-panel")
+        .radius(radius::CARD)
+        .fill(Color::BLACK)
+        .pixels_fit(&pixels, rune::SurfaceFit::Fit)
+        .border_gradient(1.0, p.rim_top, p.rim_bottom)
+        .shadow(14.0, 40.0, p.shadow)
+        .transition(rune::Transition::scale(0.98));
+    let panel =
+        if big {
+            let bottom = BAR_H + 12.0 + 10.0;
+            panel
+                .pin(Some(16.0), Some(super::shell::HEADER_HEIGHT + 8.0), Some(16.0), Some(bottom))
+                .child(controls.pin(None, Some(10.0), Some(10.0), None))
+        } else {
+            let (w, h) = (SMALL_W, SMALL_W * 9.0 / 16.0);
+            let [x, y] = s.playbar.video_at;
+            panel
+                .size(w, h)
+                .anchored("pb-video", Side::Top, Align::End, 10.0)
+                .offset(x, y)
+                .motion(rune::Spring::NONE)
+                .cursor(rune::Cursor::Grab)
+                .help("Drag to move")
+                .on_drag(|s: &mut AppState, d: &mut Drag, _tx| {
+                    let pb = &mut s.playbar;
+                    match d.phase {
+                        Phase::Down => pb.video_from = pb.video_at,
+                        _ if d.cancelled() => pb.video_at = pb.video_from,
+                        _ => pb.video_at = [pb.video_from[0] + d.dx, pb.video_from[1] + d.dy],
+                    }
+                })
+                .child(controls.pin(None, Some(6.0), Some(6.0), None))
+        };
+    Some(panel)
 }
+
+const SMALL_W: f32 = 384.0;
 
 fn speed_menu(s: &AppState, p: Palette) -> Option<El> {
     if !s.playbar.speed_menu || s.playbar.now.is_none() {

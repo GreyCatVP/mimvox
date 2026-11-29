@@ -13,9 +13,11 @@
   `export_video` and `subtitle_video`.
 * **The Transcription popover** no longer leaves an empty row under *Transcribe again*.
 * **The player bar shows the video** of Redub's original or of a video result in a small window above it, in step with
-  the sound; a button hides it and the sound plays on.
-* **Photos show a preview** in their box; the folder buttons replace *Replace…* and Redub's *Change…*; with a video,
-  the picture choice reads *Video / Photos*. Each subtitle line's start and end sit side by side, centred on its text.
+  the sound. Drag it anywhere, or expand it over everything but the top bar and the player; a button hides it and the
+  sound plays on.
+* **Video with subtitles can put a video on black:** for a video the picture choice is *Video / Black / Photos*; for
+  programs `picture: "black"` in `redub.render` and the MCP tool `subtitle_video`.
+* **Photos show a preview** in their box; the folder buttons replace *Replace…* and Redub's *Change…*. Each subtitle line's start and end sit side by side, centred on its text.
 
 * **Redub's Video with subtitles mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes
   it, you fix the text, and **Make video** writes the video: a video keeps its picture, audio gets a black one or your

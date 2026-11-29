@@ -368,6 +368,7 @@ struct Session {
     translated: bool,
     photos_on: bool,
     photos_fade: bool,
+    photos_black: bool,
     photos: Vec<(PathBuf, String)>,
 }
 
@@ -406,6 +407,7 @@ fn session(r: &RedubState) -> Option<Session> {
         translated: r.transcript_translated,
         photos_on: r.photos.on,
         photos_fade: r.photos.fade,
+        photos_black: r.photos.black,
         photos: r.photos.list.iter().map(|p| (p.path.clone(), p.start.text.clone())).collect(),
     })
 }
@@ -439,7 +441,7 @@ fn restore_session(r: &mut RedubState, saved: Session) -> bool {
     r.transcript_from = saved.from;
     r.transcript_translated = saved.translated;
     r.photos.restore(saved.photos_on, saved.photos.into_iter().filter(|(p, _)| p.is_file()).collect());
-    r.photos.fade = saved.photos_fade;
+    (r.photos.fade, r.photos.black) = (saved.photos_fade, saved.photos_black);
     true
 }
 
@@ -1232,15 +1234,9 @@ fn subtitles_request(s: &AppState, path: &Path) -> Result<protocol::Request, Str
     let at = if r.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom };
     let lang = r.transcript_lang.as_deref().filter(|l| !l.trim().is_empty());
     let images: Vec<VideoImage> = r.photos.chosen(source_duration(s))?;
-    Ok(protocol::redub_subtitles(
-        path,
-        &segments_in(r),
-        lang,
-        at,
-        &images,
-        r.photos.fades(),
-        &formats::output_format(s),
-    ))
+    let black = source_is_video(r) && !r.photos.on && r.photos.black;
+    let picture = protocol::SubtitlePicture { images: &images, fade: r.photos.fades(), black };
+    Ok(protocol::redub_subtitles(path, &segments_in(r), lang, at, &picture, &formats::output_format(s)))
 }
 
 fn start_subtitles(s: &mut AppState) {
@@ -2285,8 +2281,7 @@ fn subtitles_only_block(s: &AppState, p: Palette) -> El {
             options = options.child(el().w_full().pb(6.0).child(transcription_choices(s, p, false)));
         }
         options = options.child(subtitle_position(s, p));
-        let without = if source_is_video(r) { "Video" } else { "Black" };
-        options = options.children(photos::block(p, PHOTOS, &r.photos, source_duration(s), without));
+        options = options.children(photos::block(p, PHOTOS, &r.photos, source_duration(s), source_is_video(r)));
     }
     c = c.child(options);
     if !r.segments.is_empty() {
@@ -2297,7 +2292,9 @@ fn subtitles_only_block(s: &AppState, p: Palette) -> El {
 
 fn subtitle_position(s: &AppState, p: Palette) -> El {
     let r = &s.redub;
-    let caption = if r.photos.on {
+    let caption = if source_is_video(r) && !r.photos.on && r.photos.black {
+        "The sound stays as it is, on a black picture with the words drawn in."
+    } else if r.photos.on {
         "The sound stays as it is, under your photos with the words drawn in."
     } else if source_is_video(r) {
         "The words are drawn into the picture, which is encoded again. The sound stays as it is."

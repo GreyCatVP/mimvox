@@ -885,10 +885,13 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
     out_fmt = await aio.run_io(media.output_format, params)
     images, starts = await aio.run_io(videoexport.parse_images, params.get("images"))
     fade = videoexport.transitions(params)
+    picture = params.get("picture", "own")
+    if picture not in ("own", "black"):
+        raise EngineError("bad_request", '\'picture\' must be "own" or "black"')
     info, fmt = await aio.run_io(_source, path)
     lines = [(s["start"], s["end"], s["text"]) for s in segs]
-    # Photos take the place of a video's own picture.
-    is_video = bool(info["has_video"]) and not images
+    # Photos, or black when asked, take the place of a video's own picture.
+    is_video = bool(info["has_video"]) and not images and picture == "own"
     duration_s = float(info["duration_s"])
     spans = [] if is_video else videoexport.schedule(len(images), starts, duration_s)
     shown: list[Path | None] = [] if is_video else list(images)

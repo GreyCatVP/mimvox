@@ -26,6 +26,8 @@ pub struct Photos {
     pub list: Vec<Photo>,
     /// Fade in from black, and from each photo into the next.
     pub fade: bool,
+    /// Without photos, a video's picture is black instead of its own.
+    pub black: bool,
     next: u64,
     picking: bool,
     /// The photo being dragged and how far the pointer has gone.
@@ -40,6 +42,7 @@ impl Default for Photos {
             on: false,
             list: Vec::new(),
             fade: false,
+            black: false,
             next: 0,
             picking: false,
             dragging: None,
@@ -251,9 +254,10 @@ pub fn settle(s: &mut AppState, o: Owner) {
     });
 }
 
-fn pick_picture(s: &mut AppState, o: Owner, photos: bool) {
+fn pick_picture(s: &mut AppState, o: Owner, photos: bool, black: bool) {
     let f = (o.photos)(s);
     f.on = photos;
+    f.black = black;
     if photos && f.list.is_empty() {
         pick(s, o);
     }
@@ -430,12 +434,18 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
         }))
 }
 
-/// "Pictures: Black / Photos" and, with Photos, the list with its start times and Add photos…; `without`: the
-/// picture there is without photos ("Black", or "Video" for a video that keeps its own).
-pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, without: &'static str) -> Vec<El> {
-    let pick_one = segmented(p, &format!("{}-picture", o.key), &[without, "Photos"], usize::from(f.on), move |s, i| {
-        pick_picture(s, o, i == 1)
-    });
+/// "Pictures: Black / Photos" ("Video / Black / Photos" over a `video`) and, with Photos, the box of photos.
+pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Vec<El> {
+    let pick_one = if video {
+        let at = if f.on { 2 } else { usize::from(f.black) };
+        segmented(p, &format!("{}-picture", o.key), &["Video", "Black", "Photos"], at, move |s, i| {
+            pick_picture(s, o, i == 2, i == 1)
+        })
+    } else {
+        segmented(p, &format!("{}-picture", o.key), &["Black", "Photos"], usize::from(f.on), move |s, i| {
+            pick_picture(s, o, i == 1, false)
+        })
+    };
     let mut out = vec![
         row()
             .w_full()

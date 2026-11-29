@@ -67,6 +67,16 @@ pub mod icons {
         "video",
         r#"<rect x="2" y="3.5" width="12" height="9" rx="1.6"/><path d="M6.9 6.2L9.8 8L6.9 9.8Z"/>"#
     );
+    stroke_icon!(
+        EXPAND,
+        "expand",
+        r#"<path d="M9.5 2.5H13.5V6.5M6.5 13.5H2.5V9.5M13.5 2.5L9.3 6.7M2.5 13.5L6.7 9.3"/>"#
+    );
+    stroke_icon!(
+        SHRINK,
+        "shrink",
+        r#"<path d="M13.5 6.5H9.5V2.5M2.5 9.5H6.5V13.5M9.5 6.5L13.7 2.3M6.5 9.5L2.3 13.7"/>"#
+    );
     stroke_icon!(GRIP, "grip", r#"<path d="M4 5H12M4 8H12M4 11H12"/>"#);
     stroke_icon!(
         USER,

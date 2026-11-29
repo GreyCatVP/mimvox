@@ -731,7 +731,7 @@ fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
     if m.video.is_some() {
         return block;
     }
-    block.children(photos::block(p, PHOTOS, &f.photos, m.duration_s, "Black"))
+    block.children(photos::block(p, PHOTOS, &f.photos, m.duration_s, false))
 }
 
 fn progress_body(p: Palette, run: &VideoRun) -> Vec<El> {

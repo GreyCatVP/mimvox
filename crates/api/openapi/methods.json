@@ -3255,6 +3255,15 @@
               ]
             }
           },
+          "picture": {
+            "type": "string",
+            "enum": [
+              "own",
+              "black"
+            ],
+            "default": "own",
+            "description": "Mode subtitles, without images: a video's picture, its own or black"
+          },
           "transitions": {
             "type": "boolean",
             "default": false,

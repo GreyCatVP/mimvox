@@ -399,6 +399,9 @@ pub struct SubtitleVideoArgs {
     /// own picture for a video.
     #[serde(default)]
     pub images: Option<Vec<VideoImage>>,
+    /// Without images, a video's picture: "own" (default) or "black".
+    #[serde(default)]
+    pub picture: Option<String>,
     /// The pictures fade in from black and into each other (0.6 s each); default false.
     #[serde(default)]
     pub transitions: Option<bool>,
@@ -1358,6 +1361,9 @@ impl Mimvox {
         }
         if args.transitions == Some(true) {
             params["transitions"] = json!(true);
+        }
+        if let Some(picture) = args.picture {
+            params["picture"] = json!(picture);
         }
         let (job, ran) = self.run_job("redub.render", params, "redub.cancel", left(), progress, cancel).await?;
         let Ran::Done(r) = ran else {
