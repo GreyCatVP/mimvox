@@ -233,7 +233,8 @@ buttons, and messages pop up just above it.
 
 ![The player bar under Speak](screenshots/usage-player.png)
 
-- **Play / Pause**. The **×** at the right end ends playback and hides the bar.
+- **Play / Pause**, also with **Space** anywhere in the window (except while typing in a text field, which keeps its
+  spaces, and on Record, where Space records). The **×** at the right end ends playback and hides the bar.
 - **Video** (only for the sound of a video: Redub's original video or a video result): its picture shows in a small
   window above the bar's right end, in step with the sound, also after a seek or a speed change. Drag the window
   anywhere; its expand button spreads it over everything between the window's top bar and the player (the shrink

@@ -716,6 +716,12 @@ fn on_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
     true
 }
 
+/// The window's keys, after the screens': Space pauses or resumes what plays. A focused text field keeps its own
+/// spaces (Rune never passes them on).
+pub fn on_window_key(s: &mut AppState, ev: &rune::KeyEvent, tx: &mut rune::Tx) -> bool {
+    s.playbar.now.is_some() && !s.playbar.speed_menu && on_key(s, ev, tx)
+}
+
 pub const BAR_H: f32 = 56.0;
 pub const DOCK_H: f32 = BAR_H + 12.0;
 

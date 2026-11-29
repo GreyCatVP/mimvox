@@ -133,5 +133,5 @@ pub fn on_focus(s: &mut AppState, focused: bool, _tx: &mut Tx) {
 
 /// Each screen gets a chance in turn; the first to take the key wins.
 pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    record::on_key(s, ev, tx) || speak::on_key(s, ev, tx)
+    record::on_key(s, ev, tx) || speak::on_key(s, ev, tx) || playbar::on_window_key(s, ev, tx)
 }

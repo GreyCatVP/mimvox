@@ -10,6 +10,8 @@
   without spaces came in as one piece, ran past the picture, and its box faded again with each new piece. A
   transcript line without punctuation is a subtitle of its own, not run into the next ones.
 * **The Done card can be closed**; the result stays in Results.
+* **Space pauses and resumes the player from anywhere in the window**, not only with the bar focused; a text field
+  keeps its spaces.
 * **Photos can replace a video's picture** in Video with subtitles, not only go over an audio file.
 * **A box for the photos** in Export as and Video with subtitles: drag a photo to another place, **Replace…** it with
   another file, **Even starts** after typing times, and optional **Fade in and between photos** (0.6 s, from black at
