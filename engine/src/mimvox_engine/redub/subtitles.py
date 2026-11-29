@@ -24,8 +24,8 @@ GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
 CLEAR_S = 3.0  # rolling captions stay on screen through a shorter pause, as on YouTube
 BOX_S = 0.25  # a box widens (or appears) easing out, its new word fading in from BOX_DELAY_S on
-BOX_DELAY_S = 0.1  # then the new word is wiped in, left to right, fully opaque
-FADE_IN_S = 0.18
+BOX_DELAY_S = 0.1  # then the new word fades in whole
+FADE_IN_S = 0.25
 ROLL_S = 0.35
 LEAD_S = 0.3  # a word starts showing this much before it is said, so it is clear as it is heard
 FADE_OUT_S = 0.6
@@ -314,15 +314,16 @@ def _events(
     shown: list[Cue], measure: _Measure, left: float, anchor: float, top: bool
 ) -> list[tuple[int, float, float, str]]:
     """ASS events (layer, start, end, text) of rolling captions, each line placed by hand on a rounded half-transparent
-    box: the newest word fades in and its box widens; when a line starts, lines slide up a row, easing in and out (in
-    short straight steps), the new one rising from below and the one that leaves drifting up as it fades; a caption
-    fades out when it clears."""
+    box. A new word's box widens first, then the word fades in whole; when a line starts, lines slide up a row,
+    easing in and out (in short straight steps), the new one rising from below and the one that leaves drifting up as
+    it fades; a caption fades out when it clears. Every fade and widening runs on the clock, not per event, so a word
+    or a line that comes while another is still moving takes it over where it is."""
     size = measure.size
     pad_x, pad_y = round(size * 0.32), round(size * 0.1)
     box_h = size + 2 * pad_y
     pitch = box_h
     radius = box_h * 0.32
-    grow, wait, fade_in, roll, fade_out = (round(s * 1000) for s in (BOX_S, BOX_DELAY_S, FADE_IN_S, ROLL_S, FADE_OUT_S))
+    roll, fade_out = round(ROLL_S * 1000), round(FADE_OUT_S * 1000)
     out: list[tuple[int, float, float, str]] = []
 
     def row_y(row: int, rows: int) -> float:
@@ -333,34 +334,34 @@ def _events(
         tag: str,
         v0: float,
         v1: float,
-        dur: int,
-        at: float,
+        begin: float,
+        dur: float,
+        t: float,
         fmt: Callable[[float], str],
-        delay: int = 0,
         accel: float = 1.0,
     ) -> str:
-        """``tag`` going from v0 to v1 over dur ms after ``delay`` ms from the line's start, as seen from an event
-        starting at ``at`` ms."""
-        if v0 == v1 or at >= delay + dur:
+        """``tag`` going from v0 to v1 from ``begin`` for ``dur`` seconds (clock times), as seen at time ``t``."""
+        if v0 == v1 or t >= begin + dur:
             return f"\\{tag}{fmt(v1)}"
-        now = v0 + (v1 - v0) * (max(at - delay, 0) / dur) ** accel
-        curve = f"{accel:g}," if accel != 1 else ""
-        return f"\\{tag}{fmt(now)}\\t({max(delay - at, 0):.0f},{delay + dur - at:.0f},{curve}\\{tag}{fmt(v1)})"
+        p = max(t - begin, 0.0) / dur
+        now = v0 + (v1 - v0) * p**accel
+        curve = f"{accel:g}," if accel != 1 and p == 0 else ""
+        t1, t2 = max(begin - t, 0.0) * 1000, (begin + dur - t) * 1000
+        return f"\\{tag}{fmt(now)}\\t({t1:.0f},{t2:.0f},{curve}\\{tag}{fmt(v1)})"
 
     def emit(start: float, end: float, x: float, y0: float, y1: float, body: _Body, tail: str = "") -> None:
-        """One line's events: a slide from y0 to y1 in STEPS eased steps, then still; ``body(at)`` gives the tags and
-        text seen from an event starting ``at`` ms after the line's start."""
+        """One line's events: a slide from y0 to y1 in STEPS eased steps, then still; ``body(t)`` gives the tags and
+        text as seen at clock time t."""
         span = (end - start) * 1000
         if y0 == y1 or span <= roll:
             move = f"\\move({x:.0f},{y0:.0f},{x:.0f},{y1:.0f},0,{min(roll, span):.0f})" if y0 != y1 else ""
-            pos = move or f"\\pos({x:.0f},{y1:.0f})"
-            layer, text = body(0.0)
-            out.append((layer, start, end, f"{{\\an7{pos}{tail}{text}"))
+            layer, text = body(start)
+            out.append((layer, start, end, f"{{\\an7{move or f'\\pos({x:.0f},{y1:.0f})'}{tail}{text}"))
             return
         for k in range(STEPS):
             a, b = roll * k / STEPS, roll * (k + 1) / STEPS
             ya, yb = (y0 + (y1 - y0) * _smooth(t / roll) for t in (a, b))
-            layer, text = body(a)
+            layer, text = body(start + a / 1000)
             out.append(
                 (
                     layer,
@@ -369,44 +370,57 @@ def _events(
                     f"{{\\an7\\move({x:.0f},{ya:.1f},{x:.0f},{yb:.1f},0,{b - a:.0f}){text}",
                 )
             )
-        layer, text = body(roll)
-        out.append((layer, start + roll / 1000, end, f"{{\\an7\\pos({x:.0f},{y1:.0f}){tail}{text}"))
+        layer, text = body(start + ROLL_S)
+        out.append((layer, start + ROLL_S, end, f"{{\\an7\\pos({x:.0f},{y1:.0f}){tail}{text}"))
 
-    def box(w: float, alpha0: float, alpha1: float, adur: int, scale0: float = 100.0) -> _Body:
-        org = f"\\org({left - pad_x:.0f},0)" if scale0 != 100 else ""
+    def box(st: dict, fade: tuple[float, float] | None = None) -> _Body:
+        """A line's box: it widens from w0 to w1 and appears (alpha a0 to half) from s0; ``fade``: it leaves."""
 
-        def body(at: float) -> tuple[int, str]:
-            tags = "\\bord0\\shad0\\1c&H000000&" + tween("1a", alpha0, alpha1, adur, at, _hex, accel=0.5)
-            if scale0 != 100:
-                tags += org + tween("fscx", scale0, 100, grow, at, lambda v: f"{v:.1f}", accel=0.5)
-            return 0, f"{tags}\\p1}}{_rounded(w, box_h, radius)}{{\\p0}}"
-
-        return body
-
-    def text(
-        line: str, reveal: tuple[float, float, int] | None = None, alpha0: float = 0, alpha1: float = 0, adur: int = 0
-    ) -> _Body:
-        """``reveal``: the line is wiped in from x0 to x1 after a delay."""
-
-        def body(at: float) -> tuple[int, str]:
-            whole = tween("alpha", alpha0, alpha1, adur, at, _hex) if adur else ""
-            if reveal is None:
-                return 1, f"{whole}}}{escape(line)}"
-            x0, x1, delay = reveal
-            wipe = tween("clip", x0, x1, fade_in, at, lambda x: f"(0,0,{x:.0f},100000)", delay)
-            return 1, f"{whole}{wipe}}}{escape(line)}"
+        def body(t: float) -> tuple[int, str]:
+            tags = "\\bord0\\shad0\\1c&H000000&"
+            if fade is not None:
+                tags += tween("1a", 0x80, 255, fade[0], fade[1], t, _hex)
+            else:
+                tags += tween("1a", st["a0"], 0x80, st["s0"], BOX_S, t, _hex, 0.5)
+            if st["w0"] != st["w1"] and t < st["s0"] + BOX_S:
+                scale = tween("fscx", st["w0"] / st["w1"] * 100, 100, st["s0"], BOX_S, t, lambda v: f"{v:.1f}", 0.5)
+                tags += f"\\org({left - pad_x:.0f},0){scale}"
+            return 0, f"{tags}\\p1}}{_rounded(st['w1'], box_h, radius)}{{\\p0}}"
 
         return body
 
-    growth: tuple[float, float, float, float, float, int] | None = (
-        None  # the last line: start, box from/to, wipe from/to, delay
-    )
+    def text(st: dict, fade: tuple[float, float] | None = None) -> _Body:
+        """A line's words, each fading in whole from its own time; ``fade``: the line leaves."""
+        words = st["text"].split(" ")
+
+        def body(t: float) -> tuple[int, str]:
+            whole = tween("alpha", 0, 255, fade[0], fade[1], t, _hex) if fade is not None else ""
+            parts = []
+            for k, word in enumerate(words):
+                begin = st["fades"][k] if k < len(st["fades"]) else -math.inf
+                if t >= begin + FADE_IN_S:
+                    parts.append(escape(word))
+                else:
+                    parts.append(f"{{{tween('1a', 255, 0, begin, FADE_IN_S, t, _hex)}}}{escape(word)}{{\\1a&H00&}}")
+            return 1, f"{whole}}}" + " ".join(parts)
+
+        return body
+
+    def still(line: str) -> dict:
+        w = measure(line) + 2 * pad_x
+        return {"text": line, "s0": -math.inf, "w0": w, "w1": w, "a0": 0x80, "fades": []}
+
+    state: dict | None = None  # the last line's animation
     for i, c in enumerate(shown):
         before = shown[i - 1] if i and not _clears(shown, i - 1) else None
+        if before is None:
+            state = None
         rolled = before is not None and len(c.lines) == 2 and c.lines[0] == before.lines[-1]
         moving = rolled and (not top or len(before.lines) == 2)
         clear = f"\\fad(0,{fade_out})" if _clears(shown, i) else ""
         rows = len(c.lines)
+        s = c.start
+        previous = state
         for j, line in enumerate(c.lines):
             y1 = row_y(j, rows)
             last = j == rows - 1
@@ -417,37 +431,43 @@ def _events(
             else:
                 y0 = y1
             w = measure(line) + 2 * pad_x
-            if last:
-                head, _, _ = line.rpartition(" ")
-                x_end = left + measure(line) + pad_x
-                growing = before is not None and not rolled and growth is not None and head == before.lines[-1]
-                if growing:
-                    # The next word often comes before the last one is in: carry on from where box and wipe are.
-                    s0, w0, w1, r0, r1, d0 = growth
-                    dt = (c.start - s0) * 1000
-                    w_from = w0 + (w1 - w0) * min(dt / grow, 1.0) ** 0.5
-                    r_from = r0 + (r1 - r0) * min(max((dt - d0) / fade_in, 0.0), 1.0)
-                    delay = wait if r_from >= r1 - 0.5 else 0
-                    b = box(w, 0x80, 0x80, 0, max(min(w_from / w * 100, 100), 1))
-                else:
-                    w_from = w
-                    r_from = left + (measure(head + " ") if head else 0.0)
-                    delay = wait
-                    b = box(w, 255 if not head else 0x80, 0x80, grow if not head else 0)
-                growth = (c.start, w_from, w, r_from, x_end, delay)
-                t = text(line, (r_from, x_end, delay))
+            if last and previous is not None and not rolled and line.startswith(previous["text"] + " "):
+                st = previous
+                w_now = st["w0"] + (st["w1"] - st["w0"]) * min(max(s - st["s0"], 0) / BOX_S, 1.0) ** 0.5
+                a_now = st["a0"] + (0x80 - st["a0"]) * min(max(s - st["s0"], 0) / BOX_S, 1.0) ** 0.5
+                added = len(line.split(" ")) - len(st["fades"])
+                st = {
+                    "text": line,
+                    "s0": s,
+                    "w0": w_now,
+                    "w1": w,
+                    "a0": a_now,
+                    "fades": st["fades"] + [s + BOX_DELAY_S] * added,
+                }
+            elif last:
+                n = len(line.split(" "))
+                st = {
+                    "text": line,
+                    "s0": s,
+                    "w0": w,
+                    "w1": w,
+                    "a0": 255,
+                    "fades": [-math.inf] * (n - 1) + [s + BOX_DELAY_S],
+                }
+            elif previous is not None and line == previous["text"]:
+                st = previous
             else:
-                b, t = box(w, 0x80, 0x80, 0), text(line)
-            emit(c.start, c.end, left - pad_x, y0, y1, b, clear)
-            emit(c.start, c.end, left, y0 + pad_y, y1 + pad_y, t, clear)
+                st = still(line)
+            if last:
+                state = st
+            emit(c.start, c.end, left - pad_x, y0, y1, box(st), clear)
+            emit(c.start, c.end, left, y0 + pad_y, y1 + pad_y, text(st), clear)
         if moving and len(before.lines) == 2:
-            gone = before.lines[0]
+            gone = still(before.lines[0])
             y0 = row_y(0, 2)
-            y1 = y0 - pitch * 0.5
             end = c.start + ROLL_S * 1.5
-            w = measure(gone) + 2 * pad_x
-            emit(c.start, end, left - pad_x, y0, y1, box(w, 0x80, 255, roll))
-            emit(c.start, end, left, y0 + pad_y, y1 + pad_y, text(gone, None, 0, 255, roll))
+            emit(c.start, end, left - pad_x, y0, y0 - pitch * 0.5, box(gone, (c.start, ROLL_S)))
+            emit(c.start, end, left, y0 + pad_y, y0 + pad_y - pitch * 0.5, text(gone, (c.start, ROLL_S)))
     return out
 
 
