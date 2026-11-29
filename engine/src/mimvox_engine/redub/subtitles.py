@@ -20,6 +20,7 @@ WIDE_UNITS = 2.6  # a line holds 16 Chinese or Japanese characters, the usual li
 MAX_LINES = 2
 GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
 HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
+CLEAR_S = 3.0  # rolling captions stay on screen through a shorter pause, as on YouTube
 
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+|(?<=[。！？])")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[，、；：])|\s+(?=[—–]\s)")
@@ -40,6 +41,8 @@ class Cue:
     start: float
     end: float
     lines: tuple[str, ...]
+    # When each word starts, for captions that roll up word by word as they are spoken.
+    words: tuple[tuple[float, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -204,22 +207,58 @@ def cues(lines: list[Line], words: list[Words] | None = None) -> list[Cue]:
     """Subtitles that each show a whole thought: sentences (short ones share a cue), a long sentence split at its
     commas, then into even words; at most two lines. A cue's time is where its words are in the lines. Cues never
     overlap and stay at least ``MIN_S`` on screen where the gap after allows."""
-    raw: list[tuple[float, float, str]] = []
+    raw: list[tuple[float, float, str, tuple[tuple[float, str], ...]]] = []
     for text, spans in _runs(lines, words):
         pos = 0
         for g in _groups(text, LINE_UNITS * MAX_LINES):
             i = text.find(g, pos)
             i = pos if i < 0 else i
             pos = i + len(g)
-            raw.append((_time_at(spans, i), _time_at(spans, pos), g))
+            said = tuple((_time_at(spans, i + m.start()), m.group()) for m in re.finditer(r"\S+", g))
+            raw.append((_time_at(spans, i), _time_at(spans, pos), g, said))
     out: list[Cue] = []
-    for i, (a, b, text) in enumerate(raw):
+    for i, (a, b, text, said) in enumerate(raw):
         nxt = raw[i + 1][0] if i + 1 < len(raw) else math.inf
         start = max(a, out[-1].end if out else 0.0)
         end = min(max(b + HOLD_S, start + MIN_S), nxt)
         if end - start >= 0.05:
-            out.append(Cue(start, end, _two_lines(text)))
+            out.append(Cue(start, end, _two_lines(text), tuple((max(t, start), w) for t, w in said)))
     return out
+
+
+def rollup(items: list[Cue]) -> list[Cue]:
+    """What a burned caption shows, as YouTube rolls captions up: words appear as they are spoken, a full line moves
+    up and the one above it leaves, so at most two lines show. A pause under ``CLEAR_S`` keeps the text; a longer one
+    clears it."""
+    shown: list[Cue] = []
+    done: list[str] = []
+    cur = ""
+    last_end = -math.inf
+    for c in items:
+        said = c.words or tuple((c.start, w) for w in " ".join(c.lines).split())
+        if c.start - last_end > CLEAR_S:
+            done, cur = [], ""
+        for t, word in said:
+            nxt = _join(cur, word)
+            if cur and width(nxt) > LINE_UNITS:
+                done.append(cur)
+                cur = word
+            else:
+                cur = nxt
+            shown.append(Cue(t, c.end, (*done[-1:], cur)))
+        last_end = c.end
+    out: list[Cue] = []
+    for i, s in enumerate(shown):
+        nxt = shown[i + 1].start if i + 1 < len(shown) else math.inf
+        end = nxt if nxt - s.end <= CLEAR_S else s.end
+        if end - s.start >= 0.01:
+            out.append(Cue(s.start, end, s.lines))
+    return out
+
+
+def change_times(items: list[Cue]) -> list[float]:
+    """Every moment a burned caption changes: a picture made of stills needs a frame there."""
+    return sorted({t for c in rollup(items) for t in (c.start, c.end)})
 
 
 def font_name(language: str | None, platform: str = sys.platform) -> str:
@@ -243,8 +282,7 @@ def escape(text: str) -> str:
 
 def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom", language: str | None = None) -> str:
     size = max(round(min(height_px, width_px * 0.65) * 0.055), 12)  # 0.65: a full line still fits a portrait video
-    outline = round(size * 0.055, 1)
-    shadow = round(size * 0.035, 1)
+    box = round(size * 0.18, 1)
     margin_v = round(height_px * 0.05)
     margin_h = round(width_px * 0.06)
     style = [
@@ -253,8 +291,8 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         ("Fontsize", size),
         ("PrimaryColour", "&H00FFFFFF"),
         ("SecondaryColour", "&H000000FF"),
-        ("OutlineColour", "&H00141414"),
-        ("BackColour", "&H80000000"),
+        ("OutlineColour", "&H40000000"),
+        ("BackColour", "&H40000000"),
         ("Bold", 0),
         ("Italic", 0),
         ("Underline", 0),
@@ -263,9 +301,9 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
         ("ScaleY", 100),
         ("Spacing", 0),
         ("Angle", 0),
-        ("BorderStyle", 1),
-        ("Outline", f"{outline:g}"),
-        ("Shadow", f"{shadow:g}"),
+        ("BorderStyle", 3),
+        ("Outline", f"{box:g}"),
+        ("Shadow", 0),
         ("Alignment", 8 if position == "top" else 2),
         ("MarginL", margin_h),
         ("MarginR", margin_h),
@@ -290,7 +328,7 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
     ]
     events = [
         f"Dialogue: 0,{_time(c.start)},{_time(c.end)},Default,,0,0,0,,{'\\N'.join(escape(ln) for ln in c.lines)}"
-        for c in items
+        for c in rollup(items)
     ]
     return "\n".join([*head, *events]) + "\n"
 

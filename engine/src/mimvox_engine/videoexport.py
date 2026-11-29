@@ -560,7 +560,7 @@ async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path
             raise EngineError("bad_request", f"The picture {img.name} cannot be read ({media._tail(res.stderr)}).")
         progress("prepare", 30.0 + 70.0 * (k + 1) / len(unique))
     order = [unique.index(p) for p in req.images] or [0]
-    cuts = [t for c in subs.cues for t in (c.start, c.end)]
+    cuts = subtitles.change_times(subs.cues)
     frames = [(order[i], t) for i, t in timeline(req.spans, cuts, req.duration)]
     listing = work / "frames.ffconcat"
     await aio.run_io(listing.write_text, concat_list(names, frames, req.duration), "utf-8")

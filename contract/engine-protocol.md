@@ -1831,10 +1831,14 @@ step 5. The pipeline:
    mp4 / mov get `+faststart`.
 5. **Subtitles** (`subtitles:true`). The lines are the text that was spoken (the translation in `redub.dub` and a
    reviewed dub, the edited text in `respeak`), each at the time its clip **landed** in the new track (a clip
-   pushed later by a longer one before it is subtitled where it is heard), shifted like the audio track. A long line
-   is split at sentence ends, then at clause punctuation (`, ; :`, CJK `，、；：`), then at word spaces (characters
-   in Chinese and Japanese), into cues of at most two lines of about 42 characters (16 CJK characters) each; the
-   clip's time is shared between its cues by character count. Cues never overlap, and one shorter than 0.8 s stays up
+   pushed later by a longer one before it is subtitled where it is heard), shifted like the audio track. Lines are
+   joined into continuous text until a pause of 1.5 s, then cut into cues: one per sentence, a longer sentence at its
+   clause punctuation (`, ; :`, CJK `，、；：`), a clause still too long into even pieces of words (characters in
+   Chinese and Japanese) that do not end on a short word; at most two lines of about 42 characters (16 CJK) each. A
+   cue's words are timed by Whisper's word times when the segments carry `words`, else by character count within
+   their line. The track (SRT, ASS in MKV) has these cues; the burned picture rolls them up as YouTube captions do:
+   each word appears at its time, a full line moves up, at most two lines show, a pause under 3 s keeps them, on a
+   75 % opaque dark box. Cues never overlap, and one shorter than 0.8 s stays up
    to 0.8 s when the next cue starts later. They are written as UTF-8 ASS (`PlayResX`/`PlayResY` = the picture's size
    after rotation, white text, dark outline and a soft half-transparent shadow, font size 5.5 % of the height (of
    0.65 x the width for a portrait picture), `Alignment` 2 bottom or 8 top; font: Arial on Windows, Helvetica Neue

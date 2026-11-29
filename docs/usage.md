@@ -1086,8 +1086,9 @@ under **Output**: press **Change** on that line):
   it is. Off: your voice alone, on silence.
 - **Subtitles in *language*** (Translate & dub and Re-speak, with *Video with new voice*; off by default, remembered).
   The words your voice speaks (the translation, or your edited text) are drawn into the picture, each line shown
-  exactly while it is spoken, also where a long sentence pushed the next one later. Long sentences are split at
-  their punctuation into one or two lines at a time. **Bottom / Top** (next to the box once it is ticked) picks where
+  exactly while it is spoken, also where a long sentence pushed the next one later. They roll up like YouTube's
+  captions: the words appear as they are spoken, a full line moves up, at most two lines show, on a dark box, and a
+  pause under 3 s keeps them on screen. **Bottom / Top** (next to the box once it is ticked) picks where
   they go: *Top* keeps them clear of subtitles the video already has at the bottom, as in many music videos.
   Drawing them in means the picture is encoded again (H.264 for MP4, MOV and MKV, VP9 for WebM), so writing the
   video takes longer: about a quarter of the video's length for 1080p on a 16-thread processor, instead of a second

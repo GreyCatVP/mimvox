@@ -21,8 +21,8 @@ def text_of(cues):
 
 
 def test_short_line_is_one_cue_at_the_placed_time():
-    cues = subtitles.cues([(2.35, 4.1, "Hello there.")])
-    assert cues == [subtitles.Cue(2.35, pytest.approx(4.1 + subtitles.HOLD_S), ("Hello there.",))]
+    [cue] = subtitles.cues([(2.35, 4.1, "Hello there.")])
+    assert (cue.start, cue.end, cue.lines) == (2.35, pytest.approx(4.1 + subtitles.HOLD_S), ("Hello there.",))
 
 
 def test_long_text_splits_at_sentences_into_cues_of_two_lines():
@@ -100,6 +100,24 @@ def test_word_times_place_each_cue_where_its_words_are_spoken():
     assert edited[0].start == 10.0 and edited[1].start == pytest.approx(13.0)
 
 
+def test_captions_roll_up_word_by_word():
+    words = [(0.0, 0.3, "One"), (0.4, 0.8, "two"), (0.9, 1.2, "three.")]
+    shown = subtitles.rollup(subtitles.cues([(0.0, 1.2, "One two three.")], [words]))
+    assert [(c.start, c.lines) for c in shown] == [(0.0, ("One",)), (0.4, ("One two",)), (0.9, ("One two three.",))]
+    assert shown[0].end == shown[1].start and shown[-1].end == pytest.approx(1.2 + subtitles.HOLD_S)
+    long = "A caption line is filled with words until it is full and then rolls up into the line above it."
+    rolled = subtitles.rollup(subtitles.cues([(0.0, 20.0, long)]))
+    assert all(len(c.lines) <= 2 for c in rolled) and len(rolled[-1].lines) == 2
+    assert rolled[-1].lines[0] in {c.lines[-1] for c in rolled[:-1]}
+
+
+def test_a_short_pause_keeps_the_caption_and_a_long_one_clears_it():
+    shown = subtitles.rollup(subtitles.cues([(0.0, 1.0, "Hello."), (2.0, 3.0, "Again."), (9.0, 10.0, "Later.")]))
+    assert shown[0].end == shown[1].start == 2.0
+    assert shown[1].lines == ("Hello. Again.",)
+    assert shown[2].lines == ("Later.",) and shown[1].end < 9.0
+
+
 def test_a_long_pause_ends_a_cue_inside_a_sentence():
     cues = subtitles.cues([(0.0, 2.0, "So the answer is"), (5.0, 6.0, "forty two.")])
     assert [" ".join(c.lines) for c in cues] == ["So the answer is", "forty two."]
@@ -126,7 +144,8 @@ def test_ass_document():
     assert style["Fontsize"] == str(round(720 * 0.055))
     assert style["PrimaryColour"] == "&H00FFFFFF"
     lines = events.strip().splitlines()
-    assert lines[1] == "Dialogue: 0,0:00:00.50,0:01:01.25,Default,,0,0,0,,Hi \\{there\\}\\Na\\\u200bN b"
+    assert lines[1] == "Dialogue: 0,0:00:00.50,0:01:01.25,Default,,0,0,0,,Hi \\{there\\} a\\\u200bN b"
+    assert style["BorderStyle"] == "3"
     assert lines[2].startswith("Dialogue: 0,1:01:01.00,1:01:02.00,")
     assert "Alignment" in head and ",2," in subtitles.ass(cues, 1280, 720, "bottom").split("\nStyle: ")[1]
 
