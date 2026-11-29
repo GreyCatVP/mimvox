@@ -19,6 +19,7 @@ pub enum Screen {
     Train,
     Speak,
     Redub,
+    Design,
 }
 
 impl Screen {
@@ -31,11 +32,12 @@ impl Screen {
             Screen::Train => "train",
             Screen::Speak => "speak",
             Screen::Redub => "redub",
+            Screen::Design => "design",
         })
     }
 
     pub fn from_key(key: &str) -> Option<Screen> {
-        [Screen::Voices, Screen::Record, Screen::Train, Screen::Speak, Screen::Redub]
+        [Screen::Voices, Screen::Record, Screen::Train, Screen::Speak, Screen::Redub, Screen::Design]
             .into_iter()
             .find(|s| s.key() == Some(key))
     }
@@ -67,6 +69,7 @@ pub struct AppState {
     pub settings: crate::ui::settings::SettingsState,
     pub api: crate::ui::api::ApiState,
     pub voiceimport: crate::ui::voiceimport::ImportState,
+    pub design: crate::ui::design::DesignState,
 }
 
 impl Default for AppState {
@@ -108,6 +111,7 @@ impl Default for AppState {
             settings: Default::default(),
             api: Default::default(),
             voiceimport: Default::default(),
+            design: Default::default(),
         }
     }
 }

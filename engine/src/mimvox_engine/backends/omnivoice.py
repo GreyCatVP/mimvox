@@ -144,6 +144,7 @@ class OmniVoiceBackend(TtsBackend):
     name = "omnivoice"
     label = "OmniVoice"
     languages = frozenset(LANGS)
+    designs = True
 
     def __init__(self, unload_after_s: float = UNLOAD_AFTER_S) -> None:
         self._client: WorkerClient | None = None
@@ -265,8 +266,8 @@ class OmniVoiceBackend(TtsBackend):
         """``WorkerClient.call`` limits of a synth, warm or inspect call."""
         return {"timeout": None, "stall": CPU_STALL_S} if self.on_cpu() else {"timeout": SYNTH_TIMEOUT_S}
 
-    async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
-        lang = (lang or "").lower()
+    def _ready_for(self, lang: str) -> str:
+        """OmniVoice's own name of ``lang``; refuses while it cannot speak."""
         model_lang = LANGS.get(lang)
         if model_lang is None:
             raise EngineError("bad_request", f"OmniVoice does not speak {lang!r}")
@@ -274,28 +275,12 @@ class OmniVoiceBackend(TtsBackend):
             raise EngineError("no_memory", self._no_memory)
         if self._client is None or self._status in ("missing", "paused"):
             raise EngineError("not_ready", "the OmniVoice speech model is not loaded")
-        ref = reference if params.reference_text else reference_for(reference, lang)
-        steps = FAST_STEPS if params.quality == "fast" else BEST_STEPS
-        if params.first:
-            steps = min(steps, FIRST_STEPS)
-        speed = 1.0 / max(0.5, min(2.0, float(params.duration_factor or 1.0)))
-        t0 = time.time()
+        return model_lang
+
+    async def _op(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
+        assert self._client is not None
         try:
-            res = await self._client.call(
-                "synth",
-                {
-                    "text": text,
-                    "lang": lang,
-                    "model_lang": model_lang,
-                    "ref": ref,
-                    "out": params.out_path,
-                    "steps": steps,
-                    "speed": round(speed, 4),
-                    **sampling_for(params.temperature),
-                    **({"ref_text": params.reference_text} if params.reference_text else {}),
-                },
-                **self.limits(),
-            )
+            return await self._client.call(op, params, **self.limits())
         except WorkerCancelled as exc:
             raise EngineError("cancelled", "generation cancelled") from exc
         except WorkerError as exc:
@@ -304,6 +289,48 @@ class OmniVoiceBackend(TtsBackend):
             raise EngineError(code, f"OmniVoice: {exc.message}") from exc
         except WorkerDied as exc:
             raise EngineError("internal", f"the OmniVoice worker stopped: {exc}") from exc
+
+    async def design(self, text: str, lang: str, description: str, out_path: str | Path) -> str:
+        lang = (lang or "").lower()
+        model_lang = self._ready_for(lang)
+        t0 = time.time()
+        res = await self._op(
+            "design",
+            {
+                "text": text,
+                "lang": lang,
+                "model_lang": model_lang,
+                "instruct": description,
+                "out": str(out_path),
+                "steps": BEST_STEPS,
+            },
+        )
+        log.info("OmniVoice designed a voice in %s: %.2fs (%r)", lang, time.time() - t0, description)
+        return str(res.get("out") or out_path)
+
+    async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
+        lang = (lang or "").lower()
+        model_lang = self._ready_for(lang)
+        ref = reference if params.reference_text else reference_for(reference, lang)
+        steps = FAST_STEPS if params.quality == "fast" else BEST_STEPS
+        if params.first:
+            steps = min(steps, FIRST_STEPS)
+        speed = 1.0 / max(0.5, min(2.0, float(params.duration_factor or 1.0)))
+        t0 = time.time()
+        res = await self._op(
+            "synth",
+            {
+                "text": text,
+                "lang": lang,
+                "model_lang": model_lang,
+                "ref": ref,
+                "out": params.out_path,
+                "steps": steps,
+                "speed": round(speed, 4),
+                **sampling_for(params.temperature),
+                **({"ref_text": params.reference_text} if params.reference_text else {}),
+            },
+        )
         self._mark_warm(ref)
         log.info(
             "OmniVoice %s: %.2fs for %.2fs of audio (%d steps)",

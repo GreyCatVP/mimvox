@@ -655,6 +655,9 @@ fn engine_blocker(s: &AppState) -> Option<&'static str> {
     if s.speak.is_generating() {
         return Some("Speech is being generated on the Speak tab. Try again in a moment.");
     }
+    if super::design::generating(s) {
+        return Some("Design is making a voice. Try again in a moment.");
+    }
     None
 }
 

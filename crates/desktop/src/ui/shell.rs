@@ -399,6 +399,7 @@ pub fn settle(s: &mut AppState, tx: &mut Tx) -> bool {
     changed |= super::record::settle(s);
     changed |= super::train::settle(s);
     changed |= super::speak::settle(s);
+    changed |= super::design::settle(s);
     changed |= super::book::settle(s);
     changed |= super::redub::settle(s);
     changed |= super::history::settle(s);
@@ -458,6 +459,7 @@ pub fn on_engine_msg(s: &mut AppState, client: u64, m: EngineMsg) {
     super::onboarding::on_engine(s, &m);
     super::voices::on_engine(s, &m);
     super::voiceimport::on_engine(s, &m);
+    super::design::on_engine(s, &m);
     super::record::on_engine(s, &m);
     super::train::on_engine(s, &m);
     super::speak::on_engine(s, &m);
@@ -620,8 +622,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         right_full = right_now;
     }
     let paused = super::train::status_line(s).is_some_and(|l| l.starts_with("Paused"));
-    let tabs_full = 4.0 * if paused { 132.0 } else { 100.0 } + 8.0;
-    let tabs_icons = 4.0 * 52.0 + 8.0;
+    let tabs = STEPS.len() as f32;
+    let tabs_full = tabs * if paused { 132.0 } else { 100.0 } + 8.0;
+    let tabs_icons = tabs * 52.0 + 8.0;
     let fixed = left + trailing + 6.0 * 14.0 + 8.0;
     let compact = header_w < fixed + right_full + tabs_full;
     let tight = header_w < fixed + right_full + tabs_icons;
@@ -714,6 +717,7 @@ fn body_page(s: &AppState, cx: &mut Cx<AppState>) -> El {
         Screen::Train => super::train::view(s, cx),
         Screen::Speak => super::speak::view(s, cx),
         Screen::Redub => super::redub::view(s, cx),
+        Screen::Design => super::design::view(s, cx),
     }
 }
 
@@ -839,11 +843,12 @@ fn header(s: &AppState, p: Palette, insets: ChromeInsets, fit: HeaderFit) -> El 
         )
 }
 
-const STEPS: [(Screen, &str, &rune::Icon); 4] = [
+const STEPS: [(Screen, &str, &rune::Icon); 5] = [
     (Screen::Record, "Record", &icons::MIC),
     (Screen::Train, "Train", &icons::CHIP),
     (Screen::Speak, "Speak", &icons::VOLUME),
     (Screen::Redub, "Redub", &super::redub::ICON),
+    (Screen::Design, "Design", &super::design::ICON),
 ];
 
 fn tabs(s: &AppState, p: Palette, compact: bool) -> El {

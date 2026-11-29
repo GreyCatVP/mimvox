@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import shutil
 import struct
 import sys
 import threading
@@ -19,6 +20,7 @@ from pathlib import Path
 OUT_LOCK = threading.Lock()
 CANCELLED = set()
 JOB_COUNTER = [0]
+DESIGN_CANCEL = threading.Event()
 BOOKS = {}
 VOICES = [
     {
@@ -137,6 +139,40 @@ def import_voice(params):
 
 class BadRequest(Exception):
     pass
+
+
+def design_takes(data_dir):
+    root = data_dir / "design"
+    takes = sorted((p for p in root.iterdir() if (p / "take.json").is_file()), reverse=True) if root.is_dir() else []
+    return [json.loads((p / "take.json").read_text()) for p in takes]
+
+
+def design_job(data_dir, rid, params):
+    """voices.design answers when the take is made; text with "slow" in it waits for voices.design_cancel."""
+    DESIGN_CANCEL.clear()
+    if "slow" in params["text"] and DESIGN_CANCEL.wait(20):
+        (data_dir / "design-cancelled").write_text("1")
+        send({"id": rid, "error": {"code": "cancelled", "message": "Design was cancelled"}})
+        return
+    take_id = time.strftime("%Y%m%d-%H%M%S-") + str(time.time_ns())
+    folder = data_dir / "design" / take_id
+    folder.mkdir(parents=True)
+    write_tone(folder / "voice.wav", 0.5, 330)
+    take = {
+        "id": take_id,
+        "path": str((folder / "voice.wav").absolute()),
+        "reference": str((folder / "voice.wav").absolute()),
+        "duration_s": 0.5,
+        "model": params.get("model") or "omnivoice",
+        "language": params["language"],
+        "description": params.get("description") or "",
+        "text": params["text"],
+        "exact_stress": False,
+        "clear": True,
+        "when": "2026-01-01 00:00:00",
+    }
+    (folder / "take.json").write_text(json.dumps(take))
+    send({"id": rid, "result": take})
 
 
 def next_job():
@@ -266,6 +302,19 @@ def handle(data_dir, req):
             job = next_job()
             threading.Thread(target=tts_job, args=(data_dir, job, params), daemon=True).start()
             result = {"job": job}
+        elif method == "voices.design":
+            threading.Thread(target=design_job, args=(data_dir, rid, params), daemon=True).start()
+            return
+        elif method == "voices.design_cancel":
+            DESIGN_CANCEL.set()
+            result = {"cancelled": True}
+        elif method == "voices.design_takes":
+            result = {"takes": design_takes(data_dir)}
+        elif method == "voices.design_delete":
+            for t in design_takes(data_dir):
+                if params.get("all") or t["id"] == params.get("id"):
+                    shutil.rmtree(data_dir / "design" / t["id"])
+            result = {"takes": design_takes(data_dir)}
         elif method == "tts.cancel":
             CANCELLED.add(params.get("job"))
             result = {}

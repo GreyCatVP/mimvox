@@ -151,6 +151,7 @@ pub enum Target {
     Reference,
     MediaRef,
     Import,
+    Design,
 }
 
 #[derive(Default)]
@@ -182,6 +183,7 @@ fn pick(s: &mut AppState, target: Target, code: &str) {
         Target::Reference => super::refclip::start_language(s, code),
         Target::MediaRef => super::refmedia::set_language(s, code),
         Target::Import => super::voiceimport::set_language(s, code),
+        Target::Design => super::design::set_language(s, code),
     }
 }
 
@@ -193,6 +195,7 @@ fn current(s: &AppState, target: Target) -> String {
         Target::Reference => String::new(),
         Target::MediaRef => super::refmedia::language(s),
         Target::Import => super::voiceimport::language(s),
+        Target::Design => super::design::language(s),
     }
 }
 
@@ -210,6 +213,11 @@ fn options(s: &AppState, target: Target) -> Vec<SpeechLanguage> {
         ),
         Target::Speak => {
             if let Some(langs) = super::speak::model_languages(s) {
+                list.retain(|l| langs.contains(&l.code));
+            }
+        }
+        Target::Design => {
+            if let Some(langs) = super::design::languages(s) {
                 list.retain(|l| langs.contains(&l.code));
             }
         }
@@ -290,7 +298,7 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         Target::RedubTo => "Translate to",
         Target::Reference => "Add a reference for",
         Target::MediaRef => "Media reference for",
-        Target::Import => "Voice language",
+        Target::Import | Target::Design => "Voice language",
     };
     let search = kit::submit_field(
         p,

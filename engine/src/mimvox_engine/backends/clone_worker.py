@@ -6,6 +6,8 @@ Ops (wire format: ``worker_kit.py``):
   synth    {"text","lang","ref","out","ref_text"?,"start"?,"end"?,"quality"?,"expressiveness"?}
                                                                -> {"out","sr","duration_s","gen_s"}
            ``start`` / ``end``: the stretch of ``ref`` that ``ref_text`` says (seconds).
+  design   {"text","lang","description","out","quality"?}        -> {"out","sr","duration_s","gen_s"}
+           a new voice from ``description`` and no reference clip (only models that can).
   release  {}                                                  -> {}
   status   {}                                                  -> {"loaded","vram_gb"}
 """
@@ -42,9 +44,10 @@ def parse_args():
     return args
 
 
-def run(name, inp, out, args, load, speak, release=None):
+def run(name, inp, out, args, load, speak, release=None, design=None):
     """``load(model_dir, device)`` -> model; ``speak(model, text, lang, prompt, req)`` -> (float32 audio, sample rate),
-    with ``prompt`` = {"wav", "text"?}; ``release()`` drops what the worker keeps beside the model."""
+    with ``prompt`` = {"wav", "text"?}; ``release()`` drops what the worker keeps beside the model;
+    ``design(model, text, lang, description, req)`` -> (audio, sample rate) for a model that makes voices from text."""
     import numpy as np
     import soundfile as sf
     import torch
@@ -124,6 +127,9 @@ def run(name, inp, out, args, load, speak, release=None):
             if clip is not None:
                 with contextlib.suppress(OSError):
                     clip.unlink()
+        return save(audio, sr, out_path, t0)
+
+    def save(audio, sr, out_path, t0):
         audio = np.asarray(audio, dtype=np.float32).reshape(-1)
         if audio.size == 0:
             raise kit.OpError("internal", "the model returned no audio")
@@ -133,6 +139,22 @@ def run(name, inp, out, args, load, speak, release=None):
         sf.write(out_path, audio, sr, subtype="PCM_16")
         return {"out": out_path, "sr": sr, "duration_s": round(len(audio) / sr, 3), "gen_s": round(time.time() - t0, 3)}
 
+    def op_design(req):
+        text, out_path = req.get("text"), req.get("out")
+        if design is None:
+            raise kit.OpError("bad_request", f"{name} cannot make a voice from a description")
+        if not isinstance(text, str) or not text.strip() or not out_path:
+            raise kit.OpError("bad_request", "design needs 'text' and 'out'")
+        op_load()
+        lang = str(req.get("lang") or "en").lower()
+        Path(out_path).absolute().parent.mkdir(parents=True, exist_ok=True)
+        t0 = time.time()
+        with torch.inference_mode():
+            audio, sr = design(
+                state["model"], text_norm.normalize(text, lang), lang, str(req.get("description") or "").strip(), req
+            )
+        return save(audio, sr, out_path, t0)
+
     def op_status(_req=None):
         return {"loaded": state["model"] is not None, "vram_gb": vram_gb()}
 
@@ -140,6 +162,13 @@ def run(name, inp, out, args, load, speak, release=None):
         name,
         inp,
         out,
-        {"load": op_load, "synth": op_synth, "release": op_release, "status": op_status, "ping": lambda _r: {}},
+        {
+            "load": op_load,
+            "synth": op_synth,
+            "design": op_design,
+            "release": op_release,
+            "status": op_status,
+            "ping": lambda _r: {},
+        },
     )
     worker.run()

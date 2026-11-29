@@ -411,6 +411,9 @@ fn start_blocker(s: &AppState) -> Option<&'static str> {
     if s.speak.is_generating() {
         return Some("Wait for the text being spoken to finish.");
     }
+    if super::design::generating(s) {
+        return Some("Wait for Design to finish making a voice.");
+    }
     if s.book.running() {
         return Some("Another book is being read: pause it first.");
     }
@@ -465,6 +468,10 @@ fn resume(s: &mut AppState) {
     let Some(id) = s.book.project.as_ref().map(|p| p.id.clone()) else { return };
     if s.speak.is_generating() {
         shell::toast(s, Tone::Warning, "Wait for the text being spoken to finish.");
+        return;
+    }
+    if super::design::generating(s) {
+        shell::toast(s, Tone::Warning, "Wait for Design to finish making a voice.");
         return;
     }
     let (m, p) = protocol::book_id_request("book.resume", &id);

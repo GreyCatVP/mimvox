@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .. import components
+from .. import components, textlang
 
 NLLB_DIR_NAME = "nllb-200-distilled-600M"
 NLLB_REPO = "facebook/nllb-200-distilled-600M"
@@ -138,6 +138,9 @@ def nllb_code(code: str | None) -> str | None:
 
 
 def script_language_guess(text: str) -> str | None:
+    found = textlang.detect(text)
+    if found:
+        return found
     cyr = sum(1 for ch in text if "Ѐ" <= ch <= "ӿ")
     lat = sum(1 for ch in text if ch.isascii() and ch.isalpha())
     if cyr > lat:

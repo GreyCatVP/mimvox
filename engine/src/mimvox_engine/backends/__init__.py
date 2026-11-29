@@ -24,10 +24,17 @@ class TtsBackend(abc.ABC):
     name: str = "?"
     label: str = "?"
     languages: frozenset[str] = frozenset()
+    designs: bool = False
 
     @abc.abstractmethod
     async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
         """Write a WAV to ``params.out_path`` and return its path; ``EngineError("not_ready")`` when not loaded."""
+
+    async def design(self, text: str, lang: str, description: str, out_path: str | Path) -> str:
+        """Speak ``text`` in a new voice made from ``description``, with no reference clip; returns the WAV path."""
+        from ..registry import EngineError
+
+        raise EngineError("bad_request", f"{self.label} cannot make a voice from a description")
 
     def status(self) -> str:
         return "ready"

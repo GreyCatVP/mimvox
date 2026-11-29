@@ -264,8 +264,8 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
 "languages":[{"code":"en","name":"English","native":"English","common":true},{"code":"uk","name":"Ukrainian",
 "native":"Українська","common":true},...],"translators":["nllb-1.3b","nllb-600m"],"zero_shot_vc":true,
 "components":["speech","training","translation","better_translation","native_accent","music_removal","ukrainian"],
-"components_off":[],"speech_models":[{"id":"omnivoice","name":"OmniVoice","languages":["ar","as",...]},
-{"id":"voxcpm","name":"VoxCPM2","languages":[...]}]}`
+"components_off":[],"speech_models":[{"id":"omnivoice","name":"OmniVoice","languages":["ar","as",...],"design":true},
+{"id":"voxcpm","name":"VoxCPM2","languages":[...],"design":true}]}`
 - `languages`: every language the installed speech models speak (see [Speech model and languages](#speech-model-and-languages-omnivoice)),
   `name` in English, `native` in the language itself, the common ones first (`common: true`, in the order
   `en uk de fr es pl ro it pt cs ru`), then the rest by English name. The same list is in the `ready` line and answers
@@ -293,8 +293,9 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
   [Other voice-cloning models](#other-voice-cloning-models-voxcpm2-chatterbox)). Without `training` runtime.toml has no `[python] rvc` / `[paths] applio` and
   `models.rvc` is `missing`. Read at engine start.
 - `speech_models`: the installed and turned-on voice-cloning models `tts.generate` and `book.start` may name in
-  `model` (`omnivoice`, `voxcpm`, `chatterbox`, in that order), each with the language codes it speaks. `languages` is
-  their union, plus Ukrainian with HolosTTS.
+  `model` (`omnivoice`, `voxcpm`, `chatterbox`, in that order), each with the language codes it speaks and `design`:
+  it makes voices from a description (`voices.design`; OmniVoice and VoxCPM2). `languages` is their union, plus
+  Ukrainian with HolosTTS.
 - `components_off`: installed parts the user turned off (`<data>/components.json`, `{"off":[...]}`). They are left
   out of `components`, `translators` and `zero_shot_vc`, and the engine does not use them: no HolosTTS, no Seed-VC,
   no RVC worker, no translator, no music removal. Read at engine start.
@@ -346,6 +347,36 @@ language, e.g. when the first texts read into a still empty voice are in another
   with a message for the user, before the voice is made.
 - `{"bundle","name"?}` imports a voice bundle instead (see [Voice bundles](#voice-bundles-voicesexport--voicesimport-bundle)); `bundle`
   cannot be combined with the four paths above.
+
+### `voices.design` / `voices.design_cancel` / `voices.design_takes` / `voices.design_delete` (a new voice from a description)
+`{"model","language","text","description"?,"exact_stress"?:true}` -> a take:
+`{"id","path","reference","duration_s","model","language","description","text","exact_stress","created","when"}`
+(`when`: local date and time, `YYYY-MM-DD HH:MM:SS`)
+- Speaks `text` in a new voice made from `description`, with no reference clip, and keeps it as a take in
+  `<data>/design/<id>/` (`voice.wav`, `speech.wav` when HolosTTS read it, `take.json`); only the last 40 takes are
+  kept. `path` is the clip to play (WAV; `audio.export` writes it in another format), `reference` the designed
+  voice: `voices.import {"name","reference_path":reference,"language"}` keeps it as a voice.
+- `model`: `omnivoice` or `voxcpm` (a model whose `speech_models` entry has `design`); absent or `auto`: the first of
+  them installed that speaks `language` (OmniVoice before VoxCPM2). `description` for `voxcpm`
+  is any words ("a deep, calm male voice"); for `omnivoice` it is comma-separated OmniVoice terms: gender (`male`,
+  `female`), age (`child`, `teenager`, `young adult`, `middle-aged`, `elderly`), pitch (`very low pitch` ...
+  `very high pitch`), `whisper` and, for English, an accent (`american accent`, `british accent`, ...). Empty lets
+  the model choose. `text` has no length limit (OmniVoice reads a long one in pieces, one after another, in the voice of the first), `description` at most 400.
+- Ukrainian with `exact_stress` and HolosTTS installed: HolosTTS reads `text` in the designed voice (and the zero-shot
+  converter brings its timbre back when installed), as `tts.generate` reads Ukrainian; `path` is that reading.
+- Before VoxCPM2's first load for a design, the other idle workers stop: loading beside them ran out of VRAM.
+- Whisper checks each OmniVoice take: it hears one stretch of a long take, matched against the part of `text` it fits best; one that matches less than 60 % (OmniVoice now and then makes only hiss)
+  is made again, up to 3 times; `clear` says whether the kept take passed. VoxCPM2 takes are not checked (`clear`
+  `null`): it has not made such takes, and beside it Whisper has no room on a 12 GB card (28 s a take on the CPU).
+- It holds the one generation slot while it works: `tts.generate`, books and Redub are refused with `busy` ("Design
+  is making a voice") meanwhile, as it is while they run.
+- Errors: `bad_request` (another model, a language the model does not speak, empty text, an OmniVoice term it does
+  not know), `not_ready` (not installed or still loading), `busy` (a generation or Redub job is running),
+  `no_memory`. A failed take leaves no folder.
+- `voices.design_cancel {}` -> `{"cancelled"}`: stops the take being made; `voices.design` then answers `cancelled` and
+  keeps nothing. `false` when no take was being made.
+- `voices.design_takes {}` -> `{"takes":[...]}`, newest first. `voices.design_delete {"id"}` or `{"all":true}` -> `{"takes":[...]}`
+  left: deletes one take or every take (voices kept from them stay); `not_found` for an unknown id.
 
 ### Voice bundles (`voices.export` / `voices.import` `bundle`)
 A voice bundle is one archive with what a voice needs to speak on another machine.
@@ -1790,7 +1821,7 @@ mimvox serve [the same arguments]
 | `POST /rpc` | `{"method","params"?}` -> the engine's `result` as is. Any method, `shutdown` included (the server then starts a fresh engine: use it after `components.set`). Body up to 16 MiB, and a request line to the engine (whose stdin lines end at 64 MiB) up to 32 MiB: larger is `too_large` 413 |
 | `GET /events` | Server-Sent Events: every engine event as one `data:` line, the same JSON as the engine's stdout (`{"event","job","data"}`, default SSE event type). Added by the server: `engine.exited {"code"}` (a new `ready` follows the restart) and `api.lagged {"missed"}` when a slow client fell 4096 events behind |
 | `POST /files?name=<file name>` | the raw body (streamed, not multipart) saved to `<data>/api/uploads/<uuid>-<safe name>` -> `{"path","size_bytes"}`; pass `path` to methods that take files. Over `--max-upload-mb` is 413 and nothing is kept. Uploads older than 24 h are deleted at start and after each upload |
-| `GET /files?path=<absolute path>` | the file, streamed, if it lies inside `<data>/outputs`, `<data>/tmp` or `<data>/api/uploads`, or is a book's `<data>/books/<book_id>/segments/<NNN>.json` (a `segments_path`; nothing else under `<data>/books`): first checked on the path alone (`..` resolved, Windows `\\?\` and `\\.\` paths refused, a UNC path only inside a data folder on that share), so nothing outside is ever opened, then again after resolving symlinks. 403 outside, 400 relative or a folder, 404 missing. Voices, models and the token are never served |
+| `GET /files?path=<absolute path>` | the file, streamed, if it lies inside `<data>/outputs`, `<data>/tmp`, `<data>/api/uploads` or `<data>/design` (Design takes), or is a book's `<data>/books/<book_id>/segments/<NNN>.json` (a `segments_path`; nothing else under `<data>/books`): first checked on the path alone (`..` resolved, Windows `\\?\` and `\\.\` paths refused, a UNC path only inside a data folder on that share), so nothing outside is ever opened, then again after resolving symlinks. 403 outside, 400 relative or a folder, 404 missing. Voices, models and the token are never served |
 | `POST /v1/audio/speech` | OpenAI-compatible: `{"model","input","voice","response_format"?,"speed"?}` (+ `"language"`, default the voice's) -> audio bytes. `model` is ignored; `voice` is a voice id or name (case-insensitive). `response_format`: `mp3` (default), `wav`, `flac`, `opus` (Ogg), `aac` (raw ADTS, `audio/aac`: the engine's `m4a` remuxed without re-encoding by the ffmpeg the engine would use, found the same way; `not_ready` 503 without one), `pcm` (raw 16-bit signed little-endian mono at 24 kHz, as OpenAI's, resampled from the engine's WAV); the engine's `output_format` rules apply (`not_ready` without the encoder). `speed` is clamped to 0.8-1.3 by the engine; `input` is at most 4096 characters (400). Runs `tts.generate`, waits for its `tts.done` event, returns the file and deletes it with `outputs.delete`. Requests queue one at a time, and a turn lasts until its job has ended: a client that disconnects, a job past 30 minutes (`timeout` 504) or missed events cancel the job (waiting up to 30 s for its end) and delete its result |
 | `GET /v1/models` | `{"object":"list","data":[{"id":"mimvox",...}]}` |
 | `GET /v1/audio/voices` | the `voices.list` result |
@@ -1841,6 +1872,10 @@ mimvox mcp [the same arguments]
 | `engine_call` | `method`, `params`? | `POST /rpc`: any engine method, the result as is (full coverage of this document) |
 | `list_voices` | | `voices.list` |
 | `speak` | `text`, `voice`?, `language`?, `format`?, `speed`?, `include_audio`?, `timeout_s`? | `tts.generate` in the voice (id or name, case-insensitive; default the first voice), `language` defaulting to the voice's; waits for `tts.done` (600 s by default, then answers `running` with the job); returns the path, a `mimvox://file/` link and, up to 4 MB, the audio as MCP audio content. The result stays in `outputs`. Cancelling the call cancels the job |
+| `design_voice` | `text`, `language`, `model`?, `description`?, `exact_stress`?, `include_audio`? | `voices.design`; returns the take id, path, a `mimvox://file/` link and, up to 4 MB, the audio. Cancelling the call sends `voices.design_cancel` |
+| `list_design_takes` | | `voices.design_takes` |
+| `keep_design_take` | `take`, `name` | `voices.import` of the take's `reference` in its language |
+| `delete_design_take` | `take` or `all` | `voices.design_delete` |
 | `import_text` | `path`, `language`?, `include_text`? | `text.import`; chapter texts are left out unless `include_text` |
 | `start_book` | `path` or `chapters`, `chapter_indexes`?, `title`?, `voice`?, `language`?, `format`?, `m4b`?, `read_titles`?, `speed`?, `expressiveness`?, `quality`? | `text.import` of `path` (or the given chapters), then `book.start`; answers its `id` and `job` |
 | `book_status` | `id`? | `book.get` (without the texts), or `book.list` without `id` |

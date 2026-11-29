@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from types import ModuleType
 from typing import Any
 
+from ... import textlang
 from ._common import normalize
 
 DEFAULT = "en"
@@ -141,6 +142,9 @@ def detect(text: str, among: frozenset[str] | set[str] | None = None) -> str:
     language-specific letters (3 points each, minus 3 for a letter it never writes) fit best; ``en`` when nothing
     fits; ties go to the earlier language in ``_PREFERENCE``."""
     pool = set(LANGUAGES) if among is None else set(among)
+    found = textlang.detect(text, among=pool)
+    if found:
+        return found
     t = normalize(text)
     cyr, lat = len(_CYRILLIC.findall(t)), len(_LATIN.findall(t))
     if cyr == 0 and lat == 0:

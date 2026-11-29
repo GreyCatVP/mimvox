@@ -18,6 +18,7 @@ pub enum Source {
     Redub,
     Record,
     Voices,
+    Design,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

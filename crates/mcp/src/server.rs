@@ -42,7 +42,8 @@ const ICONS: [(&[u8], &str); 2] = [
     (include_bytes!("../../../tools/release/icons/mcp_256x256.png"), "256x256"),
 ];
 
-const INSTRUCTIONS: &str = "Mimvox clones a voice and speaks text with it, on the user's machine. This server is a \
+const INSTRUCTIONS: &str = "Mimvox clones a voice and speaks text with it, on the user's machine; design_voice makes a \
+new voice from a description instead. This server is a \
 client of the Mimvox local HTTP API (on in Mimvox Settings, API, or `mimvox serve`). Paths in requests and answers are \
 on the API's machine: with a remote API, upload_file a local file first and download_file results. Only clone the \
 user's own voice or one whose owner gave explicit permission; the speech model weights are CC BY-NC 4.0, so \
@@ -51,7 +52,7 @@ generated speech is for non-commercial use only.";
 const ENGINE_CALL: &str = "Call any Mimvox engine method through the API's /rpc and return its result as is. Covers \
 everything the app can do. Method families: hello, components.set; voices.* (list, create, rename, delete, import, \
 warm, reference_candidates, set_reference, add_reference, remove_reference, reference_from_media, media_cancel, \
-clear_media); media.combine; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, \
+clear_media, design, design_cancel, design_takes, design_delete); media.combine; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, \
 dataset.remove, dataset.summary; train.start, train.pause, train.resume, train.cancel; tts.generate, tts.cancel, \
 tts.languages; outputs.list, outputs.play, outputs.delete; formats.list, audio.export; book.start, book.resume, \
 book.pause, book.cancel, book.list, book.get, book.delete, book.reread, book.play; redub.probe, redub.prepare, \
@@ -127,6 +128,46 @@ pub struct SpeakArgs {
     /// Seconds to wait for the result (default 600); after that the job goes on and wait_job follows it.
     #[serde(default)]
     pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DesignArgs {
+    /// What the new voice says.
+    pub text: String,
+    /// ISO 639-1 code of the text (en, uk, de, ...).
+    pub language: String,
+    /// omnivoice or voxcpm; default: the first installed that speaks the language (OmniVoice before VoxCPM2).
+    #[serde(default)]
+    pub model: Option<String>,
+    /// The voice. VoxCPM2: any words ("a deep, calm male voice"). OmniVoice: comma-separated terms from gender (male,
+    /// female), age (child, teenager, young adult, middle-aged, elderly), pitch (very low pitch ... very high pitch),
+    /// whisper and, for English, american accent or british accent. Empty: the model chooses.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// Ukrainian only: HolosTTS reads the text in the new voice with exact word stress (default true when installed).
+    #[serde(default)]
+    pub exact_stress: Option<bool>,
+    /// Return the audio itself when it is at most 4 MB (default true); the file path is always returned.
+    #[serde(default)]
+    pub include_audio: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct KeepTakeArgs {
+    /// The take's id (from design_voice or list_design_takes).
+    pub take: String,
+    /// Name of the new voice.
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DeleteTakesArgs {
+    /// The take's id; leave it out and set all to delete every take.
+    #[serde(default)]
+    pub take: Option<String>,
+    /// Delete every take (voices kept from them stay).
+    #[serde(default)]
+    pub all: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -226,8 +267,8 @@ pub struct UploadArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct DownloadArgs {
-    /// Absolute path on the API's machine, under <data>/outputs, <data>/tmp or <data>/api/uploads, or a book's
-    /// segments_path.
+    /// Absolute path on the API's machine, under <data>/outputs, <data>/tmp, <data>/api/uploads or <data>/design, or a
+    /// book's segments_path.
     pub path: String,
     /// Where to save it on this machine (a file or an existing folder); default: the Downloads folder.
     #[serde(default)]
@@ -545,6 +586,72 @@ impl Mimvox {
         Ok(res)
     }
 
+    async fn design_inner(&self, args: DesignArgs, cancel: &CancellationToken) -> Result<CallToolResult, ApiError> {
+        let mut params = json!({ "language": args.language, "text": args.text });
+        if let Some(model) = args.model {
+            params["model"] = json!(model);
+        }
+        if let Some(description) = args.description {
+            params["description"] = json!(description);
+        }
+        if let Some(exact) = args.exact_stress {
+            params["exact_stress"] = json!(exact);
+        }
+        let take = tokio::select! {
+            take = self.api.rpc("voices.design", params) => take?,
+            _ = cancel.cancelled() => {
+                let _ = self.api.rpc("voices.design_cancel", json!({})).await;
+                return Err(ApiError::new("cancelled", "the request was cancelled, and so was the take"));
+            }
+        };
+        let path = take["path"].as_str().unwrap_or_default().to_string();
+        let summary = json!({
+            "take": take["id"],
+            "path": path,
+            "uri": file_uri(&path),
+            "model": take["model"],
+            "language": take["language"],
+            "duration_s": take["duration_s"],
+            "clear": take["clear"],
+            "result": take,
+        });
+        let mut content = vec![ContentBlock::text(summary.to_string())];
+        let mut size = None;
+        if args.include_audio.unwrap_or(true) {
+            match self.fetch(&path, AUDIO_INLINE_MAX).await {
+                Ok(Fetched::Bytes(bytes)) => {
+                    size = Some(bytes.len() as u64);
+                    content.push(ContentBlock::audio(BASE64.encode(&bytes), mime_for(&path)));
+                }
+                Ok(Fetched::TooLarge(n)) => size = n,
+                Err(e) => eprintln!("mimvox-mcp: cannot fetch {path}: {e}"),
+            }
+        }
+        content.push(file_link(&path, size));
+        let mut res = CallToolResult::success(content);
+        res.structured_content = Some(summary);
+        Ok(res)
+    }
+
+    async fn keep_inner(&self, args: KeepTakeArgs) -> Result<Value, ApiError> {
+        let listed = self.api.rpc("voices.design_takes", json!({})).await?;
+        let takes = listed["takes"].as_array().cloned().unwrap_or_default();
+        let take = takes.iter().find(|t| t["id"] == args.take.as_str()).ok_or_else(|| {
+            ApiError::new("not_found", format!("no design take {:?}: see list_design_takes", args.take))
+        })?;
+        let params = json!({ "name": args.name, "reference_path": take["reference"], "language": take["language"] });
+        self.api.rpc("voices.import", params).await
+    }
+
+    async fn delete_takes_inner(&self, args: DeleteTakesArgs) -> Result<Value, ApiError> {
+        let params = match (args.take, args.all.unwrap_or(false)) {
+            (_, true) => json!({ "all": true }),
+            (Some(take), false) => json!({ "id": take }),
+            (None, false) => return Err(ApiError::new("bad_request", "give a take id, or all: true")),
+        };
+        self.api.rpc("voices.design_delete", params).await
+    }
+
     /// A file of the API, unless it is larger than `max`.
     async fn fetch(&self, path: &str, max: u64) -> Result<Fetched, ApiError> {
         let res = self.api.download(path).await?;
@@ -843,6 +950,44 @@ impl Mimvox {
         })
     }
 
+    #[tool(description = "Make a new voice with no recording, from a description, and hear it say the text. Waits \
+                          for the take (seconds; VoxCPM2's first load adds about 15 s) and returns its id, path, a \
+                          mimvox://file/ link and, up to 4 MB, the audio. Every take is kept (the last 40); \
+                          keep_design_take saves one as a voice for speak. Each call makes a different person. \
+                          Cancelling the call stops the take.")]
+    async fn design_voice(
+        &self,
+        Parameters(args): Parameters<DesignArgs>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(self.design_inner(args, &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(
+        description = "List the takes design_voice made, newest first: id, when, model, language, description, \
+                       text, duration, whether Whisper heard the text clearly, and the paths of the clip and the \
+                       designed voice.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_design_takes(&self) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.api.rpc("voices.design_takes", json!({})).await))
+    }
+
+    #[tool(description = "Keep a design take as a voice under the given name (voices.import of its designed voice, \
+                          in its language); the voice is then used like any other in speak and Redub.")]
+    async fn keep_design_take(&self, Parameters(args): Parameters<KeepTakeArgs>) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.keep_inner(args).await))
+    }
+
+    #[tool(description = "Delete one design take, or every take with all: true; voices kept from them stay. \
+                          Returns the takes left.")]
+    async fn delete_design_take(
+        &self,
+        Parameters(args): Parameters<DeleteTakesArgs>,
+    ) -> Result<CallToolResult, ErrorData> {
+        Ok(reply(self.delete_takes_inner(args).await))
+    }
+
     #[tool(description = "Upload a local file to the API's machine (needed when the API runs on another computer) \
                           and return its path there, to pass to methods that take files. Uploads are deleted after \
                           24 hours.")]
@@ -851,7 +996,7 @@ impl Mimvox {
     }
 
     #[tool(description = "Download a file the API serves (a result in <data>/outputs, a file in <data>/tmp, an \
-                          upload or a book chapter's segments_path) to this machine.")]
+                          upload, a design take or a book chapter's segments_path) to this machine.")]
     async fn download_file(&self, Parameters(args): Parameters<DownloadArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(reply(self.download_inner(args).await))
     }
@@ -898,8 +1043,8 @@ impl ServerHandler for Mimvox {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourceTemplatesResult, ErrorData> {
         let file = ResourceTemplate::new(format!("{FILE_URI}{{path}}"), "file").with_description(
-            "A file the Mimvox API serves (under <data>/outputs, <data>/tmp or <data>/api/uploads, or a book's \
-             segments_path); {path} is its absolute path, percent-encoded.",
+            "A file the Mimvox API serves (under <data>/outputs, <data>/tmp, <data>/api/uploads or <data>/design, or a \
+             book's segments_path); {path} is its absolute path, percent-encoded.",
         );
         Ok(ListResourceTemplatesResult::with_all_items(vec![file]))
     }
