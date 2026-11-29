@@ -175,6 +175,102 @@ def design_job(data_dir, rid, params):
     send({"id": rid, "result": take})
 
 
+def wav_seconds(path):
+    with wave.open(str(path), "rb") as w:
+        return w.getnframes() / w.getframerate()
+
+
+def recorded(data_dir, method, params):
+    """Keeps the latest params of a method in <data>/<method>.json, for the tests to read."""
+    (data_dir / f"{method}.json").write_text(json.dumps(params))
+
+
+def line_count(part):
+    if part.get("segments") is not None:
+        return len(part["segments"])
+    if part.get("segments_path"):
+        return len(json.loads(Path(part["segments_path"]).read_text(encoding="utf-8"))["segments"])
+    return 0
+
+
+def later(prefix, stage, finish):
+    """A job of one progress event, then the end event finish() returns as (event, data)."""
+    job = next_job()
+
+    def run():
+        time.sleep(0.3)  # after the answer with the job, as the engine sends them
+        send({"event": f"{prefix}.progress", "job": job, "data": {"stage": stage, "pct": 50.0}})
+        time.sleep(0.2)
+        if job in CANCELLED:
+            send({"event": f"{prefix}.error", "job": job, "data": {"code": "cancelled", "message": "cancelled"}})
+            return
+        try:
+            event, data = finish()
+        except Exception as e:
+            send({"event": f"{prefix}.error", "job": job, "data": {"code": "internal", "message": str(e)}})
+            return
+        send({"event": event, "job": job, "data": data})
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"job": job}
+
+
+def video_export(params):
+    """Writes a placeholder at dest; the parts follow one another by their WAV lengths."""
+    if bool(params.get("path")) == bool(params.get("parts")):
+        raise BadRequest("give 'path' or 'parts'")
+    if not Path(params.get("dest") or "").is_absolute():
+        raise BadRequest("'dest' must be an absolute file path")
+    one = {k: params[k] for k in ("path", "segments", "segments_path") if k in params}
+    parts = params.get("parts") or [one]
+
+    def finish():
+        timings, start = [], 0.0
+        for p in parts:
+            d = wav_seconds(p["path"])
+            timings.append({"path": p["path"], "start": round(start, 3), "duration_s": round(d, 3)})
+            start += d
+        dest = Path(params["dest"])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(b"fake video")
+        lines = sum(line_count(p) for p in parts)
+        subtitles = {"lines": lines, "source": "recorded"} if params.get("subtitles") and lines else None
+        done = {"dest": str(dest), "duration_s": round(start, 3), "copied": False, "subtitles": subtitles}
+        return "video.done", {**done, "parts": timings}
+
+    return later("video", "encode", finish)
+
+
+def redub_result(data_dir, job_params, fields):
+    out = data_dir / "outputs"
+    out.mkdir(parents=True, exist_ok=True)
+    stem = f"redub_{time.time_ns()}"
+    write_tone(out / f"{stem}.wav", 1.0, 330)
+    video = out / f"{stem}.mp4"
+    video.write_bytes(b"fake video")
+    audio = str((out / f"{stem}.wav").absolute())
+    burned = bool(job_params.get("subtitles")) or job_params.get("mode") == "subtitles"
+    lines = len(job_params.get("segments") or [{}, {}]) if burned else 0
+    return {
+        "path": audio,
+        "path_play": audio,
+        "format": "wav",
+        "duration_s": 1.0,
+        "elapsed_s": 0.3,
+        "output": "video",
+        "video_path": str(video.absolute()),
+        "subtitles_burned": burned,
+        "subtitle_lines": lines,
+        **fields,
+    }
+
+
+TRANSCRIPT = [
+    {"index": 0, "start": 0.0, "end": 1.0, "text": "Hello there."},
+    {"index": 1, "start": 1.2, "end": 2.0, "text": "Goodbye."},
+]
+
+
 def next_job():
     JOB_COUNTER[0] += 1
     return f"job{JOB_COUNTER[0]}"
@@ -315,6 +411,31 @@ def handle(data_dir, req):
                 if params.get("all") or t["id"] == params.get("id"):
                     shutil.rmtree(data_dir / "design" / t["id"])
             result = {"takes": design_takes(data_dir)}
+        elif method in ("video.export", "redub.transcribe", "redub.render", "redub.dub"):
+            recorded(data_dir, method, params)
+            if not Path(params.get("path") or params["parts"][0]["path"]).is_file():
+                raise KeyError(params.get("path"))
+            if method == "video.export":
+                result = video_export(params)
+            elif method == "redub.transcribe":
+                lang = params.get("language") if params.get("language") not in (None, "auto") else "en"
+                transcript = {"language": lang, "source_language": lang, "duration_s": 2.0, "model": "turbo"}
+                result = later(
+                    "redub", "transcribe", lambda: ("redub.transcript", {**transcript, "segments": TRANSCRIPT})
+                )
+            elif method == "redub.render":
+                if params.get("mode") != "subtitles" or not params.get("segments"):
+                    raise BadRequest("the fake renders mode subtitles with segments only")
+                fields = {"mode": "subtitles", "language": params.get("language"), "segments": params["segments"]}
+                result = later("redub", "encode", lambda: ("redub.done", redub_result(data_dir, params, fields)))
+            else:
+                if not any(v["id"] == params.get("voice_id") for v in VOICES):
+                    raise KeyError("voice")
+                fields = {"mode": "dub", "language": "en", "target_language": params.get("target_language", "en")}
+                result = later("redub", "speak", lambda: ("redub.done", redub_result(data_dir, params, fields)))
+        elif method in ("video.cancel", "redub.cancel"):
+            CANCELLED.add(params.get("job"))
+            result = {"cancelled": True}
         elif method == "tts.cancel":
             CANCELLED.add(params.get("job"))
             result = {}

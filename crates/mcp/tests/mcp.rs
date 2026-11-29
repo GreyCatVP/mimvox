@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const WAIT: Duration = Duration::from_secs(30);
-const TOOLS: [&str; 16] = [
+const TOOLS: [&str; 19] = [
     "engine_call",
     "list_voices",
     "speak",
@@ -32,6 +32,9 @@ const TOOLS: [&str; 16] = [
     "resume_book",
     "job_status",
     "wait_job",
+    "export_video",
+    "subtitle_video",
+    "dub_video",
     "upload_file",
     "download_file",
 ];
@@ -232,6 +235,28 @@ impl Mcp {
     }
 }
 
+/// A silent mono 16-bit WAV.
+fn write_wav(path: &Path, seconds: f64) {
+    let rate = 8000u32;
+    let bytes = (seconds * f64::from(rate)) as u32 * 2;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + bytes).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    for field in [16u32.to_le_bytes(), [1, 0, 1, 0], rate.to_le_bytes(), (rate * 2).to_le_bytes(), [2, 0, 16, 0]] {
+        wav.extend(field);
+    }
+    wav.extend(b"data");
+    wav.extend(bytes.to_le_bytes());
+    wav.resize(wav.len() + bytes as usize, 0);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, wav).unwrap();
+}
+
+/// The params the fake engine got with its latest call of `method`.
+fn sent(data: &Path, method: &str) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(data.join(format!("{method}.json"))).unwrap()).unwrap()
+}
+
 fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
@@ -259,6 +284,9 @@ async fn tools_files_and_resources() {
     assert_eq!(schema("engine_call")["required"], json!(["method"]));
     assert_eq!(schema("wait_job")["required"], json!(["job"]));
     assert_eq!(schema("upload_file")["required"], json!(["local_path"]));
+    assert!(schema("export_video")["$defs"]["VideoFormat"]["enum"].as_array().unwrap().contains(&json!("webm")));
+    assert_eq!(schema("subtitle_video")["required"], json!(["path"]));
+    assert_eq!(schema("dub_video")["required"], json!(["path"]));
 
     let hello = mcp.ok("engine_call", json!({ "method": "hello" })).await;
     assert_eq!(hello["version"], "0.1.0-fake");
@@ -391,6 +419,107 @@ async fn books_and_jobs_with_progress() {
     assert_eq!(mcp.ok("job_status", json!({ "job": "job-unknown" })).await["state"], "unknown");
     let res = mcp.err("start_book", json!({ "title": "Nothing" })).await;
     assert_eq!(res["structuredContent"]["error"]["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn videos() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+    let book = api.data.join("outputs").join("books").join("A Book");
+    let (one, two) = (book.join("01 - One.wav"), book.join("02 - Two.wav"));
+    write_wav(&one, 1.5);
+    write_wav(&two, 2.25);
+    let segments = api.data.join("books").join("book1").join("segments").join("001.json");
+    std::fs::create_dir_all(segments.parent().unwrap()).unwrap();
+    let lines = json!([
+        { "text": "One", "start": 1.6, "end": 1.9, "kind": "title" },
+        { "text": "Hi.", "start": 2.0, "end": 2.5 },
+    ]);
+    let file = json!({ "chapter": 0, "title": "One", "path": one, "duration_s": 1.5, "segments": lines });
+    std::fs::write(&segments, file.to_string()).unwrap();
+    let cover = api.data.join("cover.png");
+    std::fs::write(&cover, b"png").unwrap();
+
+    let parts = json!([
+        { "path": one, "segments_path": segments, "image": cover },
+        { "path": two, "segments": [{ "start": 0.5, "end": 1.0, "text": "Bye." }] },
+    ]);
+    let req =
+        json!({ "name": "export_video", "arguments": { "parts": parts }, "_meta": { "progressToken": "p-video" } });
+    let res = mcp.request("tools/call", req).await;
+    let done = &res["result"]["structuredContent"];
+    let dest = api.data.join("outputs").join("videos").join("A Book.mp4");
+    assert_eq!(Path::new(done["dest"].as_str().unwrap()), dest, "{res}");
+    assert!(dest.is_file());
+    assert_eq!(done["duration_s"], 3.75);
+    assert_eq!(done["parts"][1]["start"], 1.5);
+    assert_eq!(done["subtitles"]["lines"], 3);
+    let link = res["result"]["content"].as_array().unwrap().iter().find(|c| c["type"] == "resource_link").cloned();
+    assert_eq!(link.expect("a link")["mimeType"], "video/mp4");
+    assert!(!mcp.progress("p-video").is_empty());
+    let params = sent(&api.data, "video.export");
+    assert_eq!(params["parts"], parts);
+    assert_eq!(params["format"], "mp4");
+    assert_eq!(params["subtitles"], json!({ "position": "bottom" }));
+    let again = mcp.ok("export_video", json!({ "parts": parts, "subtitles": false })).await;
+    assert_eq!(Path::new(again["dest"].as_str().unwrap()), dest.with_file_name("A Book_2.mp4"));
+    assert_eq!(sent(&api.data, "video.export")["subtitles"], Value::Null);
+
+    let images = json!([{ "path": cover }]);
+    let args =
+        json!({ "path": one, "format": "webm", "subtitles": true, "subtitle_position": "top", "images": images });
+    let single = mcp.ok("export_video", args).await;
+    assert_eq!(Path::new(single["dest"].as_str().unwrap()), book.join("01 - One.webm"));
+    let params = sent(&api.data, "video.export");
+    assert_eq!((&params["path"], &params["images"]), (&json!(one), &images));
+    assert_eq!(params["subtitles"], json!({ "position": "top" }));
+    let res = mcp.err("export_video", json!({})).await;
+    assert_eq!(res["structuredContent"]["error"]["code"], "bad_request");
+    let outside = home.path().join("clip.wav");
+    write_wav(&outside, 1.0);
+    let res = mcp.err("export_video", json!({ "path": outside })).await;
+    assert!(res["content"][0]["text"].as_str().unwrap().contains("give dest"), "{res}");
+
+    let clip = api.data.join("outputs").join("clip.mp4");
+    std::fs::write(&clip, b"video").unwrap();
+    let req =
+        json!({ "name": "subtitle_video", "arguments": { "path": clip }, "_meta": { "progressToken": "p-subs" } });
+    let res = mcp.request("tools/call", req).await;
+    let done = &res["result"]["structuredContent"];
+    assert_eq!(done["transcribed"], true, "{res}");
+    assert_eq!(done["segments"][1], json!({ "start": 1.2, "end": 2.0, "text": "Goodbye." }));
+    assert!(Path::new(done["video_path"].as_str().unwrap()).is_file());
+    assert_eq!(sent(&api.data, "redub.transcribe")["language"], "auto");
+    let render = sent(&api.data, "redub.render");
+    assert_eq!((&render["mode"], &render["language"]), (&json!("subtitles"), &json!("en")));
+    assert_eq!(render["segments"], done["segments"]);
+    let values: Vec<f64> = mcp.progress("p-subs").iter().map(|n| n["params"]["progress"].as_f64().unwrap()).collect();
+    assert_eq!(values, [25.0, 75.0]);
+
+    std::fs::remove_file(api.data.join("redub.transcribe.json")).unwrap();
+    let given = json!([{ "start": 0.0, "end": 1.0, "text": "Mine." }]);
+    let args = json!({ "path": clip, "segments": given, "language": "uk", "subtitle_position": "top" });
+    let done = mcp.ok("subtitle_video", args).await;
+    assert_eq!(done["transcribed"], false);
+    assert!(!api.data.join("redub.transcribe.json").exists());
+    let render = sent(&api.data, "redub.render");
+    assert_eq!((&render["segments"], &render["language"]), (&given, &json!("uk")));
+    assert_eq!(render["subtitle_position"], "top");
+
+    let args = json!({ "path": clip, "voice": "fake voice", "target_language": "uk", "subtitles": true });
+    let dubbed = mcp.call("dub_video", args).await;
+    let done = &dubbed["structuredContent"];
+    assert_eq!(done["voice_id"], "fake-voice", "{dubbed}");
+    assert!(Path::new(done["video_path"].as_str().unwrap()).is_file());
+    assert_eq!(done["subtitles_burned"], true);
+    let links = dubbed["content"].as_array().unwrap().iter().filter(|c| c["type"] == "resource_link").count();
+    assert_eq!(links, 2);
+    let params = sent(&api.data, "redub.dub");
+    assert_eq!((&params["output"], &params["target_language"]), (&json!("video"), &json!("uk")));
+    assert_eq!((&params["subtitles"], &params["subtitle_position"]), (&json!(true), &json!("bottom")));
+    let res = mcp.err("dub_video", json!({ "path": clip, "voice": "nobody" })).await;
+    assert_eq!(res["structuredContent"]["error"]["code"], "not_found");
 }
 
 #[tokio::test]

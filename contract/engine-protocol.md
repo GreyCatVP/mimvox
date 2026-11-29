@@ -2031,18 +2031,21 @@ mimvox mcp [the same arguments]
 | `pause_book` / `resume_book` | `id` | `book.pause` / `book.resume` |
 | `job_status` | `job` | the job's latest known state: `running`, `done`, `paused`, `error` (or `unknown`), its last progress data and its end data |
 | `wait_job` | `job`, `timeout_s`? | waits for the job's end event (300 s by default, at most 3600; then `running` with `timed_out`) |
+| `export_video` | `path` or `parts` (`[{path, segments?, segments_path?, image?}]`), `segments`?, `segments_path`?, `format`?, `subtitles`?, `subtitle_position`?, `images`?, `dest`?, `timeout_s`? | `video.export` (`format` default `mp4`; `subtitles` default true when any `segments` or `segments_path` is given, sent as `{position}`); waits for `video.done` (1800 s by default, then `running` with the job) and returns `dest`, a `mimvox://file/` link, `duration_s`, `parts` (where each part starts) and `subtitles`. Without `dest`: next to `path` when it lies in an `outputs` folder, else `<data>/outputs/videos/` (the data folder read from the first source's path: `outputs`, `api/uploads` or `design`; `bad_request` when it is none of them), named after the source, or for parts sharing a folder after that folder (a book's title), with `_2`, `_3`, ... when a file of that name exists (checked through `GET /files`). Cancelling the call sends `video.cancel` |
+| `subtitle_video` | `path`, `language`?, `subtitle_position`?, `segments`?, `timeout_s`? | without `segments`: `redub.transcribe` (`language` default `auto`) and its segments' `{start, end, text}`; then `redub.render` `mode:"subtitles"` with the transcript's `language`; returns `video_path`, a link, `subtitles_burned`, `subtitle_lines`, `subtitle_note`?, `transcribed` and the `segments` used. Progress: the transcription 0-50, the render 50-100. One timeout (1800 s) for both; cancelling sends `redub.cancel` |
+| `dub_video` | `path`, `voice`?, `target_language`?, `source_language`?, `subtitles`?, `subtitle_position`?, `timeout_s`? | `redub.dub` with `output:"video"` in the voice (as for `speak`); waits for `redub.done` (1800 s) and returns `video_path` and the audio `path` with links, the languages, the subtitle and background fields and the whole `result`. Cancelling sends `redub.cancel` |
 | `upload_file` | `local_path` | `POST /files` (streamed): the path on the API's machine |
 | `download_file` | `path`, `dest`?, `overwrite`? | `GET /files` (streamed) to `dest` (a file or folder; default the Downloads folder) |
 
-- **Progress.** When a `speak` or `wait_job` call carries a `progressToken`, each progress event of its job becomes a
-  `notifications/progress`: `pct` / `percent` out of 100 (`train.progress`, `book.progress`, `redub.progress`,
-  `voices.media.progress`), or the chunk count out of `segments` (`tts.chunk`), with the event name and stage as the
-  message. Values only increase.
+- **Progress.** When a `speak`, `export_video`, `subtitle_video`, `dub_video` or `wait_job` call carries a
+  `progressToken`, each progress event of its job becomes a `notifications/progress`: `pct` / `percent` out of
+  100 (`train.progress`, `book.progress`, `redub.progress`, `video.progress`, `voices.media.progress`), or the
+  chunk count out of `segments` (`tts.chunk`), with the event name and stage as the message. Values only increase.
 - **Errors** are tool results with `isError`: the text `<code>: <message>` and `structuredContent`
   `{"error":{"code","message","http_status"}}`, the code being the engine's (`bad_request`, `not_found`, `busy`, ...),
   the API's (`unauthorized` with how to give the token, `forbidden`, `too_large`, `timeout`) or the client's own:
   `unreachable` ("turn on the API in Mimvox Settings, or run `mimvox serve`"), `timeout`, `exists` (`download_file`
-  would replace a file). A job that ended with an error makes `speak` and `wait_job` answer that error.
+  would replace a file). A job that ended with an error makes the tool that waited for it answer that error.
 - Paths in arguments and answers are on the API's machine. With a remote API, `upload_file` a local file before
   passing it to a method, and `download_file` the results.
 

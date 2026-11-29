@@ -323,9 +323,9 @@ engine. Only one engine runs per data folder, so the server and the open app can
 ### Use Mimvox from Claude and other AI assistants (MCP)
 
 `mimvox-mcp` lets an AI assistant that speaks the Model Context Protocol (Claude Desktop, Claude Code and others) use
-Mimvox: list your voices, speak text and get the audio back, read a document as an audiobook, follow long jobs, and
-call any engine method. It only talks to the local API, so **turn on the API** above first (or run `mimvox serve`
-without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
+Mimvox: list your voices, speak text and get the audio back, read a document as an audiobook, make videos, follow
+long jobs, and call any engine method. It only talks to the local API, so **turn on the API** above first (or run
+`mimvox serve` without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
 non-commercial use only.
 
 It is installed next to the app:
@@ -390,7 +390,10 @@ The tools: `speak` (text in a voice, saved in your results and handed back to th
 `design_voice`, `list_design_takes`, `keep_design_take` and `delete_design_take` (a new voice from a description, as
 the Design tab makes it),
 `import_text` and `start_book` (a document read as an audiobook), `book_status`, `pause_book` and `resume_book`,
-`job_status` and `wait_job` (long jobs, with progress), `upload_file` and `download_file` (files to and from the
+`job_status` and `wait_job` (long jobs, with progress), `export_video` (a video of a result, or of book chapters
+joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter
+marks), `subtitle_video` (Redub's Subtitles only in one call: transcribed unless you give the lines), `dub_video`
+(Redub's Translate & dub with the video as the result), `upload_file` and `download_file` (files to and from the
 computer that runs Mimvox), and `engine_call` for every other engine method, from making a voice to training it.
 
 - **Token.** On this computer `mimvox-mcp` finds the API's token by itself (`api/token` in your data folder), so
