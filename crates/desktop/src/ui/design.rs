@@ -113,8 +113,8 @@ pub struct DesignState {
     description: TextEdit,
     picks: [usize; 5],
     plain_uk: bool,
-    /// LUFS the engine brings each take to.
-    loudness: f32,
+    /// Percent of the usual loudness; the engine gets it as LUFS.
+    volume: f32,
     text: TextEdit,
     pending: Option<u64>,
     cancelling: bool,
@@ -140,7 +140,7 @@ impl Default for DesignState {
             description: TextEdit::new(""),
             picks: [0; 5],
             plain_uk: false,
-            loudness: LOUDNESS,
+            volume: 100.0,
             text: TextEdit::new(default_text("en")),
             pending: None,
             cancelling: false,
@@ -159,8 +159,12 @@ impl Default for DesignState {
 }
 
 const SETTINGS_KEY: &str = "design";
-const LOUDNESS: f32 = -23.0;
-const LOUDNESS_RANGE: (f32, f32) = (-32.0, -16.0);
+const VOLUME_RANGE: (f32, f32) = (50.0, 150.0);
+
+/// 100 % is -23 LUFS, the broadcast level; a sound 10 LU louder is heard as about twice as loud.
+fn lufs(volume: f32) -> f32 {
+    -23.0 + 10.0 * (volume / 100.0).log2()
+}
 
 fn choices(d: &DesignState) -> Value {
     json!({
@@ -169,7 +173,7 @@ fn choices(d: &DesignState) -> Value {
         "description": d.description.text,
         "picks": d.picks,
         "plain_uk": d.plain_uk,
-        "loudness": d.loudness,
+        "volume": d.volume,
         "text": d.text.text,
     })
 }
@@ -194,10 +198,8 @@ fn restore(d: &mut DesignState, v: &Value) {
         }
     }
     d.plain_uk = v.get("plain_uk").and_then(Value::as_bool).unwrap_or(false);
-    d.loudness = v
-        .get("loudness")
-        .and_then(Value::as_f64)
-        .map_or(LOUDNESS, |l| (l as f32).clamp(LOUDNESS_RANGE.0, LOUDNESS_RANGE.1));
+    d.volume =
+        v.get("volume").and_then(Value::as_f64).map_or(100.0, |l| (l as f32).clamp(VOLUME_RANGE.0, VOLUME_RANGE.1));
 }
 
 /// Each frame: the choices and texts come back from settings.json once, then are written back when they change.
@@ -415,7 +417,7 @@ fn generate(s: &mut AppState) {
         "text": s.design.text.text.trim(),
         "description": description(s),
         "exact_stress": exact_stress(s),
-        "loudness": s.design.loudness,
+        "loudness": (lufs(s.design.volume) * 10.0).round() / 10.0,
     });
     playbar::stop_from(s, playbar::Source::Design);
     match shell::request(s, "voices.design", params) {
@@ -735,21 +737,21 @@ fn voice_rows(s: &AppState, p: &Palette) -> El {
 }
 
 fn loudness_row(s: &AppState, p: &Palette) -> El {
-    let slider = Slider::new("design-loudness", "Loudness", s.design.loudness, LOUDNESS_RANGE.0, LOUDNESS_RANGE.1)
-        .step(1.0)
+    let slider = Slider::new("design-loudness", "Loudness", s.design.volume, VOLUME_RANGE.0, VOLUME_RANGE.1)
+        .step(10.0)
         .decimals(0)
-        .unit(" LUFS")
+        .unit("%")
         .ends("Quieter", "Louder")
         .on_change(|s, v| {
             if !busy(s) {
-                s.design.loudness = v;
+                s.design.volume = v;
             }
         })
         .build(*p);
     col().key("design-section-loudness").w_full().gap(8.0).child(slider).child(caption(
         p,
-        "Every take is brought to this loudness, whichever model made it. -23 LUFS is the broadcast level; the loudest \
-         settings stop short of clipping.",
+        "Every take comes out this loud, whichever model made it. 100% is the usual loudness of speech; 150% sounds \
+         one and a half times as loud.",
     ))
 }
 
@@ -1277,12 +1279,19 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_is_sent_as_lufs() {
+        assert_eq!(lufs(100.0), -23.0);
+        assert!((lufs(50.0) + 33.0).abs() < 1e-4);
+        assert!((lufs(150.0) + 17.15).abs() < 0.01);
+    }
+
+    #[test]
     fn the_choices_come_back_after_a_restart() {
         let mut d = DesignState {
             model: "voxcpm".into(),
             language: "pl".into(),
             plain_uk: true,
-            loudness: -18.0,
+            volume: 130.0,
             ..Default::default()
         };
         d.picks = [2, 5, 1, 2, 1];
@@ -1292,9 +1301,9 @@ mod tests {
         let mut back = DesignState::default();
         restore(&mut back, &saved);
         assert_eq!(choices(&back), saved);
-        restore(&mut back, &json!({"picks": [99, 1], "loudness": -60}));
+        restore(&mut back, &json!({"picks": [99, 1], "volume": 10}));
         assert_eq!(back.picks[..2], [0, 1]);
-        assert_eq!(back.loudness, LOUDNESS_RANGE.0);
+        assert_eq!(back.volume, VOLUME_RANGE.0);
     }
 
     #[test]
