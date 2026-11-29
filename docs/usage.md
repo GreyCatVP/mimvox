@@ -832,6 +832,18 @@ format other than WAV the app plays a temporary WAV copy that is removed when th
 **Export as…** offers WAV, MP3, FLAC, OGG, Opus, M4A and AIFF, with a quality of **High**, **Standard** or **Small**
 for the lossy formats (for example MP3 at 320, 192 or 128 kbps). Your last choice is remembered.
 
+The same menu also makes a **video** of any result (Speak, Redub, Design): MP4, MKV, WebM or MOV.
+
+- **Subtitles** (off by default) draw the spoken text at the **Bottom** or the **Top**. Results made since this
+  version know where each sentence is spoken; for older ones the times are estimated from the text and the pauses in
+  the audio, so nothing has to be transcribed. A redub made by an older version has no text and gets no subtitles.
+- **Pictures:** a black picture, or **Photos**. Photos change at even intervals (10 photos in a 60 s result: every
+  6 s); type another start time (seconds or m:ss) for any photo after the first. Each frame is 1920×1080: the photo
+  fills the frame blurred behind it and sits on top at its own shape. Phone photos are turned upright.
+- A video takes a few seconds: about 4 s for 6 minutes of speech with photos and subtitles.
+- A Redub result that is already a video keeps its own picture: the same container is copied, another one is converted
+  (re-encoded when its streams do not fit the new container), and subtitles burn the text in.
+
 ![The Export as menu](screenshots/usage-export.png)
 
 ### Example: a Ukrainian paragraph with a voice recorded in English
@@ -1162,8 +1174,8 @@ it.
   `outputs/redub_<date>_<time>.wav`, or in the format chosen with **Save as** in the Results header (shared with
   Speak, see [Results and export](#results-and-export)). For a video with **Output: Video with new voice**, also
   `outputs/redub_<date>_<time>.mp4` (or the source's container) next to it.
-- **Export as…** on a result converts its audio to WAV, MP3, FLAC, OGG, Opus, M4A or AIFF, as on Speak. For the video
-  use **Show in folder** and copy the file.
+- **Export as…** on a result converts its audio to WAV, MP3, FLAC, OGG, Opus, M4A or AIFF, or makes a video (MP4,
+  MKV, WebM, MOV), as on Speak. A result with a video exports that video, in another container when asked.
 - The **trash** button on a result in the Results list deletes it, after asking, exactly as on Speak: the saved file
   in `outputs` and its playback copy are removed and the row leaves the list. The original file you dropped is never
   touched.

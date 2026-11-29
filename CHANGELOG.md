@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **Export as makes a video of any result** (Speak, Redub, Design): MP4, MKV, WebM or MOV, on a black picture or
+  your photos (spread evenly or from start times you type; each photo fitted over a blurred copy of itself), with
+  optional subtitles at the bottom or the top. New results record where each sentence is spoken; for older ones the
+  times are estimated from the text in an instant. A redub that is already a video is copied or converted to the
+  container asked. It takes seconds: about 4 s for 6 minutes of speech. For programs: `video.export`,
+  `video.cancel`, and `formats.list`'s `export_video`.
 * **Redub fits the new speech to the original timing again with ffmpeg 8:** ffmpeg 8 lists its filters with two flag
   columns instead of three, so Mimvox found no time-stretch filter (rubberband, atempo) and a clip longer than
   its slot ran on past it.
