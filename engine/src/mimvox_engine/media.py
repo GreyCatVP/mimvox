@@ -428,7 +428,14 @@ def formats() -> dict[str, Any]:
             for e, k in (("wav", "WAV"), ("mp3", "MP3"), ("flac", "FLAC"), ("ogg", "OGG"), ("aiff", "AIFF"))
             if k in avail
         ]
-        return {"import": imp, "import_video": [], "export": exp, "qualities": list(QUALITIES), "ffmpeg": None}
+        return {
+            "import": imp,
+            "import_video": [],
+            "export": exp,
+            "export_video": [],
+            "qualities": list(QUALITIES),
+            "ffmpeg": None,
+        }
     imp, video = [], []
     for ext, (kind, dem, dec) in _IMPORT.items():
         if any(d in demuxers for d in dem) and any(d in decoders for d in dec):
@@ -436,7 +443,16 @@ def formats() -> dict[str, Any]:
             if kind == "video":
                 video.append(ext)
     exp = [f for f, spec in _EXPORT.items() if any(e in encoders for e in spec["encoders"])]
-    return {"import": imp, "import_video": video, "export": exp, "qualities": list(QUALITIES), "ffmpeg": version}
+    from . import videoexport
+
+    return {
+        "import": imp,
+        "import_video": video,
+        "export": exp,
+        "export_video": videoexport.containers(encoders),
+        "qualities": list(QUALITIES),
+        "ffmpeg": version,
+    }
 
 
 @method("formats.list")

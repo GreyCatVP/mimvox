@@ -96,7 +96,8 @@ Job events of audiobooks (`book.progress`, `book.chapter`, `book.done`, `book.pa
 
 Job events of the Redub feature (`redub.progress`, `redub.transcript`, `redub.done`, `redub.error`) are described in the
 [Redub](#redub-transcribe-convert-and-re-speak-a-file) section; `audio.export` and `formats.list` in
-[Audio formats](#audio-formats-import-and-export).
+[Audio formats](#audio-formats-import-and-export), and the events of a video export (`video.progress`, `video.done`,
+`video.error`) in [`video.export`](#videoexport--videocancel).
 
 ## runtime.toml (written by `tools/setup/setup.py`)
 
@@ -1203,10 +1204,12 @@ anything needing ffmpeg answers `not_ready`.
 (All lists are plain lower-case extension strings without a dot.)
 `{}` -> `{"import":["wav","mp3","m4a","aac","flac","ogg","opus","wma","aiff","mp4","mkv","mov","webm","avi"],
 "import_video":["mp4","mkv","mov","webm","avi"],"export":["wav","mp3","flac","ogg","opus","m4a","aiff"],
-"qualities":["high","standard","small"],"ffmpeg":"ffmpeg version ..."|null}`
+"export_video":["mp4","mkv","webm","mov"],"qualities":["high","standard","small"],"ffmpeg":"ffmpeg version ..."|null}`
 - The lists reflect what the found ffmpeg can demux/decode (`import`: lower-case extensions without a dot, `wma` appears
   only when the build has a WMA decoder) and encode (`export`). `import_video` is the subset that are video containers.
   Use it to fill file pickers; the engine ignores the extension when decoding (it probes the content).
+- `export_video`: the containers `video.export` can write, those this ffmpeg has a picture and a sound encoder for
+  (H.264 and AAC for mp4 / mkv / mov, VP9 or VP8 and Opus or Vorbis for webm); `[]` without ffmpeg.
 
 ### `audio.export`
 `{"path","format":"wav|mp3|flac|ogg|opus|m4a|aiff","dest"?:"<absolute file path>","quality"?:"high|standard|small"}` ->
@@ -1229,6 +1232,52 @@ anything needing ffmpeg answers `not_ready`.
   The file is mono or stereo as the source is; tags/cover art are dropped.
 - Errors: `bad_request` (unknown `format` / `quality`, relative or folder `dest`, `dest` equal to the source, unreadable
   source), `not_found`, `not_ready` (ffmpeg or the needed encoder missing).
+
+### `video.export` / `video.cancel`
+`{"path","dest","format":"mp4|mkv|webm|mov","subtitles":null|{"position":"bottom|top"},"images"?:[{"path","start"?}],
+"sidecar"?}` -> `{"job"}` at once, then events.
+- Makes a video of a result (a Speak take, a Redub result, a Design take). `path` is the result file: its audio, or the
+  video of a Redub result (`video_path`). `dest` is an absolute file path ending in `.<format>`; an existing file is
+  replaced (written to `<dest>.part-<pid>.<format>` first).
+- **Audio `path`**: a 1920x1080 picture over the sound. `images` empty or absent: black. Otherwise each picture fills
+  its time: none with `start`: evenly spaced (10 pictures in 60 s: one every 6 s); every one with `start` (seconds,
+  the first 0, ascending, each before the end): from its start to the next one's. A picture is drawn once, before
+  encoding: itself stretched to fill the frame and blurred as the background, and on top at its own aspect ratio,
+  fitted inside the frame and centred. The video has a frame where the picture or a subtitle changes and at least
+  one a second (variable frame rate), so only those frames are encoded: libx264 `veryfast` CRF 20 `stillimage`
+  (else libopenh264, else mpeg4) for mp4 / mkv / mov, libvpx-vp9 `realtime` `cpu-used` 8 CRF 32 (else libvpx) for
+  webm. Sound: AAC 192 kbps (mp4 / mkv / mov) or Opus 160 kbps (webm, else Vorbis q6) at 48 kHz, copied when the
+  result is already AAC (Opus for webm). The video lasts as long as the sound. Measured (16 threads): 10 min of speech
+  with two pictures and 150 subtitles: 2.9 s to mp4, 3.1 s to webm; 2.4 s to mp4 without subtitles.
+- **Video `path`** (`images` are ignored): the same container as `dest` and no subtitles: a plain file copy
+  (`copied:true`). Another container: the picture and the first audio track are remuxed (`-c copy`) when the
+  container takes their codecs, else re-encoded (H.264 / AAC for mp4 / mkv / mov, VP9 / Opus for webm, as above
+  without `stillimage`). With subtitles the picture is always re-encoded with them drawn in.
+- **Subtitles** (`subtitles` null: none). Drawn into the picture at the bottom or the top, as Redub draws them
+  (cues of at most two lines, ASS through ffmpeg's `subtitles` filter, see
+  [Video output](#video-output-output-keep_background) step 5). The text and its timings come from the result's
+  sidecar (`<name>.result.json` next to `path`) or the file `sidecar` names (a Design take's `take.json`):
+  1. `"segments":[{"start","end","text"}]` (seconds of the result file) when the sidecar has them: `source`
+     `"recorded"`;
+  2. else its `"text"`, split into sentences (at `. ! ? …` and the CJK stops, and at line ends) and laid over the
+     speech found in the sound (frames of 20 ms within 30 dB of the loud part, pauses under 0.3 s bridged): each
+     sentence gets its share of the speech by character count, and a break between sentences moves to a pause
+     within half a sentence of it: `source` `"estimated"` (instant, no transcription);
+  3. no text (a Redub result from before the text was kept): no subtitles, and `subtitle_note` says why.
+
+  An ffmpeg without libass draws none either, with a `subtitle_note`. The font follows the sidecar's `language`.
+- Events: `video.progress {"stage":"prepare|encode","pct"}` (`pct` 0-100 over the whole job: `prepare` (text,
+  timings and pictures) 0-10, `encode` 10-100, about once a second), then `video.done {"dest","duration_s","copied",
+  "subtitles":null|{"lines","source":"recorded|estimated"},"subtitle_note"?}` (`duration_s`: the written file's;
+  `subtitles` null when none were asked or none could be made) or `video.error {"code","message"}` (`cancelled`,
+  `bad_request` for a picture ffmpeg cannot read, `not_ready`, `internal`). A failed or cancelled export leaves no
+  new file at `dest`.
+- Errors at start: `bad_request` (`format`, `dest`, `subtitles`, `images` or a `start`; a `path` without audio),
+  `not_found` (`path`, a picture or `sidecar` missing), `not_ready` (no ffmpeg, or no encoder for `format`), `busy`
+  (another video export runs: one at a time).
+
+`video.cancel {"job"?}` -> `{"cancelled":bool}`: stops that export (without `job`: the one running); it ends with
+`video.error` `cancelled`. `cancelled` is false when no such export runs.
 
 ## Audiobooks (`text.import`, `book.*`)
 
