@@ -26,6 +26,7 @@ import gc
 import importlib.util
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -145,12 +146,40 @@ def _heartbeat(*_args):
         kit_worker.progress({"alive": True})
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?…。！？])\s+")
+
+
+def _cut_at_sentences():
+    """OmniVoice reads text over 30 s in pieces cut at any punctuation, commas too. Pieces end at sentence ends; only a
+    sentence over two pieces long is cut inside."""
+    try:
+        import omnivoice.models.omnivoice as ovm
+    except ImportError:
+        return
+    library = getattr(ovm, "chunk_text_punctuation", None)
+    if library is None or getattr(library, "by_sentence", False):
+        return
+
+    def by_sentence(text, chunk_len, min_chunk_len=None):
+        pieces = []
+        for s in _SENTENCE_END.split(text.strip()):
+            if pieces and len(pieces[-1]) + 1 + len(s) <= chunk_len:
+                pieces[-1] += " " + s
+            else:
+                pieces.append(s)
+        return [p for c in pieces for p in (library(c, chunk_len, min_chunk_len) if len(c) > 2 * chunk_len else [c])]
+
+    by_sentence.by_sentence = True
+    ovm.chunk_text_punctuation = by_sentence
+
+
 def op_load(_req=None):
     if _state["model"] is not None:
         return {"load_s": 0.0, "device": _state["device"], "vram_gb": _vram_gb()}
     _check_ram()
     from omnivoice import OmniVoice
 
+    _cut_at_sentences()
     t0 = time.time()
     dev = _device()
     if dev == "cuda":

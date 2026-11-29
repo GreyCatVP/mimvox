@@ -338,3 +338,20 @@ def test_silence_is_left_as_it_is(tmp_path):
     clip = tmp_path / "voice.wav"
     sf.write(clip, np.zeros(48000, np.float32), 48000)
     assert design.level(clip, -23.0) is None
+
+
+def _speech_with_pauses(sr, hum=None):
+    rng = np.random.default_rng(1)
+    t = np.arange(sr * 12) / sr
+    speech = rng.normal(0, 0.1, len(t)).astype(np.float32) * (np.sin(2 * np.pi * 0.25 * t) > 0)
+    noise = rng.normal(0, 0.0005, len(t)).astype(np.float32)
+    if hum is not None:
+        noise += 0.003 * np.sin(2 * np.pi * hum * t).astype(np.float32)
+    return speech + noise
+
+
+def test_a_voxcpm_hum_stands_out_of_the_pauses(tmp_path):
+    clean, humming = tmp_path / "clean.wav", tmp_path / "hum.wav"
+    sf.write(clean, _speech_with_pauses(48000), 48000)
+    sf.write(humming, _speech_with_pauses(48000, hum=800.0), 48000)
+    assert design.hum_db(clean) < design.HUM_DB <= design.hum_db(humming)

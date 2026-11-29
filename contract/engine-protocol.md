@@ -369,8 +369,9 @@ language, e.g. when the first texts read into a still empty voice are in another
   converter brings its timbre back when installed), as `tts.generate` reads Ukrainian; `path` is that reading.
 - Before VoxCPM2's first load for a design, the other idle workers stop: loading beside them ran out of VRAM.
 - Whisper checks each OmniVoice take: it hears one stretch of a long take, matched against the part of `text` it fits best; one that matches less than 60 % (OmniVoice now and then makes only hiss)
-  is made again, up to 3 times; `clear` says whether the kept take passed. VoxCPM2 takes are not checked (`clear`
-  `null`): it has not made such takes, and beside it Whisper has no room on a 12 GB card (28 s a take on the CPU).
+  is made again, up to 3 times; `clear` says whether the kept take passed. VoxCPM2 takes are not heard (`clear`
+  `null`): beside it Whisper has no room on a 12 GB card. A VoxCPM2 take that hums (a band of its pauses, usually near
+  800 Hz, 10 dB or more over its neighbours) is made again, up to 3 times.
 - It holds the one generation slot while it works: `tts.generate`, books and Redub are refused with `busy` ("Design
   is making a voice") meanwhile, as it is while they run.
 - Errors: `bad_request` (another model, a language the model does not speak, empty text, an OmniVoice term it does

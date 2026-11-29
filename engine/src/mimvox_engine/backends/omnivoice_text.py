@@ -35,9 +35,40 @@ def _words(n, lang, **kw):
     if _n2w is None:
         return str(n)
     try:
-        return _n2w(n, lang=lang, **kw)
+        # num2words writes "eight thousand, eight hundred": the comma made a pause, and a place to cut the text.
+        return _n2w(n, lang=lang, **kw).replace(",", "")
     except (NotImplementedError, OverflowError, ValueError, TypeError, KeyError, AttributeError):
         return str(n)
+
+
+_RANGE_WORDS = {
+    "en": ("", "to"),
+    "uk": ("від", "до"),
+    "ru": ("от", "до"),
+    "be": ("ад", "да"),
+    "pl": ("od", "do"),
+    "cs": ("", "až"),
+    "sk": ("", "až"),
+    "de": ("", "bis"),
+    "nl": ("", "tot"),
+    "fr": ("", "à"),
+    "es": ("", "a"),
+    "it": ("", "a"),
+    "pt": ("", "a"),
+    "sv": ("", "till"),
+    "da": ("", "til"),
+    "no": ("", "til"),
+}
+_RANGE = re.compile(r"(\d)\s*[–—]\s*(\d)")
+
+
+def _ranges(text, lang):
+    """8–15 is read "eight fifteen" by every model; spoken it is "eight to fifteen"."""
+    words = _RANGE_WORDS.get(lang)
+    if words is None:
+        return text
+    before, between = words
+    return _RANGE.sub(lambda m: f"{before} {m.group(1)} {between} {m.group(2)}".lstrip(), text)
 
 
 def _int(s):
@@ -63,7 +94,7 @@ def _n2w_lang(lang):
 def normalize(text, lang):
     lang = (lang or "").lower()
     text = _stress.user_marks(unicodedata.normalize("NFC", text), lang)
-    text = _SPACES.sub(" ", text)
+    text = _ranges(_SPACES.sub(" ", text), lang)
     if lang == "uk":
         return _stress.auto(_uk(text), lang)
     if lang == "en":
