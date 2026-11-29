@@ -1211,8 +1211,8 @@ A video keeps its picture (unless Black or photos replace it), encoded again wit
 in its own container. An audio file, or a video with photos, gets a 1920x1080 picture with the words on it, on black or
 over your photos.
 
-Redub remembers what you were working on: the file, the transcript with your edits, its language and the photos come
-back after the app restarts (unless the file has been moved or deleted). The sound is also saved as the result's audio, in the
+Redub remembers what you were working on: the file, each mode's transcript with your edits (switching modes keeps
+them apart), its language and the photos come back after the app restarts (unless the file has been moved or deleted). The sound is also saved as the result's audio, in the
 **Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
 subtitled videos yet* before the first one); each row says *Subtitled* and has **Result** (the video plays over the player bar) and
 **Export as…**, as other video results do.

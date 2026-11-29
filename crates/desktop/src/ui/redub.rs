@@ -282,6 +282,8 @@ pub struct RedubState {
     transcript_translated: bool,
     prefs_loaded: bool,
     prefs_dirty: bool,
+    /// The transcripts of the other modes, each kept as it was left.
+    others: Vec<(RedubMode, ModeText)>,
     /// Fingerprint of the session last saved; `None` until the saved one is read at start.
     session: Option<u64>,
     job: Job,
@@ -318,6 +320,7 @@ impl Default for RedubState {
             transcript_translated: false,
             prefs_loaded: false,
             prefs_dirty: false,
+            others: Vec::new(),
             session: None,
             job: Job::Idle,
             history: Vec::new(),
@@ -372,6 +375,33 @@ impl RedubState {
     }
 }
 
+/// A mode's transcript, put aside while another mode is chosen.
+#[derive(Default)]
+struct ModeText {
+    segments: Vec<Seg>,
+    reviewing: bool,
+    lang: Option<String>,
+    from: Option<String>,
+    translated: bool,
+}
+
+impl RedubState {
+    fn take_text(&mut self) -> ModeText {
+        ModeText {
+            segments: std::mem::take(&mut self.segments),
+            reviewing: std::mem::take(&mut self.reviewing),
+            lang: self.transcript_lang.take(),
+            from: self.transcript_from.take(),
+            translated: std::mem::take(&mut self.transcript_translated),
+        }
+    }
+
+    fn put_text(&mut self, t: ModeText) {
+        (self.segments, self.reviewing, self.transcript_lang, self.transcript_from, self.transcript_translated) =
+            (t.segments, t.reviewing, t.lang, t.from, t.translated);
+    }
+}
+
 /// The file, its transcript as edited and the photos, so the tab comes back as it was left after a restart.
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 #[serde(default)]
@@ -386,6 +416,50 @@ struct Session {
     photos_fade: bool,
     photos_black: bool,
     photos: Vec<(PathBuf, String)>,
+    /// The other modes' transcripts, by mode.
+    others: Vec<(String, SavedText)>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+#[serde(default)]
+struct SavedText {
+    segments: Vec<SavedSeg>,
+    reviewing: bool,
+    language: Option<String>,
+    from: Option<String>,
+    translated: bool,
+}
+
+fn saved_segs(segments: &[Seg]) -> Vec<SavedSeg> {
+    segments
+        .iter()
+        .map(|g| SavedSeg {
+            start: g.start,
+            end: g.end,
+            source: g.source.clone(),
+            text: g.edit.text.clone(),
+            words: g.words.clone(),
+        })
+        .collect()
+}
+
+fn segs_from(saved: Vec<SavedSeg>, next: &mut u64) -> Vec<Seg> {
+    saved
+        .into_iter()
+        .map(|g| {
+            *next += 1;
+            Seg {
+                key: *next,
+                start: g.start,
+                end: g.end,
+                source: g.source,
+                edit: TextEdit::new(&g.text),
+                words: g.words,
+                times: stamps(g.start, g.end),
+                heard: None,
+            }
+        })
+        .collect()
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Default)]
@@ -406,17 +480,7 @@ fn session(r: &RedubState) -> Option<Session> {
     let f = r.file.as_ref()?;
     Some(Session {
         file: f.path.clone(),
-        segments: r
-            .segments
-            .iter()
-            .map(|g| SavedSeg {
-                start: g.start,
-                end: g.end,
-                source: g.source.clone(),
-                text: g.edit.text.clone(),
-                words: g.words.clone(),
-            })
-            .collect(),
+        segments: saved_segs(&r.segments),
         reviewing: r.reviewing,
         language: r.transcript_lang.clone(),
         from: r.transcript_from.clone(),
@@ -425,6 +489,20 @@ fn session(r: &RedubState) -> Option<Session> {
         photos_fade: r.photos.fade,
         photos_black: r.photos.black,
         photos: r.photos.list.iter().map(|p| (p.path.clone(), p.start.text.clone())).collect(),
+        others: r
+            .others
+            .iter()
+            .map(|(m, t)| {
+                let text = SavedText {
+                    segments: saved_segs(&t.segments),
+                    reviewing: t.reviewing,
+                    language: t.lang.clone(),
+                    from: t.from.clone(),
+                    translated: t.translated,
+                };
+                (mode_key(*m).to_owned(), text)
+            })
+            .collect(),
     })
 }
 
@@ -436,29 +514,25 @@ fn restore_session(r: &mut RedubState, saved: Session) -> bool {
     let name =
         saved.file.file_name().map_or_else(|| saved.file.display().to_string(), |n| n.to_string_lossy().into_owned());
     r.file = Some(Source { path: saved.file, name, probe: Probe::Pending, prepared: false });
-    r.segments = saved
-        .segments
-        .into_iter()
-        .map(|g| {
-            r.next_seg += 1;
-            Seg {
-                key: r.next_seg,
-                start: g.start,
-                end: g.end,
-                source: g.source,
-                edit: TextEdit::new(&g.text),
-                words: g.words,
-                times: stamps(g.start, g.end),
-                heard: None,
-            }
-        })
-        .collect();
+    r.segments = segs_from(saved.segments, &mut r.next_seg);
     r.reviewing = saved.reviewing && !r.segments.is_empty();
     r.transcript_lang = saved.language;
     r.transcript_from = saved.from;
     r.transcript_translated = saved.translated;
     r.photos.restore(saved.photos_on, saved.photos.into_iter().filter(|(p, _)| p.is_file()).collect());
     (r.photos.fade, r.photos.black) = (saved.photos_fade, saved.photos_black);
+    for (key, t) in saved.others {
+        let Some(mode) = mode_from_key(&key).filter(|m| *m != r.mode) else { continue };
+        let segments = segs_from(t.segments, &mut r.next_seg);
+        let text = ModeText {
+            reviewing: t.reviewing && !segments.is_empty(),
+            segments,
+            lang: t.language,
+            from: t.from,
+            translated: t.translated,
+        };
+        r.others.push((mode, text));
+    }
     true
 }
 
@@ -473,6 +547,13 @@ fn fingerprint(r: &RedubState) -> u64 {
         .hash(&mut h);
     for p in &r.photos.list {
         (&p.path, &p.start.text).hash(&mut h);
+    }
+    r.photos.black.hash(&mut h);
+    for (m, t) in &r.others {
+        (mode_key(*m), t.reviewing, &t.lang, t.segments.len()).hash(&mut h);
+        for g in &t.segments {
+            (g.start.to_bits(), g.end.to_bits(), &g.edit.text).hash(&mut h);
+        }
     }
     h.finish()
 }
@@ -1050,6 +1131,7 @@ pub fn set_file(s: &mut AppState, path: PathBuf) {
     r.file = Some(Source { path, name, probe: Probe::Pending, prepared: false });
     r.photos.clear();
     r.clear_text();
+    r.others.clear();
     r.result = None;
     r.error = None;
 }
@@ -1064,6 +1146,7 @@ fn clear_file(s: &mut AppState) {
     r.file = None;
     r.photos.clear();
     r.clear_text();
+    r.others.clear();
     r.result = None;
     r.error = None;
 }
@@ -1096,8 +1179,14 @@ fn set_mode(s: &mut AppState, mode: RedubMode) {
         return;
     }
     s.redub.fold = None;
-    if s.redub.mode != mode && (s.redub.reviewing || mode == RedubMode::Dub) {
-        s.redub.clear_text();
+    let r = &mut s.redub;
+    if r.mode != mode {
+        let left = r.take_text();
+        let back = r.others.iter().position(|(m, _)| *m == mode).map(|i| r.others.remove(i).1).unwrap_or_default();
+        if !left.segments.is_empty() {
+            r.others.push((r.mode, left));
+        }
+        r.put_text(back);
     }
     s.redub.mode = mode;
     s.redub.error = None;
@@ -3567,6 +3656,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_mode_keeps_its_own_transcript() {
+        let mut s = AppState::default();
+        s.redub.mode = RedubMode::Subtitles;
+        s.redub.segments = segs_from(vec![SavedSeg { text: "mine".into(), end: 1.0, ..Default::default() }], &mut 0);
+        s.redub.transcript_lang = Some("zh".into());
+        set_mode(&mut s, RedubMode::Respeak);
+        assert!(s.redub.segments.is_empty() && s.redub.transcript_lang.is_none());
+        set_mode(&mut s, RedubMode::Dub);
+        set_mode(&mut s, RedubMode::Subtitles);
+        assert_eq!(s.redub.segments[0].edit.text, "mine");
+        assert_eq!(s.redub.transcript_lang.as_deref(), Some("zh"));
+        assert!(s.redub.others.is_empty());
+    }
+
+    #[test]
     fn a_session_comes_back_with_its_file_transcript_and_photos() {
         let dir = std::env::temp_dir().join(format!("mimvox-redub-session-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -3589,6 +3693,8 @@ mod tests {
             heard: None,
         }];
         r.photos.restore(true, vec![(photo.clone(), "0:12".into())]);
+        let other = segs_from(vec![SavedSeg { text: "other".into(), end: 1.0, ..Default::default() }], &mut r.next_seg);
+        r.others.push((RedubMode::Subtitles, ModeText { segments: other, ..Default::default() }));
         let text = serde_json::to_string(&session(&r).unwrap()).unwrap();
 
         let mut back = RedubState::default();
@@ -3598,6 +3704,8 @@ mod tests {
         assert_eq!(back.segments[0].words, r.segments[0].words);
         assert_eq!(back.transcript_lang.as_deref(), Some("uk"));
         assert!(back.photos.on && back.photos.list[0].start.text == "0:12");
+        assert_eq!(back.others[0].0, RedubMode::Subtitles);
+        assert_eq!(back.others[0].1.segments[0].edit.text, "other");
         assert_eq!(
             fingerprint(&back),
             fingerprint(&{
