@@ -69,6 +69,8 @@ _REMUX: dict[str, tuple[set[str] | None, set[str] | None]] = {
 _FASTSTART = {"mp4", "mov"}
 _STILL = ["-r", "1000", "-f", "yuv4mpegpipe"]  # the concat demuxer times a still in its rate: 1/25 s steps by default
 
+_NO_LIBASS = "This ffmpeg build cannot draw subtitles (it has no libass)."
+
 _running: set[str] = set()
 
 Encoder = tuple[str, list[str]]
@@ -378,7 +380,7 @@ def _read_side(path: Path) -> dict[str, Any]:
 def subtitle_cues(req: Request) -> Subs:
     """Blocking. Recorded segments first, else an estimate from the text over the speech found in the sound."""
     if "subtitles" not in media._ffmpeg_filters():
-        return Subs([], None, "This ffmpeg build cannot draw subtitles (it has no libass).", None)
+        return Subs([], None, _NO_LIBASS, None)
     side = _read_side(req.sidecar or results.sidecar_path(req.path))
     language = next((v for v in (side.get("language"), side.get("to")) if isinstance(v, str) and v), None)
     lines, source = recorded(side, req.duration), "recorded"
@@ -390,6 +392,40 @@ def subtitle_cues(req: Request) -> Subs:
     if not items:
         return Subs([], None, "This result has no saved text, so the video has no subtitles.", language)
     return Subs(items, source, None, language)
+
+
+def given_cues(lines: list[subtitles.Line], language: str | None) -> Subs:
+    """Blocking. Cues of lines given with their times."""
+    if "subtitles" not in media._ffmpeg_filters():
+        return Subs([], None, _NO_LIBASS, language)
+    items = subtitles.cues(lines)
+    if not items:
+        return Subs([], None, "No line has a length, so the video has no subtitles.", language)
+    return Subs(items, "given", None, language)
+
+
+def own_format(path: Path, is_video: bool) -> str:
+    """Blocking. A video keeps its container (MKV for one this export cannot write); a sound file gets an MP4."""
+    own = _container(path)
+    fmt = (own if own in FORMATS else "mkv") if is_video else "mp4"
+    media.require_ffmpeg()
+    if fmt not in containers(media._ffmpeg_lists()[2]):
+        raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
+    return fmt
+
+
+def audio_offset(path: Path) -> float:
+    """Blocking. Where the first audio sample sits in the timeline ffmpeg writes (the file's start is moved to 0)."""
+    exe = media.ffprobe_path()
+    if exe is None:
+        return 0.0
+    cmd = [exe, "-v", "error", "-select_streams", "a:0", "-show_entries", "format=start_time:stream=start_time"]
+    res = media._run([*cmd, "-of", "json", path], 60)
+    try:
+        info = json.loads(res.stdout.decode("utf-8", errors="replace"))
+        return max(float(info["streams"][0]["start_time"]) - float(info["format"]["start_time"]), 0.0)
+    except (ValueError, KeyError, IndexError, TypeError):
+        return 0.0
 
 
 def request(params: dict[str, Any]) -> Request:
@@ -555,6 +591,22 @@ async def _from_video(req: Request, part: Path, ass: Path | None, progress: Prog
     return False
 
 
+async def make(req: Request, work: Path, part: Path, subs: Subs, progress: Progress) -> bool:
+    """Writes ``req.dest`` with ``subs`` burned in (none without ``req.position``); True when the file was copied as it
+    is."""
+    ass = None
+    if subs.cues and req.position is not None:
+        width, height = await aio.run_io(video.picture_size, req.path) if req.is_video else (WIDTH, HEIGHT)
+        ass = work / "subtitles.ass"
+        doc = subtitles.ass(subs.cues, width, height, req.position, subs.language)
+        await aio.run_io(ass.write_text, doc, "utf-8")
+    progress("prepare", 30)
+    if req.is_video:
+        return await _from_video(req, part, ass, progress)
+    await _slideshow(req, work, part, subs, ass, progress)
+    return False
+
+
 async def _run(ctx: Context, job: str, req: Request) -> None:
     work = config.data_dir(ctx).tmp / f"video_{job}"
     part = req.dest.with_name(f"{req.dest.name}.part-{os.getpid()}.{req.fmt}")
@@ -573,20 +625,10 @@ async def _run(ctx: Context, job: str, req: Request) -> None:
         progress("prepare", 0)
         await aio.run_io(work.mkdir, parents=True, exist_ok=True)
         await aio.run_io(req.dest.parent.mkdir, parents=True, exist_ok=True)
-        subs, ass = Subs([], None, None, None), None
+        subs = Subs([], None, None, None)
         if req.position is not None:
             subs = await aio.run_io(subtitle_cues, req)
-            if subs.cues:
-                width, height = await aio.run_io(video.picture_size, req.path) if req.is_video else (WIDTH, HEIGHT)
-                ass = work / "subtitles.ass"
-                doc = subtitles.ass(subs.cues, width, height, req.position, subs.language)
-                await aio.run_io(ass.write_text, doc, "utf-8")
-        progress("prepare", 30)
-        copied = False
-        if req.is_video:
-            copied = await _from_video(req, part, ass, progress)
-        else:
-            await _slideshow(req, work, part, subs, ass, progress)
+        copied = await make(req, work, part, subs, progress)
         try:
             duration = float((await aio.run_io(media.probe, req.dest))["duration_s"]) or req.duration
         except EngineError:

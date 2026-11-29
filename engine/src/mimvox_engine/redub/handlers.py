@@ -13,7 +13,22 @@ from typing import Any
 
 import numpy as np
 
-from .. import accent, aio, backends, config, dubmix, media, reflang, results, rvc, speech, tts, voices, zsvc
+from .. import (
+    accent,
+    aio,
+    backends,
+    config,
+    dubmix,
+    media,
+    reflang,
+    results,
+    rvc,
+    speech,
+    tts,
+    videoexport,
+    voices,
+    zsvc,
+)
 from .. import audio_util as au
 from ..registry import Context, EngineError, method
 from . import langs, render, subtitles, transcribe, video
@@ -256,10 +271,10 @@ async def redub_transcribe(ctx: Context, params: dict[str, Any]) -> dict[str, An
     return {"job": _reg_job(ctx, work, speech_job=True)}
 
 
-def _segments(params: dict[str, Any]) -> list[dict[str, Any]]:
+def _segments(params: dict[str, Any], mode: str = "respeak") -> list[dict[str, Any]]:
     raw = params.get("segments")
     if not isinstance(raw, list) or not raw:
-        raise EngineError("bad_request", "respeak needs 'segments' (run redub.transcribe first)")
+        raise EngineError("bad_request", f"{mode} needs 'segments' (run redub.transcribe first)")
     if len(raw) > MAX_SEGMENTS:
         raise EngineError("bad_request", f"too many segments (limit {MAX_SEGMENTS})")
     out = []
@@ -698,8 +713,10 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     path = await aio.run_io(_path, params)
     data = config.data_dir(ctx)
     mode = params.get("mode")
+    if mode == "subtitles":
+        return await _subtitles_only(ctx, data, path, params)
     if mode not in ("convert", "respeak"):
-        raise EngineError("bad_request", '\'mode\' must be "convert" or "respeak"')
+        raise EngineError("bad_request", '\'mode\' must be "convert", "respeak" or "subtitles"')
     # A reviewed Translate & dub finishes as a respeak that the app still calls a dub.
     result_mode = "dub" if mode == "respeak" and params.get("result_mode") == "dub" else mode
     voice = await aio.run_io(_Voice, ctx, data, params)
@@ -841,3 +858,101 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
 
     start = {**choice.fields(), **await voice.ref_fields(choice, lang)} if mode == "respeak" else {}
     return {"job": _reg_job(ctx, work, speech_job=separate), **start}
+
+
+def _source(path: Path) -> tuple[dict[str, Any], str]:
+    """Blocking: (the probe, the video container)."""
+    info = media.probe(path)
+    if not info["has_audio"] or float(info["duration_s"] or 0) < 0.2:
+        raise EngineError("bad_request", "This file has no usable audio.")
+    return info, videoexport.own_format(path, bool(info["has_video"]))
+
+
+def _decode_source(path: Path, channels: int) -> np.ndarray:
+    track = media.decode_pcm(path, render.SR, channels=1 if channels == 1 else 2)
+    if track.shape[-1] < render.SR * 0.2:
+        raise EngineError("bad_request", "This file has no usable audio.")
+    return track
+
+
+async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params: dict[str, Any]) -> dict[str, Any]:
+    segs = _segments(params, "subtitles")
+    position = params.get("subtitle_position") or "bottom"
+    if position not in video.POSITIONS:
+        raise EngineError("bad_request", '\'subtitle_position\' must be "bottom" or "top"')
+    lang = _language(params, "language") or langs.script_language_guess(" ".join(s["text"] for s in segs))
+    out_fmt = await aio.run_io(media.output_format, params)
+    info, fmt = await aio.run_io(_source, path)
+    lines = [(s["start"], s["end"], s["text"]) for s in segs]
+    is_video = bool(info["has_video"])
+
+    async def work(job: str, finish: Any) -> None:
+        t0 = time.time()
+        workdir = data.tmp / job
+        await aio.run_io(workdir.mkdir, parents=True, exist_ok=True)
+        emit = transcribe.Emit(ctx, job, ranges([("subtitles", 3.0), ("encode", 85.0), ("save", 12.0)]))
+
+        def progress(stage: str, pct: float) -> None:
+            emit.stage("subtitles" if stage == "prepare" else "encode", pct)
+
+        try:
+            emit.stage("subtitles", 0)
+            shift = await aio.run_io(videoexport.audio_offset, path) if is_video else 0.0
+            subs = await aio.run_io(videoexport.given_cues, [(a + shift, b + shift, t) for a, b, t in lines], lang)
+            req = videoexport.Request(
+                path,
+                workdir / f"video.{fmt}",
+                fmt,
+                position,
+                [],
+                [],
+                None,
+                float(info["duration_s"]),
+                is_video,
+                str(info["codec"]),
+            )
+            await videoexport.make(req, workdir, workdir / f"video.part.{fmt}", subs, progress)
+            emit.stage("save", 0)
+            track = await aio.run_io(_decode_source, path, int(info.get("channels") or 0))
+            saved = await aio.run_io(media.save_result, data, track, render.SR, "redub_", out_fmt, (fmt,))
+            dest = Path(saved["path"]).with_suffix("." + fmt)
+            await aio.run_io(shutil.move, req.dest, dest)
+            emit.stage("save", 100)
+            duration = au.duration_s(track, render.SR)
+            elapsed = round(time.time() - t0, 2)
+            log.info("job %s (subtitles): %.1fs in %.1fs -> %s", job, duration, elapsed, dest)
+            await aio.run_io(
+                results.record,
+                saved,
+                {
+                    "kind": "redub",
+                    "mode": "subtitles",
+                    "source_name": path.name,
+                    "language": lang,
+                    "duration_s": duration,
+                    "elapsed_s": elapsed,
+                    "video_path": dest,
+                    "segments": results.segments(lines),
+                },
+            )
+            done = {
+                **saved,
+                "duration_s": duration,
+                "elapsed_s": elapsed,
+                "mode": "subtitles",
+                "language": lang,
+                "timings_s": emit.timings(),
+                "output": "video",
+                "video_path": dest,
+                "subtitles_burned": bool(subs.cues),
+                "subtitle_lines": len(subs.cues),
+                "segments": segs,
+            }
+            if subs.note:
+                done["subtitle_note"] = subs.note
+            finish("redub.done", done)
+        finally:
+            await aio.run_io(shutil.rmtree, workdir, ignore_errors=True)
+
+    # ffmpeg only: the speech worker keeps its GPU memory.
+    return {"job": _reg_job(ctx, work, speech_job=True)}

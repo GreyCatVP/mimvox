@@ -844,12 +844,14 @@ pair is removed so that Applio picks the older valid one. At most 4 epochs of wo
   then a rename; a failure is logged and the result kept), so the result comes back after a restart (`outputs.list`):
   `{"version":1,"created":<unix s>,"kind":"speak|redub","voice_id","voice_name","language","accent","duration_s",
   "elapsed_s","format","path","video_path"}` plus, for Speak, `"text"` (the whole text), and for Redub `"mode"`
-  (`dub` | `convert` | `respeak`; a `redub.render` with `"result_mode":"dub"` records `dub`), `"source_name"` (the
-  source file's name), `"to"` (the language spoken: a dub's target, a respeak's text language) and `"language"` (a
-  dub: the detected source language; a respeak: the text language; a convert: `null`). Speak, dub and respeak results
-  also record `"segments":[{"start","end","text"}, ...]`: where each spoken piece sits in the saved file, in seconds
-  rounded to 3 decimals (Speak: each synthesized segment, the pause after it excluded; dub / respeak: each clip as
-  placed in the final track, its spoken text). A convert has no text and no `segments`, nor has a sidecar written
+  (`dub` | `convert` | `respeak` | `subtitles`; a `redub.render` with `"result_mode":"dub"` records `dub`),
+  `"source_name"` (the source file's name), `"to"` (the language spoken: a dub's target, a respeak's text language)
+  and `"language"` (a dub: the detected source language; a respeak or subtitles: the text language; a convert:
+  `null`). A subtitles result has no voice: no `voice_id`, `voice_name`, `accent` or `to`. Speak, dub, respeak
+  and subtitles results also record `"segments":[{"start","end","text"}, ...]`: where each spoken piece sits in the
+  saved file, in seconds rounded to 3 decimals (Speak: each synthesized segment, the pause after it excluded; dub /
+  respeak: each clip as placed in the final track, its spoken text; subtitles: the lines given, at their times in the
+  source). A convert has no text and no `segments`, nor has a sidecar written
   before the field existed. `outputs.list` does not return them. `path` / `video_path` are the
   absolute paths at save time; `outputs.list` uses the files found next to the sidecar, so a moved data folder still
   works. `outputs.delete` deletes the sidecar with its result.
@@ -1657,10 +1659,31 @@ importable format, also video) and convert it themselves: the app never has to.
   with `bad_request` ("No speech was found in this file."), `cancelled`, `not_ready`, `internal`.
 
 ### `redub.render`
-`{"voice_id","path","mode":"convert|respeak","segments"?:[{"start","end","text"}],"language"?:"uk","translated"?:false,
+`{"voice_id","path","mode":"convert|respeak|subtitles","segments"?:[{"start","end","text"}],"language"?:"uk","translated"?:false,
 "voice_match":1.0,"expressiveness":0.8,"quality":"best","speed":1.0,"timing"?:"keep","output_format"?:"wav",
 "output"?:"audio","keep_background"?:false,"subtitles"?:false,"subtitle_position"?:"bottom","result_mode"?:"dub",
 "model"?:"auto"}` -> `{"job"}`
+- `subtitles` (Subtitles only): `{"path","mode":"subtitles","segments":[{"start","end","text"}],"language"?,
+  "subtitle_position"?:"bottom","output_format"?:"wav"}` -> `{"job"}`. Nothing is spoken and no model is used, only
+  ffmpeg: `voice_id` and the other voice, `output`, `keep_background` and `subtitles` parameters are ignored. `segments`
+  are the edited transcript, times in the source, checked as for `respeak`; `language` (`"auto"` or a code, as
+  from `redub.transcribe`; absent or `auto`: guessed from the text's script, else `null`) picks the CJK font and is
+  recorded; `subtitle_position` is `bottom` (default) or `top`, else `bad_request`. The lines become cues and
+  ASS as in step 5 of [Video output](#video-output-output-keep_background), shifted by where the source's first audio
+  sample sits (its start time minus the file's), and are burned in by the `video.export` code: a source with a
+  picture is re-encoded with them (main picture `0:V:0` only, sound copied when the container takes its codec,
+  else encoded as in `video.export`) in its own container (`mp4`, `mov`, `mkv`, `webm`; another one is written
+  as `mkv`); an audio-only source gets a black 1920x1080 MP4 (a still repeated each second and at every cue change,
+  H.264, its sound copied when AAC, else AAC 192 kbps). No subtitle track is added. Without libass the video is
+  written without text (copied as it is when the container is its own) and `subtitle_note` says why. The source's
+  sound (44.1 kHz, mono or stereo as the source) is saved as the audio result in `output_format` with the video next
+  to it under the same name; nothing reaches `outputs` before the video is done, so a cancel or an error leaves no
+  result. Events: `redub.progress {"stage":"subtitles|encode|save","pct"}` (shares 3, 85, 12; `encode` follows
+  ffmpeg's progress), then `redub.done {"path","path_play","format","duration_s","elapsed_s","mode":"subtitles",
+  "language","timings_s","output":"video","video_path","subtitles_burned","subtitle_lines","subtitle_note"?,
+  "segments"}` (`segments` as sent, cleaned and sorted) or `redub.error`. Errors at start: `bad_request` (segments,
+  position, language, a file without usable audio), `not_found`, `not_ready` (no ffmpeg, or no encoder for the
+  container; `output_format` not writable), `busy`; it takes the one job slot like the other renders.
 - `result_mode: "dub"` (with `respeak`) only changes what the result's sidecar records: the finish of a reviewed
   Translate & dub is a respeak the app lists as a dub.
 - `convert`: the voice's RVC model is run over the **whole source** (voice, noise and music alike) in chunks of about
@@ -1740,7 +1763,8 @@ importable format, also video) and convert it themselves: the app never has to.
      edits the translation -> `redub.render` (`mode:"respeak"`, `translated:true`, `target_language`);
   3. same-language re-speak: `redub.transcribe` -> edit -> `redub.render` (`mode:"respeak"`, `language` from the transcript;
      any language the speech model speaks);
-  4. `redub.render` with `mode: "convert"` straight away.
+  4. `redub.render` with `mode: "convert"` straight away;
+  5. subtitles only: `redub.transcribe` -> edit -> `redub.render` (`mode:"subtitles"`, `language` from the transcript).
 - **App side.** Translate & dub has "From" (Auto-detect or a language) and "To" (default English) language pickers with
   the engine's `languages`; Re-speak has "Spoken language" and "Translate the transcript" with "To". With both
   translators installed (`hello` `translators`) Translate & dub also offers "Translation quality: Better (1.3B) /

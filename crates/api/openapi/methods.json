@@ -2408,7 +2408,8 @@
                   "enum": [
                     "dub",
                     "convert",
-                    "respeak"
+                    "respeak",
+                    "subtitles"
                   ]
                 },
                 "source_name": {
@@ -3049,8 +3050,8 @@
     },
     {
       "name": "redub.render",
-      "summary": "Convert or re-speak a file in a voice",
-      "description": "convert runs the voice's RVC model over the source (trained voice only); respeak speaks the given segments at their times. Ends with redub.done or redub.error. Errors at start: bad_request, not_found, not_ready, busy.",
+      "summary": "Convert, re-speak or subtitle a file",
+      "description": "convert runs the voice's RVC model over the source (trained voice only); respeak speaks the given segments at their times; subtitles burns the given segments into the picture (a black one for a sound file) with the original sound, no voice. Ends with redub.done or redub.error. Errors at start: bad_request, not_found, not_ready, busy.",
       "job": true,
       "events": [
         "redub.progress",
@@ -3062,7 +3063,7 @@
         "properties": {
           "voice_id": {
             "type": "string",
-            "description": "Voice to use"
+            "description": "Voice to use (convert, respeak; ignored by subtitles)"
           },
           "path": {
             "type": "string",
@@ -3070,15 +3071,16 @@
           },
           "mode": {
             "type": "string",
-            "description": "convert or respeak",
+            "description": "convert, respeak or subtitles",
             "enum": [
               "convert",
-              "respeak"
+              "respeak",
+              "subtitles"
             ]
           },
           "segments": {
             "type": "array",
-            "description": "Segments to speak (respeak; at most 5000)",
+            "description": "Segments to speak (respeak) or to show (subtitles); at most 5000",
             "items": {
               "type": "object",
               "properties": {
@@ -3104,7 +3106,7 @@
           },
           "language": {
             "type": "string",
-            "description": "Language of the transcript (respeak)"
+            "description": "Language of the transcript (respeak, subtitles)"
           },
           "translated": {
             "type": "boolean",
@@ -3199,7 +3201,7 @@
           },
           "subtitle_position": {
             "type": "string",
-            "description": "Where burned subtitles go",
+            "description": "Where burned subtitles go (output video, or mode subtitles)",
             "enum": [
               "bottom",
               "top"
@@ -3224,7 +3226,6 @@
           }
         },
         "required": [
-          "voice_id",
           "path",
           "mode"
         ]
@@ -7440,7 +7441,9 @@
               "speak",
               "mix",
               "save",
-              "mux"
+              "mux",
+              "subtitles",
+              "encode"
             ]
           },
           "pct": {
@@ -7589,7 +7592,8 @@
             "enum": [
               "dub",
               "convert",
-              "respeak"
+              "respeak",
+              "subtitles"
             ]
           },
           "timings_s": {
@@ -7601,7 +7605,7 @@
           },
           "language": {
             "type": "string",
-            "description": "Language spoken (respeak, dub)"
+            "description": "Language spoken (respeak, dub); the text language (subtitles)"
           },
           "target_language": {
             "type": "string",
@@ -7643,7 +7647,7 @@
                 "text"
               ]
             },
-            "description": "The transcript segments (dub)"
+            "description": "The transcript segments (dub); the lines shown (subtitles)"
           },
           "timing": {
             "type": "string",
@@ -7746,7 +7750,7 @@
               "string",
               "null"
             ],
-            "description": "The video with the new voice; null for audio"
+            "description": "The video with the new voice, or with the subtitles; null for audio"
           },
           "keep_background": {
             "type": "boolean",
