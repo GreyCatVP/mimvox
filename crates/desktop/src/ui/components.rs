@@ -62,6 +62,7 @@ pub mod icons {
     stroke_icon!(CHEVRON_DOWN, "chevron-down", r#"<path d="M4.2 6.3L8 10L11.8 6.3"/>"#);
     stroke_icon!(ARROW_RIGHT, "arrow-right", r#"<path d="M3 8H13M9 4L13 8L9 12"/>"#);
     stroke_icon!(PLUS, "plus", r#"<path d="M8 3V13M3 8H13"/>"#);
+    stroke_icon!(GRIP, "grip", r#"<path d="M4 5H12M4 8H12M4 11H12"/>"#);
     stroke_icon!(
         USER,
         "user",

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+* **Redub remembers your work:** the file, the transcript with your edits, its language and the photos come back after
+  the app restarts.
+* **Subtitle times can be edited** in Video with subtitles: each line's start and end are fields (`0:29.4`), and its
+  words follow the new time.
+* **Photos can replace a video's picture** in Video with subtitles, not only go over an audio file.
+* **A box for the photos** in Export as and Video with subtitles: drag a photo to another place, **Replace…** it with
+  another file, **Even starts** after typing times, and optional **Fade in and between photos** (0.6 s, from black at
+  the start). For programs: `transitions` in `video.export` and `redub.render`, and in the MCP tools
+  `export_video` and `subtitle_video`.
+* **The Transcription popover** no longer leaves an empty row under *Transcribe again*.
+
 * **Redub's Video with subtitles mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes
   it, you fix the text, and **Make video** writes the video: a video keeps its picture, audio gets a black one or your
   photos (spread evenly or from start times you type). No voice and no speech model are needed.

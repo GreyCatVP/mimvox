@@ -29,6 +29,8 @@ WIDTH, HEIGHT = 1920, 1080
 MAX_FRAME_S = 1.0  # a still repeats every second so players and seeking always find a picture
 KEYFRAME_FRAMES = 10
 PREPARE_PCT = 10.0
+FADE_S = 0.6  # a photo fades in from black, and into the next, over this long
+FADE_FPS = 25
 
 ENERGY_SR = 8000
 FRAME_S = 0.02
@@ -110,6 +112,7 @@ class Request:
     is_video: bool
     audio_codec: str
     parts: tuple[Part, ...] = ()
+    fade: bool = False
 
     @property
     def pieces(self) -> tuple[Part, ...]:
@@ -223,6 +226,71 @@ def concat_list(names: list[str], frames: list[tuple[int, float]], duration: flo
         lines += [f"file '{names[pic]}'", f"duration {end - t:.6f}"]
     lines.append(f"file '{names[frames[-1][0]]}'")  # the concat demuxer drops the last duration unless repeated
     return "\n".join(lines) + "\n"
+
+
+def transitions(params: dict[str, Any]) -> bool:
+    value = params.get("transitions", False)
+    if not isinstance(value, bool):
+        raise EngineError("bad_request", "'transitions' must be true or false")
+    return value
+
+
+Blend = tuple[str, str, int, int]  # (from, to, step, steps)
+
+
+def fade_windows(names: list[str], spans: list[tuple[float, float]], black: str) -> list[tuple[float, float, str, str]]:
+    """(start, length, from, to) of each fade: the first picture from black, then each into the next."""
+    out: list[tuple[float, float, str, str]] = []
+    if spans and names[0] != black:
+        out.append((0.0, min(FADE_S, spans[0][1] - spans[0][0]), black, names[0]))
+    for k in range(1, len(spans)):
+        if names[k] != names[k - 1]:
+            a, b = spans[k]
+            out.append((a, min(FADE_S, b - a), names[k - 1], names[k]))
+    return out
+
+
+def fade_frames(
+    frames: list[tuple[str, float]], windows: list[tuple[float, float, str, str]], duration: float
+) -> list[tuple[str | Blend, float]]:
+    """The frames with each fade drawn in ``FADE_FPS`` steps; a frame inside a fade (a subtitle changing) shows the
+    step it falls in."""
+    times = [t for _, t in frames]
+    every = {round(t, 6) for t in times}
+    for t0, d, _, _ in windows:
+        n = max(round(d * FADE_FPS), 1)
+        every.update(round(t0 + k * d / n, 6) for k in range(n + 1))
+    out: list[tuple[str | Blend, float]] = []
+    for t in sorted(x for x in every if 0 <= x < duration):
+        shown: str | Blend = frames[max(bisect.bisect_right(times, t + 1e-9) - 1, 0)][0]
+        for t0, d, a, b in windows:
+            if t0 <= t < t0 + d - 1e-9:
+                n = max(round(d * FADE_FPS), 1)
+                k = math.floor((t - t0) / d * n + 1e-6)
+                shown = a if k == 0 else (a, b, k, n)
+                break
+        out.append((shown, t))
+    return out
+
+
+def _y4m(path: Path) -> tuple[bytes, np.ndarray]:
+    head, rest = path.read_bytes().split(b"\n", 1)
+    return head + b"\n", np.frombuffer(rest.split(b"\n", 1)[1], np.uint8)
+
+
+def blend_stills(work: Path, blends: dict[Blend, str]) -> None:
+    """Blocking: each blend's still, eased between its two pictures."""
+    cache: dict[str, tuple[bytes, np.ndarray]] = {}
+    for (a, b, k, n), name in blends.items():
+        for p in (a, b):
+            if p not in cache:
+                cache[p] = _y4m(work / p)
+        p = k / n
+        mix = p * p * (3 - 2 * p)
+        head, x = cache[a]
+        y = cache[b][1]
+        out = (x.astype(np.float32) * (1 - mix) + y.astype(np.float32) * mix + 0.5).astype(np.uint8)
+        (work / name).write_bytes(head + b"FRAME\n" + out.tobytes())
 
 
 def composite_command(exe: str | Path, src: str | Path, dst: str | Path) -> list[str | Path]:
@@ -636,7 +704,20 @@ def request(params: dict[str, Any]) -> Request:
             raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
         duration = sum(p.samples for p in parts) / SR
         shown, spans = merge_images(images, starts, parts, duration)
-        return Request(parts[0].path, out, fmt, position, shown, spans, None, duration, False, "", tuple(parts))
+        return Request(
+            parts[0].path,
+            out,
+            fmt,
+            position,
+            shown,
+            spans,
+            None,
+            duration,
+            False,
+            "",
+            tuple(parts),
+            transitions(params),
+        )
     if out.resolve() == path.resolve():
         raise EngineError("bad_request", "'dest' must differ from the source file")
     lines, source = given_lines(params)
@@ -661,7 +742,20 @@ def request(params: dict[str, Any]) -> Request:
     spans = [] if is_video else schedule(len(images), starts, duration)
     part = Part(path, 0.0, duration, int(info["channels"] or 1), lines, source)
     shown: list[Path | None] = list(images)
-    return Request(path, out, fmt, position, shown, spans, sidecar, duration, is_video, str(info["codec"]), (part,))
+    return Request(
+        path,
+        out,
+        fmt,
+        position,
+        shown,
+        spans,
+        sidecar,
+        duration,
+        is_video,
+        str(info["codec"]),
+        (part,),
+        transitions(params),
+    )
 
 
 def _codecs(path: Path) -> tuple[str, str]:
@@ -760,7 +854,7 @@ async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path
     encoders = media._ffmpeg_lists()[2]
     unique = list(dict.fromkeys(p for p in req.images if p is not None))
     names: dict[Path | None, str] = {p: f"p{k}.y4m" for k, p in enumerate(unique)}
-    if not req.images or None in req.images:
+    if not req.images or None in req.images or (req.fade and req.spans):
         names[None] = "black.y4m"
         res = await aio.run_io(media._run, black_command(exe, work / names[None]), 120)
         if res.returncode != 0:
@@ -774,6 +868,15 @@ async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path
     cuts = subtitles.change_times(subs.cues)
     listing = work / "frames.ffconcat"
     frames = timeline(req.spans, cuts, req.duration)
+    if req.fade and req.spans:
+        windows = fade_windows(shown, req.spans, names[None])
+        faded = fade_frames([(shown[i], t) for i, t in frames], windows, req.duration)
+        blends = {key: f"x{k}.y4m" for k, key in enumerate(dict.fromkeys(x for x, _ in faded if isinstance(x, tuple)))}
+        await aio.run_io(blend_stills, work, blends)
+        named = [blends[x] if isinstance(x, tuple) else x for x, _ in faded]
+        shown = list(dict.fromkeys(named))
+        at = {n: k for k, n in enumerate(shown)}
+        frames = [(at[n], t) for n, (_, t) in zip(named, faded, strict=True)]
     await aio.run_io(listing.write_text, concat_list(shown, frames, req.duration), "utf-8")
     pictures = await aio.run_io(pictures_for, req.fmt, encoders)
     joined = list(req.parts) if len(req.parts) > 1 else None

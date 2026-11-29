@@ -3235,7 +3235,7 @@
           },
           "images": {
             "type": "array",
-            "description": "Mode subtitles, a source without a picture: pictures shown over the sound; empty or absent: black. Ignored for a video",
+            "description": "Mode subtitles: pictures shown over the sound, in place of black for a sound file or of a video's own picture; empty or absent: black, or the video's picture",
             "items": {
               "type": "object",
               "description": "A picture",
@@ -3254,6 +3254,11 @@
                 "path"
               ]
             }
+          },
+          "transitions": {
+            "type": "boolean",
+            "default": false,
+            "description": "The pictures fade in from black and into each other, over 0.6 s each"
           },
           "timing": {
             "type": "string",
@@ -4328,6 +4333,11 @@
                 "path"
               ]
             }
+          },
+          "transitions": {
+            "type": "boolean",
+            "default": false,
+            "description": "The pictures fade in from black and into each other, over 0.6 s each"
           },
           "sidecar": {
             "type": "string",

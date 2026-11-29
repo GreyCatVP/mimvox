@@ -96,6 +96,7 @@ struct VideoJob {
     path: PathBuf,
     subtitles: Option<SubtitlePosition>,
     images: Vec<VideoImage>,
+    transitions: bool,
     sidecar: Option<PathBuf>,
 }
 
@@ -525,6 +526,7 @@ fn video_job(f: &FormatsState, m: &Menu) -> Result<VideoJob, String> {
     Ok(VideoJob {
         path: m.video.clone().unwrap_or_else(|| m.src.clone()),
         subtitles: f.subtitles.then(|| position(f)),
+        transitions: m.video.is_none() && f.photos.fades(),
         images,
         sidecar: m.sidecar.clone(),
     })
@@ -537,6 +539,7 @@ fn video_request(v: &VideoJob, dest: &Path, format: &str) -> protocol::Request {
         format,
         subtitles: v.subtitles,
         images: &v.images,
+        transitions: v.transitions,
         sidecar: v.sidecar.as_deref(),
     })
 }

@@ -367,6 +367,7 @@ struct Session {
     from: Option<String>,
     translated: bool,
     photos_on: bool,
+    photos_fade: bool,
     photos: Vec<(PathBuf, String)>,
 }
 
@@ -404,6 +405,7 @@ fn session(r: &RedubState) -> Option<Session> {
         from: r.transcript_from.clone(),
         translated: r.transcript_translated,
         photos_on: r.photos.on,
+        photos_fade: r.photos.fade,
         photos: r.photos.list.iter().map(|p| (p.path.clone(), p.start.text.clone())).collect(),
     })
 }
@@ -437,6 +439,7 @@ fn restore_session(r: &mut RedubState, saved: Session) -> bool {
     r.transcript_from = saved.from;
     r.transcript_translated = saved.translated;
     r.photos.restore(saved.photos_on, saved.photos.into_iter().filter(|(p, _)| p.is_file()).collect());
+    r.photos.fade = saved.photos_fade;
     true
 }
 
@@ -447,7 +450,8 @@ fn fingerprint(r: &RedubState) -> u64 {
     for g in &r.segments {
         (g.key, g.start.to_bits(), g.end.to_bits(), &g.edit.text).hash(&mut h);
     }
-    (r.reviewing, &r.transcript_lang, &r.transcript_from, r.transcript_translated, r.photos.on).hash(&mut h);
+    (r.reviewing, &r.transcript_lang, &r.transcript_from, r.transcript_translated, r.photos.on, r.photos.fade)
+        .hash(&mut h);
     for p in &r.photos.list {
         (&p.path, &p.start.text).hash(&mut h);
     }
@@ -1228,7 +1232,15 @@ fn subtitles_request(s: &AppState, path: &Path) -> Result<protocol::Request, Str
     let at = if r.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom };
     let lang = r.transcript_lang.as_deref().filter(|l| !l.trim().is_empty());
     let images: Vec<VideoImage> = r.photos.chosen(source_duration(s))?;
-    Ok(protocol::redub_subtitles(path, &segments_in(r), lang, at, &images, &formats::output_format(s)))
+    Ok(protocol::redub_subtitles(
+        path,
+        &segments_in(r),
+        lang,
+        at,
+        &images,
+        r.photos.fades(),
+        &formats::output_format(s),
+    ))
 }
 
 fn start_subtitles(s: &mut AppState) {

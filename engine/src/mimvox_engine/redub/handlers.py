@@ -884,6 +884,7 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
     lang = _language(params, "language") or langs.script_language_guess(" ".join(s["text"] for s in segs))
     out_fmt = await aio.run_io(media.output_format, params)
     images, starts = await aio.run_io(videoexport.parse_images, params.get("images"))
+    fade = videoexport.transitions(params)
     info, fmt = await aio.run_io(_source, path)
     lines = [(s["start"], s["end"], s["text"]) for s in segs]
     # Photos take the place of a video's own picture.
@@ -918,6 +919,7 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
                 duration_s,
                 is_video,
                 str(info["codec"]),
+                fade=fade,
             )
             await videoexport.make(req, workdir, workdir / f"video.part.{fmt}", subs, progress)
             emit.stage("save", 0)

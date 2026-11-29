@@ -398,7 +398,7 @@ The tools:
 | `design_voice`, `list_design_takes`, `keep_design_take`, `delete_design_take` | a new voice from a description, as the Design tab makes it |
 | `import_text`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook |
 | `transcribe` | the speech of a file as timed lines, optionally translated |
-| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Video with subtitles (photos over an audio file), each in one call |
+| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Video with subtitles (photos over the sound, optionally fading), each in one call |
 | `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |
 | `list_results`, `export_audio`, `delete_result` | your saved results: list them, save one in another format, delete one |
 | `job_status`, `wait_job` | long jobs (books, training), with progress |
@@ -851,7 +851,11 @@ The same menu also makes a **video** of any result (Speak, Redub, Design): MP4, 
   the audio, so nothing has to be transcribed. A redub made by an older version has no text and gets no subtitles.
 - **Pictures:** a black picture, or **Photos**. Photos change at even intervals (10 photos in a 60 s result: every
   6 s); type another start time (seconds or m:ss) for any photo after the first. Each frame is 1920×1080: the photo
-  fills the frame blurred behind it and sits on top at its own shape. Phone photos are turned upright.
+  fills the frame blurred behind it and sits on top at its own shape. Phone photos are turned upright. In the photos'
+  box, drag a photo by its grip (⋮⋮) to another place (the start times stay where they are, so it takes the time of
+  its new place), **Replace…** swaps a photo for another file, and **Even starts** spreads typed start times evenly
+  again. **Fade in and between photos** (off by default) fades the first photo in from black and each photo into the
+  next over 0.6 s.
 - A video takes a few seconds: about 4 s for 6 minutes of speech with photos and subtitles.
 - A Redub result that is already a video keeps its own picture: the same container is copied, another one is converted
   (re-encoded when its streams do not fit the new container), and subtitles burn the text in.
@@ -1185,17 +1189,23 @@ it.
 
 1. Choose an audio or video file and select **Video with subtitles**. No voice is needed, and the Style panel is hidden.
 2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
-3. Fix the words and delete lines you do not want, as in Re-speak; each line keeps its time in the file. To
-   transcribe again, press **Change** on the **Transcription** line; that replaces your edits.
+3. Fix the words and delete lines you do not want, as in Re-speak. Each line's start and end are fields too (seconds or
+   m:ss, to a tenth: `0:29.4`): type new ones to move the subtitle; its words are spread over the new time. Times
+   that do not read, or an end before the start, turn orange and are not used. To transcribe again, press **Change**
+   on the **Transcription** line; that replaces your edits.
 4. Pick **Subtitles position**: **Bottom** or **Top** (*Top* keeps them clear of subtitles the video already has).
    The choice is remembered.
-5. For an audio file, pick **Pictures**: **Black** or **Photos**, with **Add photos…**, each photo's start time and
-   its remove button, as in [Export as…](#results-and-export) (evenly spaced unless you type a start). The photos are
-   kept until you choose another file or close the app.
+5. Pick **Pictures**: **Black** (a video keeps its own picture) or **Photos**, which show over the sound in place of
+   black or of the video's picture, in the same box as in [Export as…](#results-and-export): **Add photos…**, drag to
+   reorder, **Replace…**, start times, **Even starts** and **Fade in and between photos**.
 6. Press **Make video**.
 
-A video keeps its picture, encoded again with the words drawn in, and its original sound, in its own container. An
-audio file gets a 1920x1080 MP4 with the words on it, on black or over your photos. The sound is also saved as the result's audio, in the
+A video keeps its picture (unless photos replace it), encoded again with the words drawn in, and its original sound,
+in its own container. An audio file, or a video with photos, gets a 1920x1080 picture with the words on it, on black or
+over your photos.
+
+Redub remembers what you were working on: the file, the transcript with your edits, its language and the photos come
+back after the app restarts (unless the file has been moved or deleted). The sound is also saved as the result's audio, in the
 **Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
 subtitled videos yet* before the first one); each row says *Subtitled* and has **Open video** and **Export as…**, as
 other video results do.
