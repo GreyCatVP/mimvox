@@ -349,7 +349,7 @@ language, e.g. when the first texts read into a still empty voice are in another
   cannot be combined with the four paths above.
 
 ### `voices.design` / `voices.design_cancel` / `voices.design_takes` / `voices.design_delete` (a new voice from a description)
-`{"model","language","text","description"?,"exact_stress"?:true}` -> a take:
+`{"model","language","text","description"?,"exact_stress"?:true,"loudness"?:-23}` -> a take:
 `{"id","path","reference","duration_s","model","language","description","text","exact_stress","created","when"}`
 (`when`: local date and time, `YYYY-MM-DD HH:MM:SS`)
 - Speaks `text` in a new voice made from `description`, with no reference clip, and keeps it as a take in
@@ -362,6 +362,8 @@ language, e.g. when the first texts read into a still empty voice are in another
   `female`), age (`child`, `teenager`, `young adult`, `middle-aged`, `elderly`), pitch (`very low pitch` ...
   `very high pitch`), `whisper` and, for English, an accent (`american accent`, `british accent`, ...). Empty lets
   the model choose. `text` has no length limit (OmniVoice reads a long one in pieces, one after another, in the voice of the first), `description` at most 400.
+- `loudness`: LUFS from -40 to -10 that every take is brought to (the designed clip and HolosTTS's reading), less
+  where a peak would pass -1 dBFS. VoxCPM2 makes takes from about -30 to -42 LUFS on its own, OmniVoice about -24.
 - Ukrainian with `exact_stress` and HolosTTS installed: HolosTTS reads `text` in the designed voice (and the zero-shot
   converter brings its timbre back when installed), as `tts.generate` reads Ukrainian; `path` is that reading.
 - Before VoxCPM2's first load for a design, the other idle workers stop: loading beside them ran out of VRAM.
@@ -1902,7 +1904,7 @@ mimvox mcp [the same arguments]
 | `engine_call` | `method`, `params`? | `POST /rpc`: any engine method, the result as is (full coverage of this document) |
 | `list_voices` | | `voices.list` |
 | `speak` | `text`, `voice`?, `language`?, `format`?, `speed`?, `include_audio`?, `timeout_s`? | `tts.generate` in the voice (id or name, case-insensitive; default the first voice), `language` defaulting to the voice's; waits for `tts.done` (600 s by default, then answers `running` with the job); returns the path, a `mimvox://file/` link and, up to 4 MB, the audio as MCP audio content. The result stays in `outputs`. Cancelling the call cancels the job |
-| `design_voice` | `text`, `language`, `model`?, `description`?, `exact_stress`?, `include_audio`? | `voices.design`; returns the take id, path, a `mimvox://file/` link and, up to 4 MB, the audio. Cancelling the call sends `voices.design_cancel` |
+| `design_voice` | `text`, `language`, `model`?, `description`?, `exact_stress`?, `loudness`?, `include_audio`? | `voices.design`; returns the take id, path, a `mimvox://file/` link and, up to 4 MB, the audio. Cancelling the call sends `voices.design_cancel` |
 | `list_design_takes` | | `voices.design_takes` |
 | `keep_design_take` | `take`, `name` | `voices.import` of the take's `reference` in its language |
 | `delete_design_take` | `take` or `all` | `voices.design_delete` |

@@ -120,6 +120,8 @@ def test_omnivoice_gets_its_own_terms(tmp_path, monkeypatch):
         ({"model": "voxcpm", "language": "", "text": "Hi"}, "bad_request"),
         ({"model": "voxcpm", "language": "en", "text": "Hi", "description": "x" * 401}, "bad_request"),
         ({"model": "holos", "language": "uk", "text": "Привіт"}, "bad_request"),
+        ({"model": "voxcpm", "language": "en", "text": "Hi", "loudness": -5}, "bad_request"),
+        ({"model": "voxcpm", "language": "en", "text": "Hi", "loudness": "loud"}, "bad_request"),
     ],
 )
 def test_refusals(tmp_path, ctx, params, code):
@@ -304,3 +306,35 @@ def test_clearing_every_take_spares_the_one_being_made(ctx):
     making.mkdir(parents=True)
     assert design.voices_design_delete(ctx, {"all": True}) == {"takes": []}
     assert making.is_dir()
+
+
+def _tone(path, amplitude, sr=48000):
+    t = np.arange(sr * 4) / sr
+    sf.write(path, (amplitude * np.sin(2 * np.pi * 220 * t)).astype(np.float32), sr)
+
+
+def test_a_quiet_take_is_brought_to_the_loudness_asked(tmp_path):
+    clip = tmp_path / "voice.wav"
+    _tone(clip, 0.02)
+    before = design.level(clip, -23.0)
+    y, sr = sf.read(clip, dtype="float32")
+    assert before < -35
+    assert design.dubmix.lufs(y, sr) == pytest.approx(-23.0, abs=0.1)
+    assert sf.info(clip).subtype == "PCM_16"
+
+
+def test_levelling_stops_short_of_clipping(tmp_path):
+    clip = tmp_path / "voice.wav"
+    t = np.arange(48000 * 4) / 48000
+    y = (0.01 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    y[1000] = 0.5
+    sf.write(clip, y, 48000)
+    design.level(clip, -23.0)
+    y, _ = sf.read(clip, dtype="float32")
+    assert 20 * np.log10(np.max(np.abs(y))) == pytest.approx(design.PEAK_DBFS, abs=0.05)
+
+
+def test_silence_is_left_as_it_is(tmp_path):
+    clip = tmp_path / "voice.wav"
+    sf.write(clip, np.zeros(48000, np.float32), 48000)
+    assert design.level(clip, -23.0) is None

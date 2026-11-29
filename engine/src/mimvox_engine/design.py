@@ -6,14 +6,16 @@ import asyncio
 import difflib
 import json
 import logging
+import math
 import shutil
 import time
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import soundfile as sf
 
-from . import aio, backends, config, reflang, tts
+from . import aio, backends, config, dubmix, reflang, tts
 from .backends import SynthParams
 from .backends.holos import HOLOS
 from .backends.omnivoice import OMNIVOICE
@@ -28,6 +30,10 @@ HOLOS_WAIT_S = 120.0
 HEARD_MIN = 30
 HEAR_S = 12.0
 DESCRIPTION_MAX = 400
+# VoxCPM2 takes came out anywhere from -30 to -42 LUFS, OmniVoice ones at -23 to -25.
+LOUDNESS = -23.0
+LOUDNESS_RANGE = (-40.0, -10.0)
+PEAK_DBFS = -1.0
 
 _running: list[asyncio.Task[dict[str, Any]] | None] = [None]
 
@@ -173,9 +179,13 @@ async def voices_design(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     exact = params.get("exact_stress", True)
     if not isinstance(exact, bool):
         raise EngineError("bad_request", "'exact_stress' must be true or false")
+    loudness = params.get("loudness", LOUDNESS)
+    low, high = LOUDNESS_RANGE
+    if isinstance(loudness, bool) or not isinstance(loudness, (int, float)) or not low <= loudness <= high:
+        raise EngineError("bad_request", f"'loudness' must be a number of LUFS from {low:.0f} to {high:.0f}")
     tts.check_backend_ready(backend)
     with tts.holding("Design is making a voice; try again when it is done", "another generation is running"):
-        task = asyncio.ensure_future(_make(ctx, backend, lang, text, description, exact))
+        task = asyncio.ensure_future(_make(ctx, backend, lang, text, description, exact, float(loudness)))
         _running[0] = task
         try:
             return await task
@@ -198,8 +208,28 @@ async def voices_design_cancel(ctx: Context, params: dict[str, Any]) -> dict[str
     return {"cancelled": True}
 
 
+def level(path: Path, target: float) -> float | None:
+    """Brings the clip to ``target`` LUFS, less where its peak would pass ``PEAK_DBFS``; its loudness before."""
+    y, sr = sf.read(path, dtype="float32")
+    if y.size == 0:
+        return None
+    before = dubmix.lufs(y.T, sr)
+    peak = float(np.max(np.abs(y)))
+    if not math.isfinite(before) or peak <= 0:
+        return None
+    gain_db = min(target - before, PEAK_DBFS - 20 * math.log10(peak))
+    sf.write(path, y * np.float32(10 ** (gain_db / 20)), sr, subtype=sf.info(path).subtype)
+    return before
+
+
 async def _make(
-    ctx: Context, backend: backends.TtsBackend, lang: str, text: str, description: str, exact: bool
+    ctx: Context,
+    backend: backends.TtsBackend,
+    lang: str,
+    text: str,
+    description: str,
+    exact: bool,
+    loudness: float,
 ) -> dict[str, Any]:
     data = config.data_dir(ctx)
     take = await aio.run_io(_new_take, folder(data))
@@ -215,10 +245,12 @@ async def _make(
             if score >= CLEAR:
                 break
             log.warning("design take %d of %d is not clear (%.2f of the text heard)", attempt, TRIES, score)
+        await aio.run_io(level, designed, loudness)
         heard = designed
         stressed = lang == "uk" and exact and await _exact_stress(ctx, data, text, designed, take / "speech.wav")
         if stressed:
             heard = take / "speech.wav"
+            await aio.run_io(level, heard, loudness)
         info = await aio.run_io(sf.info, heard)
         meta = {
             "path": heard.name,

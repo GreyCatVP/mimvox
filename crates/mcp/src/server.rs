@@ -147,6 +147,9 @@ pub struct DesignArgs {
     /// Ukrainian only: HolosTTS reads the text in the new voice with exact word stress (default true when installed).
     #[serde(default)]
     pub exact_stress: Option<bool>,
+    /// Loudness of the take in LUFS, -40 to -10 (default -23).
+    #[serde(default)]
+    pub loudness: Option<f64>,
     /// Return the audio itself when it is at most 4 MB (default true); the file path is always returned.
     #[serde(default)]
     pub include_audio: Option<bool>,
@@ -596,6 +599,9 @@ impl Mimvox {
         }
         if let Some(exact) = args.exact_stress {
             params["exact_stress"] = json!(exact);
+        }
+        if let Some(loudness) = args.loudness {
+            params["loudness"] = json!(loudness);
         }
         let take = tokio::select! {
             take = self.api.rpc("voices.design", params) => take?,
