@@ -425,6 +425,8 @@ def recorded(side: dict[str, Any], duration: float) -> list[subtitles.Line]:
         a, b, text = s.get("start"), s.get("end"), s.get("text")
         if _num(a) and _num(b) and isinstance(text, str) and text.strip():
             a, b = max(float(a), 0.0), min(float(b), duration)
+            if s.get("kind") == "title" and text.rstrip()[-1] not in ".!?…。！？":
+                text = text.rstrip() + "."  # a chapter title is a sentence of its own, not the start of the first one
             if b > a:
                 out.append((a, b, text))
     return out
