@@ -69,6 +69,8 @@ struct Seg {
     end: f32,
     source: String,
     edit: TextEdit,
+    /// Whisper's word times, for subtitles that follow the speech; none for a translation.
+    words: Vec<(f32, f32, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -1010,7 +1012,12 @@ fn start_render(s: &mut AppState) {
 
 fn segments_in(r: &RedubState) -> Vec<RedubSegmentIn> {
     r.kept_segments()
-        .map(|g| RedubSegmentIn { start: g.start, end: g.end, text: g.edit.text.trim().to_owned() })
+        .map(|g| RedubSegmentIn {
+            start: g.start,
+            end: g.end,
+            text: g.edit.text.trim().to_owned(),
+            words: g.words.clone(),
+        })
         .collect()
 }
 
@@ -1235,6 +1242,7 @@ fn on_transcript(s: &mut AppState, t: RedubTranscript) {
                 end: g.end.max(g.start),
                 source: g.source_text.unwrap_or_default().trim().to_owned(),
                 edit: TextEdit::new(g.text.trim()),
+                words: if g.translated { Vec::new() } else { g.words },
             }
         })
         .collect();
@@ -1272,6 +1280,7 @@ fn on_review(s: &mut AppState, rv: RedubReview) {
                 end: g.end.max(g.start),
                 source: g.source_text.trim().to_owned(),
                 edit: TextEdit::new(g.text.trim()),
+                words: Vec::new(),
             }
         })
         .collect();
@@ -2666,6 +2675,7 @@ fn demo_segments(s: &mut AppState) {
             end: *b,
             source: String::new(),
             edit: TextEdit::new(*t),
+            words: Vec::new(),
         })
         .collect();
     s.redub.next_seg = lines.len() as u64;
@@ -3001,6 +3011,7 @@ fn scene_dub_review(s: &mut AppState) {
             end: *b,
             source: (*src).into(),
             edit: TextEdit::new(*en),
+            words: Vec::new(),
         })
         .collect();
     s.redub.next_seg = DUB_LINES.len() as u64;
@@ -3083,6 +3094,7 @@ fn scene_dub_review_uk(s: &mut AppState) {
             end: *b,
             source: (*en).into(),
             edit: TextEdit::new(*uk),
+            words: Vec::new(),
         })
         .collect();
     s.redub.next_seg = DUB_LINES.len() as u64;
@@ -3263,7 +3275,7 @@ mod tests {
     use super::*;
 
     fn sent(r: &RedubState) -> serde_json::Value {
-        let segs = [RedubSegmentIn { start: 0.0, end: 1.0, text: "Привіт.".into() }];
+        let segs = [RedubSegmentIn { start: 0.0, end: 1.0, text: "Привіт.".into(), words: Vec::new() }];
         let lang = TextLanguage::Spoken("uk".into());
         let (_, params) = protocol::redub_render(
             "v1",

@@ -394,11 +394,11 @@ def subtitle_cues(req: Request) -> Subs:
     return Subs(items, source, None, language)
 
 
-def given_cues(lines: list[subtitles.Line], language: str | None) -> Subs:
-    """Blocking. Cues of lines given with their times."""
+def given_cues(lines: list[subtitles.Line], language: str | None, words: list[subtitles.Words] | None = None) -> Subs:
+    """Blocking. Cues of lines given with their times (and their words' times, when known)."""
     if "subtitles" not in media._ffmpeg_filters():
         return Subs([], None, _NO_LIBASS, language)
-    items = subtitles.cues(lines)
+    items = subtitles.cues(lines, words)
     if not items:
         return Subs([], None, "No line has a length, so the video has no subtitles.", language)
     return Subs(items, "given", None, language)

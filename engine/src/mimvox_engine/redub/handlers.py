@@ -293,7 +293,8 @@ def _segments(params: dict[str, Any], mode: str = "respeak") -> list[dict[str, A
             continue
         if start < 0 or end < start:
             raise EngineError("bad_request", f"segments[{k}]: need 0 <= start <= end")
-        out.append({"start": start, "end": end, "text": text})
+        heard = [w for w in s.get("words") or [] if isinstance(w, list | tuple) and len(w) == 3]
+        out.append({"start": start, "end": end, "text": text, "words": heard})
     if not out:
         raise EngineError("bad_request", "all segments are empty")
     out.sort(key=lambda s: s["start"])
@@ -898,7 +899,9 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
         try:
             emit.stage("subtitles", 0)
             shift = await aio.run_io(videoexport.audio_offset, path) if is_video else 0.0
-            subs = await aio.run_io(videoexport.given_cues, [(a + shift, b + shift, t) for a, b, t in lines], lang)
+            shifted = [(a + shift, b + shift, t) for a, b, t in lines]
+            heard = [[(float(ws) + shift, float(we) + shift, str(w)) for ws, we, w in s["words"]] for s in segs]
+            subs = await aio.run_io(videoexport.given_cues, shifted, lang, heard)
             req = videoexport.Request(
                 path,
                 workdir / f"video.{fmt}",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import math
 import os
 import re
@@ -11,12 +12,14 @@ from pathlib import Path, PurePath
 from . import langs
 
 Line = tuple[float, float, str]
+Words = list[tuple[float, float, str]]
 
 MIN_S = 0.8
 LINE_UNITS = 42.0
 WIDE_UNITS = 2.6  # a line holds 16 Chinese or Japanese characters, the usual limit for them
 MAX_LINES = 2
 GAP_S = 1.5  # a pause this long ends a subtitle even inside a sentence
+HOLD_S = 0.3  # Whisper ends a word a little early: a cue stays this much longer, unless the next one starts
 
 _SENTENCE = re.compile(r"(?<=[.!?…])\s+|(?<=[。！？])")
 _CLAUSE = re.compile(r"(?<=[,;:])\s+|(?<=[，、；：])|\s+(?=[—–]\s)")
@@ -147,12 +150,30 @@ def _shares(weights: list[float], total: float, floor: float) -> list[float]:
         fixed |= low
 
 
-def _runs(lines: list[Line]) -> list[tuple[str, list[tuple[int, int, float, float]]]]:
+def _token(word: str) -> str:
+    return re.sub(r"\W", "", word.lower())
+
+
+def _word_spans(piece: str, at: int, start: float, end: float, words: Words) -> list[tuple[int, int, float, float]]:
+    """The line's words at the times Whisper heard them; a word edited since takes the time of its neighbours."""
+    tokens = [(m.start(), m.end(), _token(m.group())) for m in re.finditer(r"\S+", piece)]
+    heard = [_token(w) for _, _, w in words]
+    match = difflib.SequenceMatcher(None, [t for _, _, t in tokens], heard, autojunk=False)
+    spans = [
+        (at + tokens[b.a + k][0], at + tokens[b.a + k][1], float(words[b.b + k][0]), float(words[b.b + k][1]))
+        for b in match.get_matching_blocks()
+        for k in range(b.size)
+    ]
+    return spans or [(at, at + len(piece), start, end)]
+
+
+def _runs(lines: list[Line], words: list[Words] | None) -> list[tuple[str, list[tuple[int, int, float, float]]]]:
     """Lines joined into continuous text until a pause of ``GAP_S``: a sentence that a transcript or a dub cut into
-    clips is one again. Each run keeps where every line's characters are: (first, past the last, start, end)."""
+    clips is one again. Each run keeps where its characters are: (first, past the last, start, end), per word when
+    the line's ``words`` have times, else per line."""
     runs: list[tuple[str, list[tuple[int, int, float, float]]]] = []
     text, spans, last_end = "", [], -math.inf
-    for start, end, spoken in sorted(lines, key=lambda ln: ln[0]):
+    for (start, end, spoken), heard in sorted(zip(lines, words or [[]] * len(lines)), key=lambda x: x[0][0]):
         piece = re.sub(r"\s+", " ", spoken).strip()
         if not piece or end <= start:
             continue
@@ -160,7 +181,8 @@ def _runs(lines: list[Line]) -> list[tuple[str, list[tuple[int, int, float, floa
             runs.append((text, spans))
             text, spans = "", []
         joined = _join(text, piece)
-        spans.append((len(joined) - len(piece), len(joined), start, end))
+        at = len(joined) - len(piece)
+        spans.extend(_word_spans(piece, at, start, end, heard) if heard else [(at, len(joined), start, end)])
         text, last_end = joined, max(last_end, end)
     if text:
         runs.append((text, spans))
@@ -178,12 +200,12 @@ def _time_at(spans: list[tuple[int, int, float, float]], k: int) -> float:
     return before
 
 
-def cues(lines: list[Line]) -> list[Cue]:
+def cues(lines: list[Line], words: list[Words] | None = None) -> list[Cue]:
     """Subtitles that each show a whole thought: sentences (short ones share a cue), a long sentence split at its
     commas, then into even words; at most two lines. A cue's time is where its words are in the lines. Cues never
     overlap and stay at least ``MIN_S`` on screen where the gap after allows."""
     raw: list[tuple[float, float, str]] = []
-    for text, spans in _runs(lines):
+    for text, spans in _runs(lines, words):
         pos = 0
         for g in _groups(text, LINE_UNITS * MAX_LINES):
             i = text.find(g, pos)
@@ -194,7 +216,7 @@ def cues(lines: list[Line]) -> list[Cue]:
     for i, (a, b, text) in enumerate(raw):
         nxt = raw[i + 1][0] if i + 1 < len(raw) else math.inf
         start = max(a, out[-1].end if out else 0.0)
-        end = min(max(b, start + MIN_S), nxt)
+        end = min(max(b + HOLD_S, start + MIN_S), nxt)
         if end - start >= 0.05:
             out.append(Cue(start, end, _two_lines(text)))
     return out

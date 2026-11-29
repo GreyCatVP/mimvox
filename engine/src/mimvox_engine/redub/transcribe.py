@@ -93,6 +93,7 @@ def clean_segments(raw: list[dict[str, Any]], duration: float) -> list[dict[str,
                 "start": round(float(seg["start"]), 2),
                 "end": round(min(float(seg["end"]), duration), 2),
                 "text": text,
+                "words": [w for w in seg.get("words") or [] if isinstance(w, list | tuple) and len(w) == 3],
             }
         )
     return segments

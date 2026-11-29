@@ -22,7 +22,7 @@ def text_of(cues):
 
 def test_short_line_is_one_cue_at_the_placed_time():
     cues = subtitles.cues([(2.35, 4.1, "Hello there.")])
-    assert cues == [subtitles.Cue(2.35, 4.1, ("Hello there.",))]
+    assert cues == [subtitles.Cue(2.35, pytest.approx(4.1 + subtitles.HOLD_S), ("Hello there.",))]
 
 
 def test_long_text_splits_at_sentences_into_cues_of_two_lines():
@@ -77,8 +77,27 @@ def test_a_sentence_cut_into_clips_is_one_cue_again():
         "to Everest's summit at 8,850 meters above sea level.",
         "The thin air at high altitudes makes most people breathless.",
     ]
-    assert cues[2].end == pytest.approx(15.0)
+    assert cues[2].end == pytest.approx(15.2)
     assert cues[3].start == pytest.approx(15.2)
+
+
+def test_word_times_place_each_cue_where_its_words_are_spoken():
+    line = (10.0, 16.0, "It is late. We should go home now.")
+    words = [
+        (10.0, 10.2, "It"),
+        (10.2, 10.4, "is"),
+        (10.4, 11.5, "late."),
+        (13.0, 13.3, "We"),
+        (13.3, 13.8, "should"),
+        (13.8, 14.0, "go"),
+        (14.0, 14.5, "home"),
+        (14.5, 15.9, "now."),
+    ]
+    cues = subtitles.cues([line], [words])
+    hold = subtitles.HOLD_S
+    assert [(c.start, c.end) for c in cues] == [(10.0, pytest.approx(11.5 + hold)), (13.0, pytest.approx(15.9 + hold))]
+    edited = subtitles.cues([(10.0, 16.0, "It is very late. We should go now.")], [words])
+    assert edited[0].start == 10.0 and edited[1].start == pytest.approx(13.0)
 
 
 def test_a_long_pause_ends_a_cue_inside_a_sentence():
@@ -88,7 +107,7 @@ def test_a_long_pause_ends_a_cue_inside_a_sentence():
 
 def test_short_clip_stays_on_screen_into_the_gap_only():
     cues = subtitles.cues([(1.0, 1.3, "Yes."), (1.6, 3.0, "No."), (5.0, 5.2, "Maybe.")])
-    assert [(c.start, c.end) for c in cues] == [(1.0, 1.6), (1.6, 3.0), (5.0, pytest.approx(5.8))]
+    assert [(c.start, c.end) for c in cues] == [(1.0, 1.6), (1.6, pytest.approx(3.3)), (5.0, pytest.approx(5.8))]
 
 
 def test_overlapping_or_empty_lines_never_overlap():

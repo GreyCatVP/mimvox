@@ -443,6 +443,9 @@ pub struct RedubSegment {
     pub source_text: Option<String>,
     #[serde(default)]
     pub translated: bool,
+    /// Whisper's words with their times: `[start, end, word]`.
+    #[serde(default)]
+    pub words: Vec<(f32, f32, String)>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -624,6 +627,8 @@ pub struct RedubSegmentIn {
     pub start: f32,
     pub end: f32,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<(f32, f32, String)>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -1605,7 +1605,10 @@ importable format, also video) and convert it themselves: the app never has to.
   `redub.transcript {"language":"uk","source_language":"uk","duration_s":44.1,"segments":[{"index":0,"start":0.0,"end":6.4,"text":"..."}],
   "model":"turbo","translated":false}` - with a translation `"translated":true,"target_language":"en",
   "translation_model":"nllb-200-distilled-1.3B"` (or `"nllb-200-distilled-600M"`: the model that translated) and each
-  segment also has `"source_text"` (`text` is then the translation into `target_language`).
+  segment also has `"source_text"` (`text` is then the translation into `target_language`). Each segment has
+  `"words"`: Whisper's words with their times, `[[start, end, "word"], ...]`; `redub.render` mode `subtitles`
+  takes them back in its `segments` (optional) and times each subtitle by its words, also after the text was edited
+  (the words kept are matched to Whisper's; others take the time of their neighbours).
   `language` / `source_language` is the detected (or given) language of the speech, also when translated. `segments` may
   be empty for a file without speech; times in seconds, 2 decimals. Or `redub.error {"code","message"}` (`cancelled`,
   `bad_request` for a file with no usable audio or an untranslatable language, `not_ready`, `internal`).

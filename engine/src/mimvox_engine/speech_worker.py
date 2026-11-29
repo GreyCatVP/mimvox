@@ -343,6 +343,7 @@ def op_transcribe(req):
                 fp16=(slot.device == "cuda"),
                 verbose=False,
                 condition_on_previous_text=False,
+                word_timestamps=True,
             )
             break
         except Cancelled:
@@ -360,7 +361,15 @@ def op_transcribe(req):
         "language": res.get("language"),
         "device": slot.device,
         "segments": [
-            {"start": float(s["start"]), "end": float(s["end"]), "text": str(s["text"])}
+            {
+                "start": float(s["start"]),
+                "end": float(s["end"]),
+                "text": str(s["text"]),
+                "words": [
+                    [round(float(w["start"]), 2), round(float(w["end"]), 2), str(w["word"]).strip()]
+                    for w in s.get("words") or []
+                ],
+            }
             for s in res.get("segments", [])
         ],
     }
