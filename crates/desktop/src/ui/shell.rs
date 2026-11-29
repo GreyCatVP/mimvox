@@ -694,7 +694,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     for overlay in overlays {
         root = root.child(overlay);
     }
-    if let Some(menu) = super::playbar::overlay(s, p) {
+    if let Some(menu) = super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
         root = root.child(menu);
     }
     let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));

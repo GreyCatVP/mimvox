@@ -62,8 +62,9 @@ pub struct PlaybarState {
     pub hide_video: bool,
     /// The picture covers the screen between the header and the bar.
     pub video_big: bool,
-    /// Where the floating picture was dragged, from its place over the bar's right end; where a drag started.
-    video_at: [f32; 2],
+    /// Where the floating picture was dragged, as fractions of the room it can move in (so it keeps its place
+    /// when the window is resized); `None`: over the bar's right end. Where a drag started, in points.
+    video_at: Option<[f32; 2]>,
     video_from: [f32; 2],
 }
 
@@ -79,7 +80,7 @@ impl Default for PlaybarState {
             speed_menu: false,
             hide_video: false,
             video_big: false,
-            video_at: [0.0; 2],
+            video_at: None,
             video_from: [0.0; 2],
         }
     }
@@ -1020,71 +1021,116 @@ fn loading_bar(p: Palette, loaded: Option<f32>, track: f32, knob: f32) -> El {
     }
 }
 
-pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
-    let video = video_panel(s, p);
+/// `window`: the window's size in points, from the last layout.
+pub fn overlay(s: &AppState, p: Palette, window: Option<[f32; 2]>) -> Option<El> {
+    let video = video_panel(s, p, window.unwrap_or([1300.0, 820.0]));
     match speed_menu(s, p) {
         Some(layer) => Some(layer.children(video)),
         None => video,
     }
 }
 
-/// The video's picture, while its sound plays and it is not hidden: a small window over the bar's right end that
-/// can be dragged anywhere, or the whole screen between the header and the bar.
-fn video_panel(s: &AppState, p: Palette) -> Option<El> {
-    s.playbar.now.as_ref().filter(|n| n.video.is_some() && !s.playbar.hide_video)?;
-    let pixels = super::video::pixels()?;
-    let big = s.playbar.video_big;
-    let size = |b: &'static rune::Icon, key: &str, label: &str, f: fn(&mut AppState)| {
-        round_button(p, key, b, label, false, f).fill(Color::BLACK.alpha(0.45))
-    };
-    let controls = row()
-        .gap(6.0)
-        .child(if big {
-            size(&icons::SHRINK, "pb-video-small", "Back to a small window", |s| s.playbar.video_big = false)
-        } else {
-            size(&icons::EXPAND, "pb-video-big", "Over the whole screen", |s| s.playbar.video_big = true)
-        })
-        .child(size(&icons::CLOSE, "pb-video-hide", "Hide the video (the sound plays on)", |s| {
-            s.playbar.hide_video = true;
-        }));
-    let panel = el()
-        .key("pb-video-panel")
-        .radius(radius::CARD)
-        .fill(Color::BLACK)
-        .pixels_fit(&pixels, rune::SurfaceFit::Fit)
-        .border_gradient(1.0, p.rim_top, p.rim_bottom)
-        .shadow(14.0, 40.0, p.shadow)
-        .transition(rune::Transition::scale(0.98));
-    let panel =
-        if big {
-            let bottom = BAR_H + 12.0 + 10.0;
-            panel
-                .pin(Some(16.0), Some(super::shell::HEADER_HEIGHT + 8.0), Some(16.0), Some(bottom))
-                .child(controls.pin(None, Some(10.0), Some(10.0), None))
-        } else {
-            let (w, h) = (SMALL_W, SMALL_W * 9.0 / 16.0);
-            let [x, y] = s.playbar.video_at;
-            panel
-                .size(w, h)
-                .anchored("pb-video", Side::Top, Align::End, 10.0)
-                .offset(x, y)
-                .motion(rune::Spring::NONE)
-                .cursor(rune::Cursor::Grab)
-                .help("Drag to move")
-                .on_drag(|s: &mut AppState, d: &mut Drag, _tx| {
-                    let pb = &mut s.playbar;
-                    match d.phase {
-                        Phase::Down => pb.video_from = pb.video_at,
-                        _ if d.cancelled() => pb.video_at = pb.video_from,
-                        _ => pb.video_at = [pb.video_from[0] + d.dx, pb.video_from[1] + d.dy],
-                    }
-                })
-                .child(controls.pin(None, Some(6.0), Some(6.0), None))
-        };
-    Some(panel)
+const SMALL_W: f32 = 384.0;
+
+/// Where the small picture can go: (left, top, right, bottom) of its top-left corner, between the header and the bar.
+static ROOM: std::sync::Mutex<[f32; 4]> = std::sync::Mutex::new([0.0; 4]);
+
+fn video_room(window: [f32; 2], w: f32, h: f32) -> [f32; 4] {
+    let top = super::shell::HEADER_HEIGHT + 8.0;
+    let bottom = (window[1] - DOCK_H - 10.0 - h).max(top);
+    [16.0, top, (window[0] - 16.0 - w).max(16.0), bottom]
 }
 
-const SMALL_W: f32 = 384.0;
+fn drag_video(s: &mut AppState, d: &mut Drag) {
+    let room = *ROOM.lock().unwrap_or_else(|e| e.into_inner());
+    let pb = &mut s.playbar;
+    let at = pb.video_at.unwrap_or([1.0, 1.0]);
+    let point = |f: [f32; 2]| [room[0] + f[0] * (room[2] - room[0]), room[1] + f[1] * (room[3] - room[1])];
+    let frac = |x: f32, a: f32, b: f32| if b > a { ((x - a) / (b - a)).clamp(0.0, 1.0) } else { 0.0 };
+    match d.phase {
+        Phase::Down => pb.video_from = point(at),
+        _ if d.cancelled() => {}
+        _ => {
+            let (x, y) = (pb.video_from[0] + d.dx, pb.video_from[1] + d.dy);
+            pb.video_at = Some([frac(x, room[0], room[2]), frac(y, room[1], room[3])]);
+        }
+    }
+}
+
+/// The video's picture, while its sound plays and it is not hidden: a small window that can be dragged anywhere
+/// (it keeps its place in proportion when the window is resized), or the whole screen between the header and the
+/// bar. Its play button and the space bar pause and resume the track.
+fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
+    let n = s.playbar.now.as_ref().filter(|n| n.video.is_some() && !s.playbar.hide_video)?;
+    let pixels = super::video::pixels()?;
+    let big = s.playbar.video_big;
+    let dark = |b: El| b.fill(Color::BLACK.alpha(0.5));
+    let on = n.status == Status::Playing;
+    let controls = row()
+        .gap(6.0)
+        .child(dark(if big {
+            round_button(p, "pb-video-small", &icons::SHRINK, "Back to a small window", false, |s| {
+                s.playbar.video_big = false;
+            })
+        } else {
+            round_button(p, "pb-video-big", &icons::EXPAND, "Over the whole screen", false, |s| {
+                s.playbar.video_big = true;
+            })
+        }))
+        .child(dark(round_button(
+            p,
+            "pb-video-hide",
+            &icons::CLOSE,
+            "Hide the video (the sound plays on)",
+            false,
+            |s| {
+                s.playbar.hide_video = true;
+            },
+        )));
+    let play = dark(round_button(
+        p,
+        "pb-video-play",
+        if on { &icons::PAUSE } else { &icons::PLAY },
+        if on { "Pause (Space)" } else { "Play (Space)" },
+        false,
+        toggle_pause,
+    ));
+    let panel = el()
+        .key("pb-video-panel")
+        .role("group")
+        .label("Video")
+        .radius(radius::CARD)
+        .clip_rounded(radius::CARD)
+        .fill(Color::BLACK)
+        .pixels_fit(&pixels, rune::SurfaceFit::Fit)
+        .shadow(14.0, 40.0, p.shadow)
+        .motion(rune::Spring::NONE)
+        .focusable(true)
+        .on_key(on_key);
+    let inset = if big { 10.0 } else { 6.0 };
+    let panel = panel.child(controls.pin(None, Some(inset), Some(inset), None)).child(play.pin(
+        Some(inset),
+        None,
+        None,
+        Some(inset),
+    ));
+    if big {
+        let bottom = DOCK_H + 10.0;
+        return Some(panel.pin(Some(16.0), Some(super::shell::HEADER_HEIGHT + 8.0), Some(16.0), Some(bottom)));
+    }
+    let (w, h) = (SMALL_W, SMALL_W * 9.0 / 16.0);
+    let room = video_room(window, w, h);
+    *ROOM.lock().unwrap_or_else(|e| e.into_inner()) = room;
+    let [fx, fy] = s.playbar.video_at.unwrap_or([1.0, 1.0]);
+    let (x, y) = (room[0] + fx * (room[2] - room[0]), room[1] + fy * (room[3] - room[1]));
+    Some(
+        panel
+            .size(w, h)
+            .pin(Some(x), Some(y), None, None)
+            .cursor(rune::Cursor::Grab)
+            .on_drag(|s: &mut AppState, d: &mut Drag, _tx| drag_video(s, d)),
+    )
+}
 
 fn speed_menu(s: &AppState, p: Palette) -> Option<El> {
     if !s.playbar.speed_menu || s.playbar.now.is_none() {
