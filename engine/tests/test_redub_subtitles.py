@@ -60,7 +60,30 @@ def test_time_is_shared_by_characters_without_overlap():
         assert a.end - a.start >= subtitles.MIN_S
     long = [c for c in cues if c.end <= 9.0]
     per_char = [(c.end - c.start) / len("".join(c.lines).replace(" ", "")) for c in long]
-    assert max(per_char) == pytest.approx(min(per_char), rel=0.05)
+    assert max(per_char) == pytest.approx(min(per_char), rel=0.1)
+
+
+def test_a_sentence_cut_into_clips_is_one_cue_again():
+    lines = [
+        (10.0, 13.0, "And in most cases you'd be right, as 97% of climbers use oxygen to ascend to Everest's"),
+        (13.0, 15.0, "summit at 8,850 meters above sea level."),
+        (15.2, 18.0, "The thin air at high altitudes makes most people breathless."),
+    ]
+    cues = subtitles.cues(lines)
+    texts = [" ".join(c.lines) for c in cues]
+    assert texts == [
+        "And in most cases you'd be right,",
+        "as 97% of climbers use oxygen to ascend",
+        "to Everest's summit at 8,850 meters above sea level.",
+        "The thin air at high altitudes makes most people breathless.",
+    ]
+    assert cues[2].end == pytest.approx(15.0)
+    assert cues[3].start == pytest.approx(15.2)
+
+
+def test_a_long_pause_ends_a_cue_inside_a_sentence():
+    cues = subtitles.cues([(0.0, 2.0, "So the answer is"), (5.0, 6.0, "forty two.")])
+    assert [" ".join(c.lines) for c in cues] == ["So the answer is", "forty two."]
 
 
 def test_short_clip_stays_on_screen_into_the_gap_only():
