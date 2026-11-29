@@ -21,7 +21,12 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number // empty')
+          # GitHub links a merge commit to its pull request a few seconds after the push.
+          for i in 1 2 3 4 5 6; do
+            pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number // empty')
+            [ -n "$pr" ] && break
+            sleep 10
+          done
           if [ -z "$pr" ]; then echo "No pull request was merged as $SHA"; exit 1; fi
           head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
           result=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request" \
