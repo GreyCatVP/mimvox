@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **Redub fits the new speech to the original timing again with ffmpeg 8:** ffmpeg 8 lists its filters with two flag
+  columns instead of three, so Mimvox found no time-stretch filter (rubberband, atempo) and a clip longer than
+  its slot ran on past it.
+
 ## 0.7.0
 
 * **Design, a new tab after Redub:** makes a voice with no recording. Pick the model and its language, then the voice:

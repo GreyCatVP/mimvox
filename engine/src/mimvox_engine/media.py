@@ -463,7 +463,8 @@ def _ffmpeg_filters() -> set[str]:
         try:
             res = _run([exe, "-hide_banner", "-filters"], 30)
             for ln in res.stdout.decode("utf-8", errors="replace").splitlines():
-                m = re.match(r"^\s*[T.][S.][C.]\s+(\S+)\s+\S*->\S*\s", ln)  # " ..C atempo   A->A   Adjust ..."
+                # " ..C atempo   A->A   Adjust ..."; ffmpeg 8 lists two flags: " .. atempo"
+                m = re.match(r"^\s*[T.][S.][C.]?\s+(\S+)\s+\S*->\S*\s", ln)
                 if m:
                     names.add(m.group(1))
         except EngineError as exc:
