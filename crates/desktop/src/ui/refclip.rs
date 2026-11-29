@@ -682,6 +682,8 @@ fn where_line(c: &Clip) -> String {
         };
     }
     match (c.part, c.title.as_deref()) {
+        // The app numbers a recording added from files 1000 + a timestamp (record.rs).
+        (Some(n), t) if n >= 1000 => format!("From files · {}", t.map_or(span, str::to_owned)),
         (Some(n), Some(t)) => format!("Part {n} · {t}"),
         (Some(n), None) => format!("Part {n} · {span}"),
         (None, _) => "Imported clip".to_owned(),
