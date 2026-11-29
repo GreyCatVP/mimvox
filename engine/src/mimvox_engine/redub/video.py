@@ -38,6 +38,7 @@ _CONTAINERS: dict[str, tuple[tuple[str, list[str]], ...]] = {
 _X264 = ("libx264", ["-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p"])
 _OPENH264 = ("libopenh264", ["-b:v", "12M", "-pix_fmt", "yuv420p"])
 _MPEG4 = ("mpeg4", ["-q:v", "2"])
+HW_QUALITY = 19  # NVENC is no better below CQ 19 here (SSIM 0.965 on noisy 1080p; x264 CRF 18: 0.968)
 _VP9 = ("libvpx-vp9", ["-crf", "24", "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"])
 _PICTURE: dict[str, tuple[tuple[str, list[str]], ...]] = {
     "mp4": (_X264, _OPENH264, _MPEG4),
@@ -401,9 +402,13 @@ def mux_command(
     files: _SubFiles | None = None,
 ) -> list[str | Path]:
     offset = ["-itsoffset", f"{start:.6f}"] if abs(start) > 0.0005 else []
+    decode: list[str] = []
     if attempt.picture is not None and files is not None:
-        graph = f"[0:V:0]subtitles=filename={subtitles.filter_path(files.ass)}[v]"
-        picture = ["-filter_complex", graph, "-map", "[v]", "-c:v", attempt.picture[0], *attempt.picture[1]]
+        name = attempt.picture[0]
+        tail = f",{media.encoder_format(name)}" if name in media.HARDWARE_H264 else ""
+        graph = f"[0:V:0]{media.caption_fps(source)}subtitles=filename={subtitles.filter_path(files.ass)}{tail}[v]"
+        picture = ["-filter_complex", graph, "-map", "[v]", "-c:v", name, *attempt.picture[1]]
+        decode = media.HWACCEL
     else:
         picture = ["-map", "0:v"]
     subs_in: list[str | Path] = []
@@ -423,6 +428,7 @@ def mux_command(
         "-v",
         "error",
         "-y",
+        *decode,
         "-i",
         source,
         *offset,
@@ -487,7 +493,11 @@ def _subtitle_setup(
     if "subtitles" not in media._ffmpeg_filters():
         fields["subtitle_note"] = _NO_LIBASS if track else _NO_SUBTITLES
         return _SubFiles(ass, srt, [], track, burned_track), fields
-    burn = [c for c in _PICTURE.get(container, _PICTURE[FALLBACK_CONTAINER]) if c[0] in encoders]
+    choices = _PICTURE.get(container, _PICTURE[FALLBACK_CONTAINER])
+    burn = [c for c in choices if c[0] in encoders]
+    hw = media.h264_hardware() if choices[0] is _X264 else None
+    if hw:
+        burn.insert(0, (hw, media.h264_hardware_args(hw, HW_QUALITY)))
     if not burn:
         fields["subtitle_note"] = (
             f"This ffmpeg build has no video encoder for {container.upper()}, so the subtitles could not be drawn "

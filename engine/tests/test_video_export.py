@@ -1,8 +1,10 @@
 import asyncio
 import itertools
 import json
+import os
 import subprocess
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -228,6 +230,82 @@ def test_video_commands(tmp_path):
     assert graph.startswith("[0:V:0]scale=") and "subtitles=filename=" in graph
     assert burn[burn.index("-c:a") + 1] == "copy"
     assert "-tune" not in burn
+    assert burn.index("-hwaccel") < burn.index("-i")
+
+
+def test_slideshow_command_joins_the_parts(tmp_path):
+    parts = [
+        videoexport.Part(tmp_path / "a.mp3", 0.0, 1.5, 1),
+        videoexport.Part(tmp_path / "b.wav", 1.5, 0.5, 2),
+    ]
+    cmd = videoexport.slideshow_command(
+        "ffmpeg", tmp_path / "l.ffconcat", parts, tmp_path / "o.mp4", "mp4", videoexport._X264, videoexport._AAC, 2.0
+    )
+    assert [cmd[i + 1] for i, a in enumerate(cmd) if a == "-i"] == [
+        tmp_path / "l.ffconcat",
+        tmp_path / "a.mp3",
+        tmp_path / "b.wav",
+    ]
+    graph = cmd[cmd.index("-filter_complex") + 1]
+    assert (
+        "[1:a:0]aresample=48000,aformat=channel_layouts=stereo,apad=whole_len=72000,atrim=end_sample=72000[a1];"
+        in graph
+    )
+    assert graph.endswith("[a1][a2]concat=n=2:v=0:a=1,asetpts=N/SR/TB[a]")
+    assert cmd[cmd.index("[a]") - 1] == "-map"
+
+
+def test_hardware_encoders_come_first_for_h264(monkeypatch, tmp_path):
+    monkeypatch.setattr(media, "h264_hardware", lambda: "h264_vaapi")
+    pictures = videoexport.pictures_for("mp4", {"libx264", "mpeg4", "libvpx-vp9"})
+    assert [name for name, _ in pictures] == ["h264_vaapi", "libx264", "mpeg4"]
+    assert pictures[0][1][pictures[0][1].index("-qp") + 1] == str(videoexport.HW_QUALITY)
+    assert [name for name, _ in videoexport.pictures_for("webm", {"libx264", "libvpx-vp9"})] == ["libvpx-vp9"]
+    cmd = videoexport.slideshow_command(
+        "ffmpeg", tmp_path / "l", tmp_path / "a.wav", tmp_path / "o.mp4", "mp4", pictures[0], None, 1.0
+    )
+    assert cmd[cmd.index("-filter_complex") + 1] == "[0:v]format=nv12,hwupload[v]"
+    assert "-tune" not in cmd
+
+
+def test_the_hardware_probe_takes_the_first_encoder_that_runs(monkeypatch):
+    tried = []
+
+    def run(cmd, timeout=3600.0, data=None):
+        name = cmd[cmd.index("-c:v") + 1]
+        tried.append(name)
+        return subprocess.CompletedProcess(cmd, 0 if name == "h264_qsv" else 1, b"", b"no device")
+
+    monkeypatch.setattr(media, "_cache", {})
+    monkeypatch.setattr(media, "ffmpeg_path", lambda: Path("ffmpeg"))
+    monkeypatch.setattr(media, "_ffmpeg_lists", lambda: (set(), set(), {"libx264", "h264_nvenc", "h264_qsv"}, "8"))
+    monkeypatch.setattr(media, "_run", run)
+    assert media.h264_hardware() == "h264_qsv"
+    assert media.h264_hardware() == "h264_qsv"
+    assert tried == ["h264_nvenc", "h264_qsv"]
+
+
+def test_hardware_candidates_follow_the_platform(monkeypatch):
+    monkeypatch.setattr(media.sys, "platform", "darwin")
+    amf = ["h264_amf"] if os.name == "nt" else []
+    assert media._hardware_candidates(set(media.HARDWARE_H264)) == ["h264_nvenc", "h264_qsv", *amf, "h264_videotoolbox"]
+    assert media._hardware_candidates({"libx264", "h264_qsv"}) == ["h264_qsv"]
+
+
+def test_part_pictures_merge_with_the_images_by_time(photos):
+    parts = [
+        videoexport.Part(Path("a.wav"), 0.0, 10.0),
+        videoexport.Part(Path("b.wav"), 10.0, 10.0, image=photos[0]),
+        videoexport.Part(Path("c.wav"), 20.0, 10.0, image=photos[1]),
+    ]
+    shown, spans = videoexport.merge_images([photos[2]], [15.0], parts, 30.0)
+    assert shown == [None, photos[0], photos[2], photos[1]]
+    assert spans == [(0.0, 10.0), (10.0, 15.0), (15.0, 20.0), (20.0, 30.0)]
+    shown, _ = videoexport.merge_images([photos[2]], [10.0], parts, 30.0)
+    assert shown == [None, photos[0], photos[1]]
+    shown, spans = videoexport.merge_images([photos[2]], None, parts[:1], 10.0)
+    assert (shown, spans) == ([photos[2]], [(0.0, 10.0)])
+    assert videoexport.merge_images([], None, parts[:1], 10.0) == ([], [])
 
 
 def test_remux_needs_streams_the_container_takes():
@@ -503,8 +581,129 @@ def test_estimated_cues_cover_the_text(tmp_path, monkeypatch):
     path = tmp_path / "a.wav"
     (tmp_path / "a.result.json").write_text(json.dumps({"kind": "speak", "text": "One. Two."}))
     monkeypatch.setattr(media, "decode_pcm", lambda p, sr: bursts((0.5, True), (0.5, False), (0.5, True)))
-    req = types.SimpleNamespace(sidecar=None, path=path, duration=1.5)
+    req = videoexport.Request(path, tmp_path / "a.mp4", "mp4", "bottom", [], [], None, 1.5, False, "pcm_s16le")
     subs = videoexport.subtitle_cues(req)
     assert subs.source == "estimated"
     assert [c.lines for c in subs.cues] == [("One.",), ("Two.",)]
     assert isinstance(subs.cues[0], subtitles.Cue)
+
+
+@pytest.mark.parametrize(
+    ("params", "message"),
+    [
+        ({"path": "{wav}", "parts": [{"path": "{wav}"}]}, "'path' or 'parts'"),
+        ({"parts": []}, "'parts' must be a list"),
+        ({"parts": [{"image": "{wav}"}]}, "part 1 needs a 'path'"),
+        ({"parts": [{"path": "{wav}"}], "segments": []}, "'segments' goes into each part"),
+        ({"parts": [{"path": "{wav}"}, {"path": "{wav}", "image": 3}]}, "part 2: 'image'"),
+        ({"parts": [{"path": "{wav}", "segments": [], "segments_path": "{wav}"}]}, "not both"),
+        ({"parts": [{"path": "{wav}", "segments": [{"start": 0, "text": "x"}]}]}, "part 1: segment 1 needs"),
+        ({"path": "{wav}", "segments": "x"}, "'segments' must be a list"),
+        ({"path": "{wav}", "segments_path": "{wav}"}, "has no 'segments'"),
+        ({"parts": [{"path": "{wav}"}, {"path": "{mp4}"}]}, "part 2 .* is a video"),
+    ],
+)
+def test_bad_part_requests(tmp_path, params, message):
+    wav = tmp_path / "a.wav"
+    sf.write(wav, np.zeros(SR, np.float32), SR)
+    mp4 = tmp_path / "v.mp4"
+    if "{mp4}" in json.dumps(params):
+        if not ffmpeg_can("libx264", "aac"):
+            pytest.skip("needs ffmpeg with libx264 and aac")
+        ff("-f", "lavfi", "-i", "testsrc=s=64x48:d=1", "-f", "lavfi", "-i", "sine=d=1", "-c:v", "libx264", mp4)
+    text = (
+        json.dumps(params).replace("{wav}", str(wav).replace("\\", "/")).replace("{mp4}", str(mp4).replace("\\", "/"))
+    )
+    with pytest.raises(EngineError, match=message) as err:
+        asyncio.run(
+            videoexport.video_export(
+                Ctx(tmp_path), {**json.loads(text), "dest": str(tmp_path / "o.mp4"), "format": "mp4"}
+            )
+        )
+    assert err.value.code == "bad_request"
+
+
+def test_a_missing_segments_file_is_not_found(tmp_path):
+    wav = tmp_path / "a.wav"
+    sf.write(wav, np.zeros(SR, np.float32), SR)
+    params = {"parts": [{"path": str(wav), "segments_path": str(tmp_path / "gone.json")}]}
+    with pytest.raises(EngineError) as err:
+        asyncio.run(
+            videoexport.video_export(Ctx(tmp_path), {**params, "dest": str(tmp_path / "o.mp4"), "format": "mp4"})
+        )
+    assert err.value.code == "not_found"
+
+
+def audio_stream(path):
+    res = subprocess.run(
+        [
+            str(media.ffprobe_path()),
+            "-v",
+            "error",
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate,channels,duration",
+            "-of",
+            "json",
+            str(path),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    return json.loads(res.stdout)["streams"][0]
+
+
+@needs_x264
+def test_parts_are_joined_with_their_pictures_and_lines(tmp_path, clip):
+    second = tmp_path / "two.wav"
+    sf.write(second, np.zeros((22050, 2), np.float32), 22050)
+    third = tmp_path / "three.wav"
+    sf.write(third, np.zeros(SR // 2, np.float32), SR)
+    seg = tmp_path / "002.json"
+    rows = [{"text": "Two", "start": 0.1, "end": 0.5, "kind": "title"}, {"text": "Body.", "start": 0.6, "end": 0.9}]
+    seg.write_text(json.dumps({"chapter": 1, "title": "Two", "path": str(second), "duration_s": 1.0, "segments": rows}))
+    parts = [
+        {
+            "path": str(clip),
+            "segments": [{"start": 0.1, "end": 0.6, "text": "Given."}],
+            "image": str(tmp_path / "wide.png"),
+        },
+        {"path": str(second), "segments_path": str(seg), "image": str(tmp_path / "tall.jpg")},
+        {"path": str(third)},
+    ]
+    dest = tmp_path / "episode.mp4"
+    event, data = export(Ctx(tmp_path), parts=parts, dest=str(dest), format="mp4", subtitles={"position": "bottom"})
+    assert event == "video.done", data
+    assert data["parts"] == [
+        {"path": str(clip), "start": 0.0, "duration_s": 1.5},
+        {"path": str(second), "start": 1.5, "duration_s": 1.0},
+        {"path": str(third), "start": 2.5, "duration_s": 0.5},
+    ]
+    assert data["subtitles"] == {"lines": 3, "source": "recorded"}
+    assert data["subtitle_note"] == "Part 3 has no saved text, so no subtitles."
+    assert picture_and_length(dest) == (True, pytest.approx(3.0, abs=0.1))
+    sound = audio_stream(dest)
+    assert (sound["sample_rate"], sound["channels"]) == ("48000", 2)
+    assert float(sound["duration"]) == pytest.approx(3.0, abs=0.03)
+
+
+@needs_x264
+def test_given_lines_win_over_the_sidecar(tmp_path, clip):
+    dest = tmp_path / "given.mp4"
+    lines = [{"start": 0.1, "end": 0.6, "text": "Only this."}]
+    event, data = export(
+        Ctx(tmp_path), path=str(clip), dest=str(dest), format="mp4", subtitles={"position": "top"}, segments=lines
+    )
+    assert event == "video.done", data
+    assert data["subtitles"] == {"lines": 1, "source": "given"}
+    assert data["parts"] == [{"path": str(clip), "start": 0.0, "duration_s": 1.5}]
+
+
+@needs_x264
+def test_a_failing_encoder_falls_back_to_the_next(tmp_path, clip, monkeypatch):
+    monkeypatch.setattr(videoexport, "pictures_for", lambda fmt, encoders: [("h264_missing", []), videoexport._X264])
+    dest = tmp_path / "fallback.mp4"
+    event, data = export(Ctx(tmp_path), path=str(clip), dest=str(dest), format="mp4", subtitles=None)
+    assert event == "video.done", data
+    assert picture_and_length(dest) == (True, pytest.approx(1.5, abs=0.1))

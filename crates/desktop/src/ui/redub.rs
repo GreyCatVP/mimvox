@@ -4,6 +4,7 @@ use super::components::{
 };
 use super::formats;
 use super::lang;
+use super::photos::{self, Photos};
 use super::playbar;
 use super::shell::{self, EngineStatus, VoiceInfo};
 use super::speak;
@@ -13,7 +14,7 @@ use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{
     self, EngineEvent, JobStarted, RedubDone, RedubDubParams, RedubMode, RedubOutput, RedubProbe, RedubReview,
-    RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage,
+    RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage, VideoImage,
 };
 use crate::state::{AppState, Screen};
 use rune::{Cx, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
@@ -29,7 +30,7 @@ fn mode_key(m: RedubMode) -> &'static str {
 }
 
 fn mode_from_key(k: &str) -> Option<RedubMode> {
-    [RedubMode::Dub, RedubMode::Convert, RedubMode::Respeak].into_iter().find(|m| m.as_str() == k)
+    [RedubMode::Dub, RedubMode::Convert, RedubMode::Respeak, RedubMode::Subtitles].into_iter().find(|m| m.as_str() == k)
 }
 
 #[derive(Clone, Debug)]
@@ -69,6 +70,8 @@ struct Seg {
     end: f32,
     source: String,
     edit: TextEdit,
+    /// Whisper's word times, for subtitles that follow the speech; none for a translation.
+    words: Vec<(f32, f32, String)>,
 }
 
 #[derive(Clone, Debug)]
@@ -106,14 +109,14 @@ impl Run {
     }
 }
 
-/// The language Redub's speech is in, for the Model choice (none in Convert voice).
+/// The language Redub's speech is in, for the Model choice (none in Convert voice and Video with subtitles).
 pub fn speech_language(s: &AppState) -> Option<String> {
     match s.redub.mode {
         RedubMode::Dub => {
             Some(s.redub.transcript_lang.clone().filter(|l| !l.trim().is_empty()).unwrap_or_else(|| s.redub.to.clone()))
         }
         RedubMode::Respeak => respeak_lang(s),
-        RedubMode::Convert => None,
+        RedubMode::Convert | RedubMode::Subtitles => None,
     }
 }
 
@@ -125,7 +128,7 @@ fn with_model(s: &AppState, params: &mut serde_json::Value) {
 }
 
 fn translating(s: &AppState) -> bool {
-    s.redub.translate && super::setuprun::has(s, "translation")
+    s.redub.mode != RedubMode::Subtitles && s.redub.translate && super::setuprun::has(s, "translation")
 }
 
 fn respeak_lang(s: &AppState) -> Option<String> {
@@ -217,6 +220,7 @@ pub struct RedubState {
     keep_bg: bool,
     subtitles: bool,
     subtitles_top: bool,
+    photos: Photos,
     pub can_separate: bool,
     segments: Vec<Seg>,
     reviewing: bool,
@@ -251,6 +255,7 @@ impl Default for RedubState {
             keep_bg: true,
             subtitles: false,
             subtitles_top: false,
+            photos: Photos::default(),
             can_separate: true,
             segments: Vec::new(),
             reviewing: false,
@@ -324,6 +329,23 @@ fn source_is_video(r: &RedubState) -> bool {
     f.path.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+fn without_picture(r: &RedubState) -> bool {
+    r.file.as_ref().is_some_and(|f| matches!(f.probe, Probe::Ready(RedubProbe { has_video: Some(false), .. })))
+}
+
+fn source_duration(s: &AppState) -> f32 {
+    match s.redub.file.as_ref().map(|f| &f.probe) {
+        Some(Probe::Ready(p)) => p.duration_s,
+        _ => 0.0,
+    }
+}
+
+fn redub_photos(s: &mut AppState) -> &mut Photos {
+    &mut s.redub.photos
+}
+
+const PHOTOS: photos::Owner = photos::Owner { key: "subtitles", photos: redub_photos, duration: source_duration };
+
 /// Convert voice has no text to show.
 fn subtitles_on(r: &RedubState) -> bool {
     r.video_out && r.subtitles && r.mode != RedubMode::Convert
@@ -356,7 +378,7 @@ fn keep_timing(r: &RedubState) -> bool {
 
 fn wants_separation(r: &RedubState) -> bool {
     let o = output(r);
-    r.can_separate && (o.keep_background || (o.video && r.mode == RedubMode::Convert))
+    r.mode != RedubMode::Subtitles && r.can_separate && (o.keep_background || (o.video && r.mode == RedubMode::Convert))
 }
 
 fn timing(r: &RedubState) -> RedubTiming {
@@ -454,7 +476,11 @@ fn fold_row(p: Palette, key: &str, title: &str, summary: &str, open: bool, pinne
 }
 
 fn fold_key(r: &RedubState) -> &'static str {
-    if r.mode == RedubMode::Respeak { "respeak" } else { "dub" }
+    match r.mode {
+        RedubMode::Respeak => "respeak",
+        RedubMode::Subtitles => "subtitles",
+        RedubMode::Dub | RedubMode::Convert => "dub",
+    }
 }
 
 pub fn fold_overlay(s: &AppState, p: Palette) -> Option<El> {
@@ -470,7 +496,7 @@ pub fn fold_overlay(s: &AppState, p: Palette) -> Option<El> {
             }
             (format!("{key}-output-head"), c.child(timing_block(s, p, &format!("{key}-timing"))))
         }
-        Fold::Transcription => ("respeak-transcription-head".to_owned(), transcription_choices(s, p)),
+        Fold::Transcription => (format!("{key}-transcription-head"), transcription_choices(s, p)),
     };
     let content =
         col().w_full().gap(12.0).child(body).child(row().w_full().justify_end().child(
@@ -516,27 +542,21 @@ fn transcription_choices(s: &AppState, p: Palette) -> El {
     } else {
         "Your voice speaks the transcript in its own language.".to_owned()
     };
-    col()
-        .key("respeak-transcription")
-        .w_full()
-        .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .gap(10.0)
-                .center_y()
-                .child(text("Spoken language").font(ty::LABEL).color(p.text))
-                .child(from),
-        )
-        .child(
-            col()
-                .w_full()
-                .gap(3.0)
-                .child(tr)
-                .child(text(tr_note).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0)),
-        )
-        .children((!installed).then(|| super::setuprun::install_card(s, p, "translation", "")))
-        .child(transcribe_row(s, p))
+    let mut c = col().key("respeak-transcription").w_full().gap(12.0).child(
+        row().w_full().gap(10.0).center_y().child(text("Spoken language").font(ty::LABEL).color(p.text)).child(from),
+    );
+    if r.mode != RedubMode::Subtitles {
+        c = c
+            .child(
+                col()
+                    .w_full()
+                    .gap(3.0)
+                    .child(tr)
+                    .child(text(tr_note).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0)),
+            )
+            .children((!installed).then(|| super::setuprun::install_card(s, p, "translation", "")));
+    }
+    c.child(transcribe_row(s, p))
 }
 
 fn accent_section(s: &AppState, p: Palette, key: &str) -> El {
@@ -747,6 +767,9 @@ fn render_blocker(s: &AppState) -> Option<(String, bool)> {
         let calm = b == "Choose a file first." || b == "Reading the file…";
         return Some((b, !calm));
     }
+    if s.redub.mode == RedubMode::Subtitles {
+        return s.redub.kept_segments().next().is_none().then(|| (empty_transcript_hint(&s.redub).into(), false));
+    }
     let Some(v) = shell::active_voice(s) else {
         return Some((
             "Add a voice first (from files or by reading aloud), or pick one at the top right.".into(),
@@ -761,16 +784,19 @@ fn render_blocker(s: &AppState) -> Option<(String, bool)> {
             Some((format!("“{}” is not trained yet. Convert voice needs a trained voice.", v.name), true))
         }
         RedubMode::Respeak if s.redub.kept_segments().next().is_none() => {
-            let hint = if s.redub.segments.is_empty() {
-                "Transcribe the file first, then edit the text."
-            } else {
-                "Every segment is empty. Add some text."
-            };
-            Some((hint.into(), false))
+            Some((empty_transcript_hint(&s.redub).into(), false))
         }
         RedubMode::Respeak => unspeakable_lang(s)
             .map(|l| (format!("The voice cannot speak {l}. Use Translate & dub, or tick Translate."), true)),
         _ => None,
+    }
+}
+
+fn empty_transcript_hint(r: &RedubState) -> &'static str {
+    if r.segments.is_empty() {
+        "Transcribe the file first, then edit the text."
+    } else {
+        "Every segment is empty. Add some text."
     }
 }
 
@@ -817,6 +843,7 @@ pub fn set_file(s: &mut AppState, path: PathBuf) {
     let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
     let r = &mut s.redub;
     r.file = Some(Source { path, name, probe: Probe::Pending, prepared: false });
+    r.photos.clear();
     r.clear_text();
     r.result = None;
     r.error = None;
@@ -830,6 +857,7 @@ fn clear_file(s: &mut AppState) {
     stop_play(s);
     let r = &mut s.redub;
     r.file = None;
+    r.photos.clear();
     r.clear_text();
     r.result = None;
     r.error = None;
@@ -898,7 +926,11 @@ fn start_transcribe(s: &mut AppState) {
 }
 
 fn start_primary(s: &mut AppState) {
-    if s.redub.mode == RedubMode::Dub && !s.redub.reviewing { start_dub(s) } else { start_render(s) }
+    match s.redub.mode {
+        RedubMode::Dub if !s.redub.reviewing => start_dub(s),
+        RedubMode::Subtitles => start_subtitles(s),
+        _ => start_render(s),
+    }
 }
 
 fn start_dub(s: &mut AppState) {
@@ -958,17 +990,13 @@ fn start_render(s: &mut AppState) {
     let mode = s.redub.mode;
     // A reviewed dub is finished as a re-speak of the edited translation; the history still calls it a dub.
     let wire = if mode == RedubMode::Dub { RedubMode::Respeak } else { mode };
-    let segs: Vec<RedubSegmentIn> = s
-        .redub
-        .kept_segments()
-        .map(|g| RedubSegmentIn { start: g.start, end: g.end, text: g.edit.text.trim().to_owned() })
-        .collect();
+    let segs = segments_in(&s.redub);
     let out = formats::output_format(s);
     // A reviewed dub and a Re-speak in English offer the accent choice (Convert keeps the original speech).
     let accent = match mode {
         RedubMode::Dub => speak::accent_param(s, s.redub.transcript_lang.as_deref().unwrap_or(&s.redub.to)),
         RedubMode::Respeak => respeak_lang(s).and_then(|l| speak::accent_param(s, &l)),
-        RedubMode::Convert => None,
+        RedubMode::Convert | RedubMode::Subtitles => None,
     };
     let (method, mut params) = protocol::redub_render(
         &voice.id,
@@ -1001,6 +1029,57 @@ fn start_render(s: &mut AppState) {
         mode,
         source: src.name,
         voice: voice.name,
+    };
+}
+
+fn segments_in(r: &RedubState) -> Vec<RedubSegmentIn> {
+    r.kept_segments()
+        .map(|g| RedubSegmentIn {
+            start: g.start,
+            end: g.end,
+            text: g.edit.text.trim().to_owned(),
+            words: g.words.clone(),
+        })
+        .collect()
+}
+
+/// Photos only go under a sound: a video keeps its own picture.
+fn subtitles_request(s: &AppState, path: &Path) -> Result<protocol::Request, String> {
+    let r = &s.redub;
+    let at = if r.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom };
+    let lang = r.transcript_lang.as_deref().filter(|l| !l.trim().is_empty());
+    let images: Vec<VideoImage> = if without_picture(r) { r.photos.chosen(source_duration(s))? } else { Vec::new() };
+    Ok(protocol::redub_subtitles(path, &segments_in(r), lang, at, &images, &formats::output_format(s)))
+}
+
+fn start_subtitles(s: &mut AppState) {
+    if s.redub.busy() {
+        return;
+    }
+    if let Some((why, _)) = render_blocker(s) {
+        shell::toast(s, Tone::Warning, why);
+        return;
+    }
+    let Some(src) = s.redub.file.clone() else { return };
+    let (method, params) = match subtitles_request(s, &src.path) {
+        Ok(r) => r,
+        Err(why) => {
+            shell::toast(s, Tone::Warning, why);
+            return;
+        }
+    };
+    let Some(req) = shell::request(s, method, params) else {
+        shell::toast(s, Tone::Danger, "Could not reach the engine.");
+        return;
+    };
+    stop_play(s);
+    s.redub.result = None;
+    s.redub.error = None;
+    s.redub.job = Job::Rendering {
+        run: Run::new(req, shell::clock_now(s)),
+        mode: RedubMode::Subtitles,
+        source: src.name,
+        voice: String::new(),
     };
 }
 
@@ -1193,6 +1272,7 @@ fn on_transcript(s: &mut AppState, t: RedubTranscript) {
                 end: g.end.max(g.start),
                 source: g.source_text.unwrap_or_default().trim().to_owned(),
                 edit: TextEdit::new(g.text.trim()),
+                words: if g.translated { Vec::new() } else { g.words },
             }
         })
         .collect();
@@ -1230,6 +1310,7 @@ fn on_review(s: &mut AppState, rv: RedubReview) {
                 end: g.end.max(g.start),
                 source: g.source_text.trim().to_owned(),
                 edit: TextEdit::new(g.text.trim()),
+                words: Vec::new(),
             }
         })
         .collect();
@@ -1439,6 +1520,7 @@ fn main_panel(s: &AppState, p: Palette) -> El {
             RedubMode::Dub => body.child(dub_block(s, p)),
             RedubMode::Convert => body.child(convert_block(s, p)),
             RedubMode::Respeak => body.child(respeak_block(s, p)),
+            RedubMode::Subtitles => body.child(subtitles_only_block(s, p)),
         }
     };
     let mut bottom = col().key("redub-bottom").w_full().gap(12.0);
@@ -1663,6 +1745,14 @@ fn mode_block(s: &AppState, p: Palette) -> El {
                     "Edit the words, then speak",
                     m == RedubMode::Respeak,
                     RedubMode::Respeak,
+                ))
+                .child(mode_card(
+                    p,
+                    "mode-subtitles",
+                    "Video with subtitles",
+                    "Same sound, words and pictures on screen",
+                    m == RedubMode::Subtitles,
+                    RedubMode::Subtitles,
                 )),
         )
         .children(missing.map(|(id, why)| super::setuprun::install_card(s, p, id, why)))
@@ -1926,12 +2016,7 @@ fn respeak_block(s: &AppState, p: Palette) -> El {
         c = c.child(text("Transcribes the speech so you can fix or translate the words, then says them again in your voice's own delivery.").font(ty::CAPTION).color(p.text_dim).wrap());
     } else {
         let pinned = matches!(r.job, Job::Transcribing(_)) || unspeakable_lang(s).is_some();
-        let heard = r
-            .transcript_lang
-            .as_deref()
-            .filter(|l| !l.trim().is_empty())
-            .map(lang_name)
-            .unwrap_or_else(|| from_label(&r.from));
+        let heard = heard_label(r);
         let summary = if translating(s) {
             format!("{heard} · translated to {to_name}")
         } else {
@@ -1963,6 +2048,93 @@ fn respeak_block(s: &AppState, p: Palette) -> El {
         c = c.child(transcript_list(s, p));
     }
     c
+}
+
+fn heard_label(r: &RedubState) -> String {
+    r.transcript_lang.as_deref().filter(|l| !l.trim().is_empty()).map(lang_name).unwrap_or_else(|| from_label(&r.from))
+}
+
+fn subtitles_only_block(s: &AppState, p: Palette) -> El {
+    let r = &s.redub;
+    let mut options = glass_card(p).key("subtitles-options").w_full().padding(14.0).gap(12.0).opacity(if r.busy() {
+        0.6
+    } else {
+        1.0
+    });
+    let mut c = col().key("subtitles-mode-block").w_full().gap(12.0);
+    if r.segments.is_empty() {
+        options = options.child(transcription_choices(s, p));
+        c = c.child(
+            text("Transcribes the speech so you can fix the words, then makes a video with the original sound and your text on screen.")
+                .font(ty::CAPTION)
+                .color(p.text_dim)
+                .wrap(),
+        );
+    } else {
+        let pinned = matches!(r.job, Job::Transcribing(_));
+        options = options.gap(6.0).child(fold_row(
+            p,
+            "subtitles-transcription-head",
+            "Transcription",
+            &heard_label(r),
+            r.fold == Some(Fold::Transcription),
+            pinned,
+            Fold::Transcription,
+        ));
+        if pinned {
+            options = options.child(el().w_full().pb(6.0).child(transcription_choices(s, p)));
+        }
+        options = options.child(subtitle_position(s, p));
+        if without_picture(r) {
+            options = options.children(photos::block(p, PHOTOS, &r.photos, source_duration(s)));
+        }
+    }
+    c = c.child(options);
+    if !r.segments.is_empty() {
+        c = c.child(transcript_list(s, p));
+    }
+    c
+}
+
+fn subtitle_position(s: &AppState, p: Palette) -> El {
+    let r = &s.redub;
+    let caption = if source_is_video(r) {
+        "The words are drawn into the picture, which is encoded again. The sound stays as it is."
+    } else if r.photos.on && without_picture(r) {
+        "The sound stays as it is, under your photos with the words drawn in."
+    } else {
+        "The sound stays as it is, on a black picture with the words drawn in."
+    };
+    row()
+        .key("subtitles-position")
+        .w_full()
+        .center_y()
+        .justify_between()
+        .gap(10.0)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(1.0)
+                .child(text("Subtitles position").font(ty::LABEL).color(p.text))
+                .child(text(caption).font(ty::CAPTION).color(p.text_faint).wrap()),
+        )
+        .child(segmented_help(
+            p,
+            "subtitles-at",
+            &["Bottom", "Top"],
+            &[
+                "Subtitles at the bottom of the picture",
+                "Subtitles at the top, clear of subtitles the video already has",
+            ],
+            usize::from(r.subtitles_top),
+            |s, i| {
+                if !s.redub.busy() {
+                    s.redub.subtitles_top = i == 1;
+                    s.redub.persist();
+                }
+            },
+        ))
 }
 
 fn transcribe_row(s: &AppState, p: Palette) -> El {
@@ -2143,6 +2315,7 @@ fn mode_past(r: &Redub) -> String {
         Some(RedubMode::Dub) => format!("dubbed to {}", lang_name(r.to.as_deref().unwrap_or("en"))),
         Some(RedubMode::Convert) => "converted".to_owned(),
         Some(RedubMode::Respeak) => "re-spoken".to_owned(),
+        Some(RedubMode::Subtitles) => "subtitled".to_owned(),
         None => "redubbed".to_owned(),
     }
 }
@@ -2206,6 +2379,8 @@ fn stage_label(run: &Run, mode: RedubMode) -> (String, Option<f32>) {
         "mix" => ("Mixing your voice with the background…".to_owned(), frac),
         "mux" => ("Writing the video…".to_owned(), frac),
         "convert" => (format!("Converting the voice… {:.0}%", run.pct), frac),
+        "subtitles" => ("Preparing the subtitles…".to_owned(), frac),
+        "encode" => (format!("Writing the video… {:.0}%", run.pct), frac),
         _ => match run.segment {
             Some((k, n)) => {
                 let k = k.clamp(1, n.max(1));
@@ -2232,10 +2407,12 @@ fn action_bar(s: &AppState, p: Palette) -> El {
     if let Job::Rendering { run, mode, voice, .. } = &s.redub.job {
         let elapsed = (s.shell.now - run.started).max(0.0) as f32;
         let (label, frac) = stage_label(run, *mode);
-        let sub = format!(
-            "{} as {voice}. Long files take a few minutes; you can use other tabs meanwhile.",
-            if *mode == RedubMode::Dub { "Dubbing" } else { "Speaking" }
-        );
+        let doing = match mode {
+            RedubMode::Subtitles => "Making the video".to_owned(),
+            RedubMode::Dub => format!("Dubbing as {voice}"),
+            _ => format!("Speaking as {voice}"),
+        };
+        let sub = format!("{doing}. Long files take a few minutes; you can use other tabs meanwhile.");
         return row()
             .key("bar-rendering")
             .w_full()
@@ -2261,7 +2438,18 @@ fn action_bar(s: &AppState, p: Palette) -> El {
     }
     let block = render_blocker(s);
     let working = s.redub.busy();
+    let caption =
+        |b: &(String, bool)| text(b.0.clone()).font(ty::CAPTION).color(if b.1 { p.warn } else { p.text_faint });
     let voice_line = match shell::active_voice(s) {
+        _ if s.redub.mode == RedubMode::Subtitles => col()
+            .gap(2.0)
+            .child(text("The original sound, with your text on screen").font(ty::LABEL).color(p.text))
+            .child(
+                block
+                    .as_ref()
+                    .map_or_else(|| text("Ready to make the video.").font(ty::CAPTION).color(p.text_faint), caption)
+                    .wrap(),
+            ),
         Some(v) => col()
             .gap(2.0)
             .child(
@@ -2285,9 +2473,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
             )
             .child(
                 match &block {
-                    Some((b, serious)) => {
-                        text(b.clone()).font(ty::CAPTION).color(if *serious { p.warn } else { p.text_faint })
-                    }
+                    Some(b) => caption(b),
                     None if s.shell.preparing_voice() => text("Preparing voice…").font(ty::CAPTION).color(p.text_dim),
                     None if s.redub.mode == RedubMode::Dub && !s.redub.reviewing => text(if s.redub.review_first {
                         format!("Ready. You will review the {} before it is spoken.", lang_name(&s.redub.to))
@@ -2309,6 +2495,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
     let label = match (s.redub.mode, s.redub.reviewing) {
         (RedubMode::Dub, false) => "Translate & dub",
         (RedubMode::Dub, true) => "Dub it",
+        (RedubMode::Subtitles, _) => "Make video",
         _ => "Render",
     };
     let go = Button::new(label)
@@ -2331,6 +2518,10 @@ pub fn converting(s: &AppState) -> bool {
     s.screen == Screen::Redub && s.redub.mode == RedubMode::Convert
 }
 
+pub fn subtitles_only(s: &AppState) -> bool {
+    s.screen == Screen::Redub && s.redub.mode == RedubMode::Subtitles
+}
+
 fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
     let h = shown_results(s);
     let more = super::history::has_older(s, trash::Kind::Redub);
@@ -2340,6 +2531,7 @@ fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
             RedubMode::Dub => "No dubs yet",
             RedubMode::Convert => "No converted voices yet",
             RedubMode::Respeak => "No re-spoken files yet",
+            RedubMode::Subtitles => "No subtitled videos yet",
         };
         col().key("redubs-empty").w_full().grow(1.0).justify_center().child(empty_state(
             p,
@@ -2518,6 +2710,7 @@ fn demo_segments(s: &mut AppState) {
             end: *b,
             source: String::new(),
             edit: TextEdit::new(*t),
+            words: Vec::new(),
         })
         .collect();
     s.redub.next_seg = lines.len() as u64;
@@ -2853,6 +3046,7 @@ fn scene_dub_review(s: &mut AppState) {
             end: *b,
             source: (*src).into(),
             edit: TextEdit::new(*en),
+            words: Vec::new(),
         })
         .collect();
     s.redub.next_seg = DUB_LINES.len() as u64;
@@ -2935,6 +3129,7 @@ fn scene_dub_review_uk(s: &mut AppState) {
             end: *b,
             source: (*en).into(),
             edit: TextEdit::new(*uk),
+            words: Vec::new(),
         })
         .collect();
     s.redub.next_seg = DUB_LINES.len() as u64;
@@ -3013,6 +3208,45 @@ fn scene_respeak_accent_zero_shot(s: &mut AppState) {
     s.shell.zero_shot_vc = true;
 }
 
+fn scene_subtitles_transcript(s: &mut AppState) {
+    scene_transcript(s);
+    demo_video(s);
+    s.redub.mode = RedubMode::Subtitles;
+}
+
+fn scene_subtitles_photos(s: &mut AppState) {
+    scene_transcript(s);
+    s.redub.mode = RedubMode::Subtitles;
+    let photos = ["/tmp/photos/studio-desk.jpg", "/tmp/photos/microphone.png", "/tmp/photos/city-at-dusk.webp"];
+    s.redub.photos.on = true;
+    s.redub.photos.add(photos.map(PathBuf::from).to_vec(), 161.0);
+    s.redub.photos.list[1].start = TextEdit::new("0:30");
+}
+
+fn scene_subtitles_done(s: &mut AppState) {
+    scene_subtitles_transcript(s);
+    s.redub.history.insert(
+        0,
+        Redub {
+            id: 3,
+            name: "game-tour.mp4".into(),
+            voice: String::new(),
+            mode: Some(RedubMode::Subtitles),
+            path: "/tmp/redub3.wav".into(),
+            play: "/tmp/redub3.wav".into(),
+            preview: Some("/tmp/game-tour-preview.wav".into()),
+            duration_s: 119.4,
+            elapsed_s: Some(38.0),
+            drift_s: None,
+            to: None,
+            video: Some("/tmp/redub3.mp4".into()),
+            created: 0.0,
+        },
+    );
+    s.redub.next_id = 3;
+    s.redub.result = Some(3);
+}
+
 fn scene_trash_confirm(s: &mut AppState) {
     scene_file(s);
     s.redub.mode = RedubMode::Respeak;
@@ -3075,6 +3309,9 @@ pub fn scenes() -> &'static [super::Scene] {
         ("redub_export_menu", scene_export_menu),
         ("redub_export_video", scene_export_video),
         ("redub_output_menu", scene_output_menu),
+        ("redub_subtitles_transcript", scene_subtitles_transcript),
+        ("redub_subtitles_done", scene_subtitles_done),
+        ("redub_subtitles_photos", scene_subtitles_photos),
     ]
 }
 
@@ -3083,7 +3320,7 @@ mod tests {
     use super::*;
 
     fn sent(r: &RedubState) -> serde_json::Value {
-        let segs = [RedubSegmentIn { start: 0.0, end: 1.0, text: "Привіт.".into() }];
+        let segs = [RedubSegmentIn { start: 0.0, end: 1.0, text: "Привіт.".into(), words: Vec::new() }];
         let lang = TextLanguage::Spoken("uk".into());
         let (_, params) = protocol::redub_render(
             "v1",
@@ -3124,13 +3361,107 @@ mod tests {
     fn results_follow_the_chosen_mode() {
         let mut s = AppState::default();
         demo_history(&mut s);
+        s.redub.history.push(Redub { id: 7, mode: Some(RedubMode::Subtitles), ..s.redub.history[0].clone() });
         s.redub.history.push(Redub { id: 9, mode: None, ..s.redub.history[0].clone() });
         let ids = |s: &AppState| shown_results(s).iter().map(|r| r.id).collect::<Vec<_>>();
         s.redub.mode = RedubMode::Convert;
         assert_eq!(ids(&s), [1, 9]);
         s.redub.mode = RedubMode::Respeak;
         assert_eq!(ids(&s), [2, 9]);
+        s.redub.mode = RedubMode::Subtitles;
+        assert_eq!(ids(&s), [7, 9]);
         s.redub.mode = RedubMode::Dub;
         assert_eq!(ids(&s), [9]);
+    }
+
+    #[test]
+    fn subtitles_only_sends_the_edited_lines_and_the_position() {
+        let mut s = AppState::default();
+        scene_subtitles_transcript(&mut s);
+        s.redub.segments[2].edit = TextEdit::new("  ");
+        s.redub.subtitles_top = true;
+        let (method, p) = subtitles_request(&s, Path::new("/tmp/game-tour.mp4")).unwrap();
+        assert_eq!(method, "redub.render");
+        assert_eq!((p["mode"].as_str(), p["subtitle_position"].as_str()), (Some("subtitles"), Some("top")));
+        assert_eq!((p["path"].as_str(), p["language"].as_str()), (Some("/tmp/game-tour.mp4"), Some("en")));
+        assert_eq!(p["output_format"], "wav");
+        assert!(p.get("voice_id").is_none());
+        let texts: Vec<_> = p["segments"].as_array().unwrap().iter().map(|g| g["text"].as_str().unwrap()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Hello everyone, and welcome back to the show.",
+                "Today we are going to talk about how a voice is cloned from only a few minutes of speech.",
+                "Let's get started.",
+            ]
+        );
+        s.redub.subtitles_top = false;
+        assert_eq!(subtitles_request(&s, Path::new("/tmp/a.wav")).unwrap().1["subtitle_position"], "bottom");
+        assert!(p.get("images").is_none());
+    }
+
+    #[test]
+    fn subtitles_over_a_sound_send_the_photos() {
+        let mut s = AppState::default();
+        scene_subtitles_photos(&mut s);
+        let images = |s: &AppState| subtitles_request(s, Path::new("/tmp/talk.mp3")).map(|(_, p)| p["images"].clone());
+        assert_eq!(
+            images(&s).unwrap(),
+            json!([
+                {"path": "/tmp/photos/studio-desk.jpg", "start": 0.0},
+                {"path": "/tmp/photos/microphone.png", "start": 30.0},
+                {"path": "/tmp/photos/city-at-dusk.webp", "start": 107.0},
+            ])
+        );
+        s.redub.photos.list[1].start = TextEdit::new("2:00");
+        assert!(images(&s).unwrap_err().contains("after the photo above"));
+        s.redub.photos.list[1].start = TextEdit::new("0:54");
+        let even = json!([
+            {"path": "/tmp/photos/studio-desk.jpg"},
+            {"path": "/tmp/photos/microphone.png"},
+            {"path": "/tmp/photos/city-at-dusk.webp"},
+        ]);
+        assert_eq!(images(&s).unwrap(), even);
+        let id = s.redub.photos.list[0].id;
+        s.redub.photos.remove(id, source_duration(&s));
+        let starts: Vec<_> = s.redub.photos.list.iter().map(|p| p.start.text.clone()).collect();
+        assert_eq!(starts, ["0:00", "1:21"]);
+        s.redub.photos.on = false;
+        assert_eq!(images(&s).unwrap(), serde_json::Value::Null);
+        s.redub.photos.on = true;
+        demo_video(&mut s);
+        assert_eq!(images(&s).unwrap(), serde_json::Value::Null);
+        clear_file(&mut s);
+        assert!(s.redub.photos.list.is_empty() && !s.redub.photos.on);
+    }
+
+    #[test]
+    fn subtitles_only_needs_no_voice() {
+        let mut s = AppState::default();
+        scene_subtitles_transcript(&mut s);
+        s.shell.voices.clear();
+        s.shell.active_voice = None;
+        assert_eq!(render_blocker(&s), None);
+        s.redub.segments.clear();
+        assert_eq!(render_blocker(&s), Some(("Transcribe the file first, then edit the text.".to_owned(), false)));
+        assert!(!wants_separation(&s.redub));
+    }
+
+    #[test]
+    fn every_mode_round_trips() {
+        for m in [RedubMode::Dub, RedubMode::Convert, RedubMode::Respeak, RedubMode::Subtitles] {
+            assert_eq!(mode_from_key(mode_key(m)), Some(m));
+            assert_eq!(serde_json::from_value::<RedubMode>(serde_json::to_value(m).unwrap()).unwrap(), m);
+        }
+        let e: protocol::OutputEntry = serde_json::from_value(json!({
+            "id": "redub_1", "kind": "redub", "path": "/o/redub_1.wav", "video_path": "/o/redub_1.mp4",
+            "mode": "subtitles", "source_name": "talk.mp4"
+        }))
+        .unwrap();
+        let r = Redub::from_entry(1, e);
+        assert_eq!(
+            (r.mode, mode_past(&r).as_str(), r.name.as_str()),
+            (Some(RedubMode::Subtitles), "subtitled", "talk.mp4")
+        );
     }
 }

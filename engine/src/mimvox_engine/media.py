@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -415,6 +416,98 @@ def _ffmpeg_lists() -> tuple[set[str], set[str], set[str], str]:
     with _lock:
         _cache["lists"] = out
     return out
+
+
+VAAPI_DEVICE = "/dev/dri/renderD128"
+
+
+def caption_fps(path: str | Path) -> str:
+    """``fps=N,`` that doubles a picture under 50 fps (each frame shown twice, so motion is unchanged), for burned
+    captions that fade and slide smoothly; empty when the rate is unknown or already high."""
+    exe = ffprobe_path()
+    if not exe:
+        return ""
+    try:
+        res = _run(
+            [
+                exe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=r_frame_rate",
+                "-of",
+                "csv=p=0",
+                path,
+            ],
+            30,
+        )
+        num, _, den = res.stdout.decode().strip().partition("/")
+        rate = float(num) / float(den or 1)
+    except (EngineError, ValueError, ZeroDivisionError):
+        return ""
+    return f"fps={rate * 2:.6g}," if 0 < rate < 49 else ""
+
+
+HWACCEL = ["-hwaccel", "auto"]  # decoded frames come back to memory, so every software filter still works
+HARDWARE_H264 = ("h264_nvenc", "h264_qsv", "h264_amf", "h264_videotoolbox", "h264_vaapi")
+_hw_lock = threading.Lock()
+
+
+def h264_hardware_args(name: str, quality: int) -> list[str]:
+    """``quality``: the constant quality level (lower is better), as x264's CRF scale."""
+    q = str(quality)
+    return {
+        "h264_nvenc": ["-preset", "p4", "-rc", "vbr", "-cq", q, "-b:v", "0"],
+        "h264_qsv": ["-preset", "veryfast", "-global_quality", q],
+        "h264_amf": ["-quality", "balanced", "-rc", "cqp", "-qp_i", q, "-qp_p", q, "-qp_b", q],
+        "h264_videotoolbox": ["-q:v", "65"],
+        "h264_vaapi": ["-vaapi_device", VAAPI_DEVICE, "-rc_mode", "CQP", "-qp", q],
+    }[name]
+
+
+def encoder_format(name: str) -> str:
+    """The last filter of a picture for this encoder: VA-API takes its frames uploaded to the device."""
+    return {"h264_vaapi": "format=nv12,hwupload", "h264_qsv": "format=nv12"}.get(name, "format=yuv420p")
+
+
+def _hardware_candidates(encoders: set[str]) -> list[str]:
+    allowed = {
+        "h264_amf": os.name == "nt",
+        "h264_videotoolbox": sys.platform == "darwin",
+        "h264_vaapi": sys.platform.startswith("linux") and Path(VAAPI_DEVICE).exists(),
+    }
+    return [n for n in HARDWARE_H264 if n in encoders and allowed.get(n, True)]
+
+
+def _encodes(exe: Path, name: str) -> bool:
+    src = ["-f", "lavfi", "-i", "color=c=black:s=256x144:r=25:d=1"]
+    out = ["-vf", encoder_format(name), "-c:v", name, *h264_hardware_args(name, 23), "-f", "null", "-"]
+    try:
+        res = _run([exe, "-nostdin", "-v", "error", *src, *out], 30)
+    except EngineError:
+        return False
+    if res.returncode != 0:
+        log.info("H.264 encoder %s cannot run here: %s", name, _tail(res.stderr))
+    return res.returncode == 0
+
+
+def h264_hardware() -> str | None:
+    """The first hardware H.264 encoder that encodes a test second (ffmpeg lists encoders the machine has no device
+    for); None: none works. Probed once per process. Blocking."""
+    with _hw_lock:
+        with _lock:
+            if "h264_hw" in _cache:
+                return _cache["h264_hw"]
+        exe = ffmpeg_path()
+        found = None
+        if exe:
+            found = next((n for n in _hardware_candidates(_ffmpeg_lists()[2]) if _encodes(exe, n)), None)
+        log.info("H.264 encoder: %s", found or "libx264 (no hardware encoder works here)")
+        with _lock:
+            _cache["h264_hw"] = found
+        return found
 
 
 def formats() -> dict[str, Any]:

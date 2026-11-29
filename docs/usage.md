@@ -323,9 +323,9 @@ engine. Only one engine runs per data folder, so the server and the open app can
 ### Use Mimvox from Claude and other AI assistants (MCP)
 
 `mimvox-mcp` lets an AI assistant that speaks the Model Context Protocol (Claude Desktop, Claude Code and others) use
-Mimvox: list your voices, speak text and get the audio back, read a document as an audiobook, follow long jobs, and
-call any engine method. It only talks to the local API, so **turn on the API** above first (or run `mimvox serve`
-without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
+Mimvox: list your voices, speak text and get the audio back, read a document as an audiobook, make videos, follow
+long jobs, and call any engine method. It only talks to the local API, so **turn on the API** above first (or run
+`mimvox serve` without the window). Consent and licence as everywhere: only your own voice or one you have permission for, and
 non-commercial use only.
 
 It is installed next to the app:
@@ -390,7 +390,11 @@ The tools: `speak` (text in a voice, saved in your results and handed back to th
 `design_voice`, `list_design_takes`, `keep_design_take` and `delete_design_take` (a new voice from a description, as
 the Design tab makes it),
 `import_text` and `start_book` (a document read as an audiobook), `book_status`, `pause_book` and `resume_book`,
-`job_status` and `wait_job` (long jobs, with progress), `upload_file` and `download_file` (files to and from the
+`job_status` and `wait_job` (long jobs, with progress), `export_video` (a video of a result, or of book chapters
+joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter
+marks), `subtitle_video` (Redub's Video with subtitles in one call: transcribed unless you give the lines; photos over an
+audio file), `dub_video`
+(Redub's Translate & dub with the video as the result), `upload_file` and `download_file` (files to and from the
 computer that runs Mimvox), and `engine_call` for every other engine method, from making a voice to training it.
 
 - **Token.** On this computer `mimvox-mcp` finds the API's token by itself (`api/token` in your data folder), so
@@ -1006,20 +1010,22 @@ hours of generation, paused whenever you need the computer. As MP3 that is about
 
 ## 7. Redub
 
-Redub takes an existing audio or video file and says it again in your voice. Open **Redub**, then drop a file on the
-drop zone (or anywhere on the window) or press **Choose file…**. The file card shows its length and format, with a
-button to play the original and **Change…** to pick another one.
+Redub takes an existing audio or video file and says it again in your voice, or puts its words on screen as
+subtitles. Open **Redub**, then drop a file on the drop zone (or anywhere on the window) or press **Choose file…**.
+The file card shows its length and format, with a button to play the original and **Change…** to pick another one.
 
-There are three modes.
+There are four modes.
 
 | Mode | What it does | Needs |
 | --- | --- | --- |
 | **Translate & dub** (default) | Transcribes the speech, translates it to the language you choose and speaks it in your voice, each sentence at its original time. | Any voice, trained or not. |
 | **Convert voice** | Keeps the original recording, its timing and delivery, and swaps in your trained voice. | A trained voice. |
 | **Re-speak** | Transcribes the speech, lets you edit (or translate) the words, then speaks them again in your voice. | Any voice. |
+| **Video with subtitles** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles, over your photos for an audio file. Nothing is spoken again. | No voice. |
 
 The Style panel on the right (Speed, Expressiveness, Voice match, Quality) is the same as on Speak. Speed and
-Expressiveness do not apply to Convert voice, which keeps the original pace.
+Expressiveness do not apply to Convert voice, which keeps the original pace. Video with subtitles hides the panel:
+none of it applies there.
 
 The options of a mode appear once a file is chosen. Choices that are set once and rarely touched are one line each,
 showing what is chosen now: **Accent** (*Native (American) · closest speaker*) and **Output** (*Video with the new
@@ -1084,8 +1090,9 @@ under **Output**: press **Change** on that line):
   it is. Off: your voice alone, on silence.
 - **Subtitles in *language*** (Translate & dub and Re-speak, with *Video with new voice*; off by default, remembered).
   The words your voice speaks (the translation, or your edited text) are drawn into the picture, each line shown
-  exactly while it is spoken, also where a long sentence pushed the next one later. Long sentences are split at
-  their punctuation into one or two lines at a time. **Bottom / Top** (next to the box once it is ticked) picks where
+  exactly while it is spoken, also where a long sentence pushed the next one later. They roll up like YouTube's
+  captions: the words appear as they are spoken, a full line moves up, at most two lines show, on a dark box, and a
+  pause under 3 s keeps them on screen. **Bottom / Top** (next to the box once it is ticked) picks where
   they go: *Top* keeps them clear of subtitles the video already has at the bottom, as in many music videos.
   Drawing them in means the picture is encoded again (H.264 for MP4, MOV and MKV, VP9 for WebM), so writing the
   video takes longer: about a quarter of the video's length for 1080p on a 16-thread processor, instead of a second
@@ -1165,6 +1172,25 @@ line is fitted into its original time; off, the lines are spoken at your natural
 When the text is English (spoken or translated) and the voice has no English clip, the options show the same
 **Accent** choice as Speak (see [Native accent](#native-accent-english-with-an-american-accent)), and the render uses
 it.
+
+### Video with subtitles
+
+1. Choose an audio or video file and select **Video with subtitles**. No voice is needed, and the Style panel is hidden.
+2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
+3. Fix the words and delete lines you do not want, as in Re-speak; each line keeps its time in the file. To
+   transcribe again, press **Change** on the **Transcription** line; that replaces your edits.
+4. Pick **Subtitles position**: **Bottom** or **Top** (*Top* keeps them clear of subtitles the video already has).
+   The choice is remembered.
+5. For an audio file, pick **Pictures**: **Black** or **Photos**, with **Add photos…**, each photo's start time and
+   its remove button, as in [Export as…](#results-and-export) (evenly spaced unless you type a start). The photos are
+   kept until you choose another file or close the app.
+6. Press **Make video**.
+
+A video keeps its picture, encoded again with the words drawn in, and its original sound, in its own container. An
+audio file gets a 1920x1080 MP4 with the words on it, on black or over your photos. The sound is also saved as the result's audio, in the
+**Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
+subtitled videos yet* before the first one); each row says *Subtitled* and has **Open video** and **Export as…**, as
+other video results do.
 
 ### Supported formats and exporting
 

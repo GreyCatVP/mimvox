@@ -21,8 +21,8 @@ def text_of(cues):
 
 
 def test_short_line_is_one_cue_at_the_placed_time():
-    cues = subtitles.cues([(2.35, 4.1, "Hello there.")])
-    assert cues == [subtitles.Cue(2.35, 4.1, ("Hello there.",))]
+    [cue] = subtitles.cues([(2.35, 4.1, "Hello there.")])
+    assert (cue.start, cue.end, cue.lines) == (2.35, pytest.approx(4.1 + subtitles.HOLD_S), ("Hello there.",))
 
 
 def test_long_text_splits_at_sentences_into_cues_of_two_lines():
@@ -77,8 +77,50 @@ def test_a_sentence_cut_into_clips_is_one_cue_again():
         "to Everest's summit at 8,850 meters above sea level.",
         "The thin air at high altitudes makes most people breathless.",
     ]
-    assert cues[2].end == pytest.approx(15.0)
+    assert cues[2].end == pytest.approx(15.2)
     assert cues[3].start == pytest.approx(15.2)
+
+
+def test_word_times_place_each_cue_where_its_words_are_spoken():
+    line = (10.0, 16.0, "It is late. We should go home now.")
+    words = [
+        (10.0, 10.2, "It"),
+        (10.2, 10.4, "is"),
+        (10.4, 11.5, "late."),
+        (13.0, 13.3, "We"),
+        (13.3, 13.8, "should"),
+        (13.8, 14.0, "go"),
+        (14.0, 14.5, "home"),
+        (14.5, 15.9, "now."),
+    ]
+    cues = subtitles.cues([line], [words])
+    hold = subtitles.HOLD_S
+    assert [(c.start, c.end) for c in cues] == [(10.0, pytest.approx(11.5 + hold)), (13.0, pytest.approx(15.9 + hold))]
+    edited = subtitles.cues([(10.0, 16.0, "It is very late. We should go now.")], [words])
+    assert edited[0].start == 10.0 and edited[1].start == pytest.approx(13.0)
+
+
+def test_captions_roll_up_word_by_word():
+    words = [(0.0, 0.3, "One"), (0.4, 0.8, "two"), (0.9, 1.2, "three.")]
+    shown = subtitles.rollup(subtitles.cues([(0.0, 1.2, "One two three.")], [words]))
+    lead = subtitles.LEAD_S
+    assert [(c.start, c.lines) for c in shown] == [
+        (0.0, ("One",)),
+        (pytest.approx(max(0.4 - lead, subtitles.BOX_S)), ("One two",)),
+        (pytest.approx(max(0.9 - lead, 2 * subtitles.BOX_S)), ("One two three.",)),
+    ]
+    assert shown[0].end == shown[1].start and shown[-1].end == pytest.approx(1.2 + subtitles.HOLD_S)
+    long = "A caption line is filled with words until it is full and then rolls up into the line above it."
+    rolled = subtitles.rollup(subtitles.cues([(0.0, 20.0, long)]))
+    assert all(len(c.lines) <= 2 for c in rolled) and len(rolled[-1].lines) == 2
+    assert rolled[-1].lines[0] in {c.lines[-1] for c in rolled[:-1]}
+
+
+def test_a_short_pause_keeps_the_caption_and_a_long_one_clears_it():
+    shown = subtitles.rollup(subtitles.cues([(0.0, 1.0, "Hello."), (2.0, 3.0, "Again."), (9.0, 10.0, "Later.")]))
+    assert shown[0].end == shown[1].start == pytest.approx(2.0 - subtitles.LEAD_S)
+    assert shown[1].lines == ("Hello. Again.",)
+    assert shown[2].lines == ("Later.",) and shown[1].end < 9.0
 
 
 def test_a_long_pause_ends_a_cue_inside_a_sentence():
@@ -88,7 +130,7 @@ def test_a_long_pause_ends_a_cue_inside_a_sentence():
 
 def test_short_clip_stays_on_screen_into_the_gap_only():
     cues = subtitles.cues([(1.0, 1.3, "Yes."), (1.6, 3.0, "No."), (5.0, 5.2, "Maybe.")])
-    assert [(c.start, c.end) for c in cues] == [(1.0, 1.6), (1.6, 3.0), (5.0, pytest.approx(5.8))]
+    assert [(c.start, c.end) for c in cues] == [(1.0, 1.6), (1.6, pytest.approx(3.3)), (5.0, pytest.approx(5.8))]
 
 
 def test_overlapping_or_empty_lines_never_overlap():
@@ -103,13 +145,24 @@ def test_ass_document():
     head, events = doc.split("[Events]")
     assert "PlayResX: 1280\nPlayResY: 720\n" in head
     style = dict(zip(head.split("\nFormat: ")[1].split("\n")[0].split(", "), head.split("\nStyle: ")[1].split(",")))
-    assert style["Alignment"] == "8"
     assert style["Fontsize"] == str(round(720 * 0.055))
     assert style["PrimaryColour"] == "&H00FFFFFF"
-    lines = events.strip().splitlines()
-    assert lines[1] == "Dialogue: 0,0:00:00.50,0:01:01.25,Default,,0,0,0,,Hi \\{there\\}\\Na\\\u200bN b"
-    assert lines[2].startswith("Dialogue: 0,1:01:01.00,1:01:02.00,")
-    assert "Alignment" in head and ",2," in subtitles.ass(cues, 1280, 720, "bottom").split("\nStyle: ")[1]
+    lines = events.strip().splitlines()[1:]
+    boxes = [ln for ln in lines if ln.startswith("Dialogue: 0,")]
+    texts = [ln for ln in lines if ln.startswith("Dialogue: 1,")]
+    assert len(boxes) == len(texts) and boxes
+    assert all("\\p1}m " in b and " b " in b and "\\1a&H80&" in b for b in boxes)
+    shows = "{\\alpha&HFF&\\t(200,201,\\alpha&H00&)}"
+    assert texts[0].startswith("Dialogue: 1,0:00:00.20,0:00:00.40,Default,,0,0,0,,{\\an7\\pos(")
+    assert texts[0].endswith(f"}}{shows}Hi{{\\alpha&H00&}}")
+    whole = texts[3]
+    assert whole.startswith("Dialogue: 1,0:00:00.80,0:01:01.25,") and "\\fad(0,600)" in whole
+    assert whole.endswith(f"}}Hi \\{{there\\}} a\\\u200bN {shows}b{{\\alpha&H00&}}")
+    assert all("\\clip(" in t and "\\1a" not in t for t in texts)
+    assert texts[-1].startswith("Dialogue: 1,1:01:00.70,1:01:02.00,")
+    top_y = int(texts[0].split("\\pos(")[1].split(",")[1].split(")")[0])
+    bottom = subtitles.ass(cues, 1280, 720, "bottom").split("[Events]")[1].strip().splitlines()[2]
+    assert top_y < 100 < int(bottom.split("\\pos(")[1].split(",")[1].split(")")[0])
 
 
 def test_escape_flattens_newlines():
@@ -159,6 +212,7 @@ def fake_ffmpeg(monkeypatch, tmp_path):
     monkeypatch.setattr(media, "_ffmpeg_lists", lambda: (set(), set(), {"aac", "libopus", "libx264", "mov_text"}, "8"))
     monkeypatch.setattr(media, "_ffmpeg_filters", lambda: {"subtitles", "atempo"})
     monkeypatch.setattr(video, "picture_size", lambda path: (1280, 720))
+    monkeypatch.setattr(media, "h264_hardware", lambda: None)
     return types.SimpleNamespace(calls=calls, run=run, dir=tmp_path)
 
 
@@ -179,6 +233,7 @@ def test_mux_without_subtitles_copies_the_picture(fake_ffmpeg):
     assert "-filter_complex" not in cmd
     assert "-c:v" not in cmd
     assert cmd[cmd.index("0:v") - 1] == "-map"
+    assert "-hwaccel" not in cmd
     assert (f.dir / "out.mp4").read_bytes() == b"video"
 
 
@@ -195,6 +250,20 @@ def test_mux_burns_subtitles_with_x264(fake_ffmpeg):
     assert info["video_codec"] == "libx264"
     assert info["subtitles"] == {"subtitles_burned": True, "subtitle_lines": 1}
     assert "PlayResY: 720" in (f.dir / "s.ass").read_text(encoding="utf-8")
+
+
+def test_mux_burns_with_the_hardware_encoder_first(fake_ffmpeg, monkeypatch):
+    f = fake_ffmpeg
+    monkeypatch.setattr(media, "h264_hardware", lambda: "h264_vaapi")
+    plan = subtitles.Plan([(0.5, 2.0, "Hello.")], "en", "bottom", f.dir / "s.ass")
+    info = video.mux(f.dir / "in.mp4", f.dir / "mix.wav", f.dir / "out.mp4", "mp4", "eng", plan)
+    [cmd] = muxes(f)
+    assert cmd[cmd.index("-hwaccel") + 1] == "auto"
+    assert cmd.index("-hwaccel") < cmd.index("-i")
+    assert cmd[cmd.index("-filter_complex") + 1].endswith("s.ass,format=nv12,hwupload[v]")
+    assert cmd[cmd.index("-c:v") + 1] == "h264_vaapi"
+    assert cmd[cmd.index("-vaapi_device") + 1] == media.VAAPI_DEVICE
+    assert info["video_codec"] == "h264_vaapi"
 
 
 def test_mux_burns_and_adds_a_track_to_mkv(fake_ffmpeg, monkeypatch):

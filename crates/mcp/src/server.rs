@@ -18,7 +18,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, Peer, RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::broadcast::error::RecvError;
@@ -33,6 +33,7 @@ pub const AUDIO_INLINE_MAX: u64 = 4 << 20;
 pub const RESOURCE_MAX: u64 = 32 << 20;
 const EVENTS_CONNECT: Duration = Duration::from_secs(10);
 const SPEAK_TIMEOUT_S: u64 = 600;
+const VIDEO_TIMEOUT_S: u64 = 1800;
 const WAIT_TIMEOUT_S: u64 = 300;
 const MAX_TIMEOUT_S: u64 = 3600;
 const RESOURCE_LIST_LIMIT: u64 = 100;
@@ -43,7 +44,9 @@ const ICONS: [(&[u8], &str); 2] = [
 ];
 
 const INSTRUCTIONS: &str = "Mimvox clones a voice and speaks text with it, on the user's machine; design_voice makes a \
-new voice from a description instead. This server is a \
+new voice from a description instead. export_video turns results into a video (one result, or book chapters \
+joined into one episode with a picture and subtitles per chapter), subtitle_video burns subtitles into a video and \
+dub_video translates a video and dubs it in a voice. This server is a \
 client of the Mimvox local HTTP API (on in Mimvox Settings, API, or `mimvox serve`). Paths in requests and answers are \
 on the API's machine: with a remote API, upload_file a local file first and download_file results. Only clone the \
 user's own voice or one whose owner gave explicit permission; the speech model weights are CC BY-NC 4.0, so \
@@ -52,11 +55,11 @@ generated speech is for non-commercial use only.";
 const ENGINE_CALL: &str = "Call any Mimvox engine method through the API's /rpc and return its result as is. Covers \
 everything the app can do. Method families: hello, components.set; voices.* (list, create, rename, delete, import, \
 warm, reference_candidates, set_reference, add_reference, remove_reference, reference_from_media, media_cancel, \
-clear_media, design, design_cancel, design_takes, design_delete); media.combine; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, \
+clear_media, design, design_cancel, design_takes, design_delete); media.combine; video.export, video.cancel; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, \
 dataset.remove, dataset.summary; train.start, train.pause, train.resume, train.cancel; tts.generate, tts.cancel, \
 tts.languages; outputs.list, outputs.play, outputs.delete; formats.list, audio.export; book.start, book.resume, \
 book.pause, book.cancel, book.list, book.get, book.delete, book.reread, book.play; redub.probe, redub.prepare, \
-redub.transcribe, redub.dub, redub.render, redub.cancel; shutdown. Parameters and results are documented in \
+redub.transcribe, redub.dub, redub.render (modes convert, respeak, subtitles), redub.cancel; shutdown. Parameters and results are documented in \
 contract/engine-protocol.md of the Mimvox repository. Methods that answer {job} run in the background: follow them \
 with wait_job or job_status. Errors carry the engine's code (bad_request, not_found, busy, not_ready, paused, \
 cancelled, no_memory, internal).";
@@ -262,6 +265,162 @@ pub struct WaitJobArgs {
     pub timeout_s: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoFormat {
+    Mp4,
+    Mkv,
+    Webm,
+    Mov,
+}
+
+impl VideoFormat {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Mkv => "mkv",
+            Self::Webm => "webm",
+            Self::Mov => "mov",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Position {
+    #[default]
+    Bottom,
+    Top,
+}
+
+impl Position {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Bottom => "bottom",
+            Self::Top => "top",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct Line {
+    /// Seconds.
+    pub start: f64,
+    /// Seconds.
+    pub end: f64,
+    pub text: String,
+    /// Whisper's words of a transcript line, [start, end, word]: subtitles then follow each word, also after the text
+    /// was edited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<(f64, f64, String)>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct VideoPart {
+    /// An audio file on the API's machine: a book chapter, a speech result, an upload.
+    pub path: String,
+    /// This part's subtitle lines, in seconds of the part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segments: Option<Vec<Line>>,
+    /// A file with this part's lines instead: a book chapter's segments_path, or a result's .result.json.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub segments_path: Option<String>,
+    /// A picture on the API's machine, shown from this part's start until the next picture starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct VideoImage {
+    /// A picture on the API's machine (jpg, png, webp, ...).
+    pub path: String,
+    /// Seconds into the video where it starts (the first 0); leave it out on every picture to space them evenly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExportVideoArgs {
+    /// One file on the API's machine: a result's audio (Speak, Design, a book chapter) or a Redub result's video.
+    /// Give this or parts.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// Audio files joined in order into one video (an episode of book chapters), each with its own lines and picture.
+    #[serde(default)]
+    pub parts: Option<Vec<VideoPart>>,
+    /// Subtitle lines of path, instead of its result's own text.
+    #[serde(default)]
+    pub segments: Option<Vec<Line>>,
+    /// A file with the lines of path (a book chapter's segments_path or a .result.json), instead of its own.
+    #[serde(default)]
+    pub segments_path: Option<String>,
+    /// Container; default mp4.
+    #[serde(default)]
+    pub format: Option<VideoFormat>,
+    /// Draw subtitles into the picture; default true when segments or segments_path are given (here or in a part).
+    #[serde(default)]
+    pub subtitles: Option<bool>,
+    /// Where the subtitles go; default bottom.
+    #[serde(default)]
+    pub subtitle_position: Option<Position>,
+    /// Pictures over the sound besides the parts' own, each also blurred behind itself; none at all: black.
+    #[serde(default)]
+    pub images: Option<Vec<VideoImage>>,
+    /// Absolute path of the video on the API's machine. Default: next to path when it is in the outputs, else in
+    /// <data>/outputs/videos/ (parts: named after their folder, a book's title); an existing file is never replaced.
+    #[serde(default)]
+    pub dest: Option<String>,
+    /// Seconds to wait (default 1800); after that the export goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SubtitleVideoArgs {
+    /// A video (or an audio file: a black video) on the API's machine.
+    pub path: String,
+    /// ISO 639-1 code of the speech, or "auto" (default) to detect it.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Where the subtitles go; default bottom.
+    #[serde(default)]
+    pub subtitle_position: Option<Position>,
+    /// The lines (seconds in the file); given, nothing is transcribed.
+    #[serde(default)]
+    pub segments: Option<Vec<Line>>,
+    /// For an audio file: pictures over the sound instead of black, each also blurred behind itself. A video keeps
+    /// its own picture.
+    #[serde(default)]
+    pub images: Option<Vec<VideoImage>>,
+    /// Seconds to wait for both steps (default 1800); after that the job goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DubVideoArgs {
+    /// A video on the API's machine.
+    pub path: String,
+    /// Voice id or name (case-insensitive); default: the first voice of list_voices.
+    #[serde(default)]
+    pub voice: Option<String>,
+    /// ISO 639-1 code to dub into; default en.
+    #[serde(default)]
+    pub target_language: Option<String>,
+    /// ISO 639-1 code of the speech, or "auto" (default).
+    #[serde(default)]
+    pub source_language: Option<String>,
+    /// Draw the dubbed text into the picture (default false).
+    #[serde(default)]
+    pub subtitles: Option<bool>,
+    /// Where the subtitles go; default bottom.
+    #[serde(default)]
+    pub subtitle_position: Option<Position>,
+    /// Seconds to wait (default 1800); after that the dub goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct UploadArgs {
     /// Path of a file on this machine (where mimvox-mcp runs).
@@ -399,15 +558,21 @@ struct Progress {
     peer: Peer<RoleServer>,
     token: ProgressToken,
     last: f64,
+    /// The share of 0-100 the current job's percent maps to, for a call that runs jobs one after another.
+    span: (f64, f64),
 }
 
 impl Progress {
     fn new(meta: &RequestMetaObject, peer: Peer<RoleServer>) -> Option<Self> {
-        meta.get_progress_token().map(|token| Self { peer, token, last: f64::NEG_INFINITY })
+        meta.get_progress_token().map(|token| Self { peer, token, last: f64::NEG_INFINITY, span: (0.0, 100.0) })
     }
 
     async fn send(&mut self, ev: &Event, total_hint: Option<f64>) {
-        let Some((value, total, message)) = progress_of(ev, total_hint) else { return };
+        let Some((mut value, total, message)) = progress_of(ev, total_hint) else { return };
+        if total == Some(100.0) {
+            let (lo, hi) = self.span;
+            value = lo + value * (hi - lo) / 100.0;
+        }
         // Progress must increase with each notification.
         if value <= self.last {
             return;
@@ -419,6 +584,56 @@ impl Progress {
         }
         let _ = self.peer.notify_progress(p).await;
     }
+}
+
+enum Ran {
+    Done(Value),
+    Running,
+}
+
+fn still_running(job: &str, message: &str) -> CallToolResult {
+    ok(json!({ "job": job, "state": "running", "message": message }))
+}
+
+/// The summary as text and structured content, with a link to each file (videos are never inlined).
+fn with_links(summary: Value, paths: &[&str]) -> CallToolResult {
+    let mut content = vec![ContentBlock::text(summary.to_string())];
+    content.extend(paths.iter().filter(|p| !p.is_empty()).map(|p| file_link(p, None)));
+    let mut res = CallToolResult::success(content);
+    res.structured_content = Some(summary);
+    res
+}
+
+/// The default folder and name (no extension) of a video of `sources` (paths on the API's machine): next to a single
+/// source in the outputs, else `<data>/outputs/videos`, the data folder found from the first source's path.
+fn video_place(sources: &[&str], single: bool) -> Option<(String, String)> {
+    let first = *sources.first()?;
+    let sep = if first.rfind('\\') > first.rfind('/') { '\\' } else { '/' };
+    let parts: Vec<&str> = first.split(['/', '\\']).collect();
+    let (file, dirs) = parts.split_last()?;
+    let stem = |f: &str| f.rsplit_once('.').map_or(f, |(s, _)| s).to_string();
+    let sep_s = sep.to_string();
+    let join = |c: &[&str]| c.join(sep_s.as_str());
+    let outputs = dirs.iter().rposition(|c| *c == "outputs");
+    if single && outputs.is_some() {
+        return Some((join(dirs), stem(file)));
+    }
+    let data = match outputs {
+        Some(i) => i,
+        None => {
+            let uploads = dirs.windows(2).rposition(|w| w == ["api", "uploads"]);
+            let design = (dirs.len() >= 2 && dirs[dirs.len() - 2] == "design").then(|| dirs.len() - 2);
+            uploads.or(design)?
+        }
+    };
+    let folder = format!("{}{sep}outputs{sep}videos", join(&dirs[..data]));
+    let parent = |p: &str| p.rsplit_once(['/', '\\']).map(|(d, _)| d.to_string());
+    let shared = sources.iter().all(|s| parent(s) == parent(first));
+    let name = match dirs.last() {
+        Some(dir) if !single && sources.len() > 1 && shared && !dir.is_empty() => dir.to_string(),
+        _ => stem(file),
+    };
+    Some((folder, name))
 }
 
 enum Waited {
@@ -637,6 +852,255 @@ impl Mimvox {
         let mut res = CallToolResult::success(content);
         res.structured_content = Some(summary);
         Ok(res)
+    }
+
+    /// Starts a job and waits for its end; a cancelled call cancels the job with `cancel_method`.
+    async fn run_job(
+        &self,
+        method: &str,
+        params: Value,
+        cancel_method: &str,
+        timeout: Duration,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<(String, Ran), ApiError> {
+        self.events_ready().await?;
+        let started = self.api.rpc(method, params).await?;
+        let job = started["job"].as_str().unwrap_or_default().to_string();
+        let ran = match self.wait(&job, timeout, progress, None, cancel).await {
+            Waited::Ended(st) => {
+                let result = st.result.unwrap_or(Value::Null);
+                if st.state != State::Done {
+                    let code = result["code"].as_str().unwrap_or("internal");
+                    return Err(ApiError::new(code, result["message"].as_str().unwrap_or("the job failed")));
+                }
+                Ran::Done(result)
+            }
+            Waited::TimedOut(_) => Ran::Running,
+            Waited::Cancelled => {
+                let _ = self.api.rpc(cancel_method, json!({ "job": job })).await;
+                return Err(ApiError::new("cancelled", "the request was cancelled, and so was the job"));
+            }
+        };
+        Ok((job, ran))
+    }
+
+    /// A video path that no file has yet, as `video_place` picks it (`_2`, `_3`, ... on a clash).
+    async fn video_dest(&self, sources: &[&str], single: bool, ext: &str) -> Result<String, ApiError> {
+        let no_place = || {
+            ApiError::new(
+                "bad_request",
+                format!("cannot tell where the video goes from {:?}: give dest", sources.first().unwrap_or(&"")),
+            )
+        };
+        let (folder, name) = video_place(sources, single).ok_or_else(no_place)?;
+        let sep = if folder.rfind('\\') > folder.rfind('/') { '\\' } else { '/' };
+        for n in 1..1000 {
+            let suffix = if n == 1 { String::new() } else { format!("_{n}") };
+            let candidate = format!("{folder}{sep}{name}{suffix}.{ext}");
+            match self.api.download(&candidate).await {
+                Ok(_) => {}
+                Err(e) if e.code == "not_found" => return Ok(candidate),
+                Err(e) if e.code == "forbidden" => return Err(no_place()),
+                Err(e) => return Err(e),
+            }
+        }
+        Err(no_place())
+    }
+
+    async fn export_inner(
+        &self,
+        args: ExportVideoArgs,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let format = args.format.unwrap_or(VideoFormat::Mp4).as_str();
+        let parts = args.parts.unwrap_or_default();
+        let sources: Vec<&str> = match &args.path {
+            Some(path) if parts.is_empty() => vec![path.as_str()],
+            None if !parts.is_empty() => parts.iter().map(|p| p.path.as_str()).collect(),
+            _ => return Err(ApiError::new("bad_request", "give either path or parts")),
+        };
+        let lines = args.segments.is_some()
+            || args.segments_path.is_some()
+            || parts.iter().any(|p| p.segments.is_some() || p.segments_path.is_some());
+        let dest = match args.dest {
+            Some(dest) => dest,
+            None => self.video_dest(&sources, args.path.is_some(), format).await?,
+        };
+        let mut params = json!({ "dest": dest, "format": format, "subtitles": null });
+        match args.path {
+            Some(path) => params["path"] = json!(path),
+            None => params["parts"] = json!(parts),
+        }
+        if args.subtitles.unwrap_or(lines) {
+            params["subtitles"] = json!({ "position": args.subtitle_position.unwrap_or_default().as_str() });
+        }
+        let optional = [
+            ("segments", args.segments.map(|s| json!(s))),
+            ("segments_path", args.segments_path.map(Value::from)),
+            ("images", args.images.map(|i| json!(i))),
+        ];
+        for (key, value) in optional {
+            if let Some(v) = value {
+                params[key] = v;
+            }
+        }
+        let timeout = timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let (job, ran) = self.run_job("video.export", params, "video.cancel", timeout, progress, cancel).await?;
+        let Ran::Done(r) = ran else {
+            return Ok(still_running(&job, "still exporting: follow it with wait_job"));
+        };
+        let dest = r["dest"].as_str().unwrap_or(&dest).to_string();
+        let mut summary = json!({
+            "job": job,
+            "state": "done",
+            "dest": dest,
+            "uri": file_uri(&dest),
+            "format": format,
+            "duration_s": r["duration_s"],
+            "parts": r["parts"],
+            "subtitles": r["subtitles"],
+            "copied": r["copied"],
+        });
+        if let Some(note) = r.get("subtitle_note") {
+            summary["subtitle_note"] = note.clone();
+        }
+        Ok(with_links(summary, &[&dest]))
+    }
+
+    async fn subtitle_inner(
+        &self,
+        args: SubtitleVideoArgs,
+        mut progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let deadline = tokio::time::Instant::now() + timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let left = || deadline.saturating_duration_since(tokio::time::Instant::now()).max(Duration::from_secs(1));
+        let mut language = args.language.unwrap_or_else(|| "auto".into());
+        let transcribed = args.segments.is_none();
+        let segments: Vec<Value> = match args.segments {
+            Some(given) => given.iter().map(|s| json!(s)).collect(),
+            None => {
+                if let Some(p) = progress.as_deref_mut() {
+                    p.span = (0.0, 50.0);
+                }
+                let params = json!({ "path": args.path, "language": language });
+                let (job, ran) = self
+                    .run_job("redub.transcribe", params, "redub.cancel", left(), progress.as_deref_mut(), cancel)
+                    .await?;
+                let Ran::Done(t) = ran else {
+                    return Ok(still_running(
+                        &job,
+                        "still transcribing: follow it with wait_job, then give its segments to subtitle_video",
+                    ));
+                };
+                if let Some(lang) = t["language"].as_str() {
+                    language = lang.to_string();
+                }
+                let lines = t["segments"].as_array().cloned().unwrap_or_default();
+                lines
+                    .iter()
+                    .map(|s| {
+                        let mut line = json!({ "start": s["start"], "end": s["end"], "text": s["text"] });
+                        if s["words"].is_array() {
+                            line["words"] = s["words"].clone();
+                        }
+                        line
+                    })
+                    .collect()
+            }
+        };
+        if segments.is_empty() {
+            return Err(ApiError::new("bad_request", "no speech was found in this file: nothing to subtitle"));
+        }
+        if let Some(p) = progress.as_deref_mut() {
+            p.span = if transcribed { (50.0, 100.0) } else { (0.0, 100.0) };
+        }
+        let position = args.subtitle_position.unwrap_or_default().as_str();
+        let mut params = json!({
+            "path": args.path,
+            "mode": "subtitles",
+            "segments": segments,
+            "language": language,
+            "subtitle_position": position,
+        });
+        if let Some(images) = args.images {
+            params["images"] = json!(images);
+        }
+        let (job, ran) = self.run_job("redub.render", params, "redub.cancel", left(), progress, cancel).await?;
+        let Ran::Done(r) = ran else {
+            return Ok(still_running(&job, "still burning the subtitles in: follow it with wait_job"));
+        };
+        let video = r["video_path"].as_str().unwrap_or_default().to_string();
+        let mut summary = json!({
+            "job": job,
+            "state": "done",
+            "video_path": video,
+            "uri": file_uri(&video),
+            "path": r["path"],
+            "language": r["language"],
+            "duration_s": r["duration_s"],
+            "subtitles_burned": r["subtitles_burned"],
+            "subtitle_lines": r["subtitle_lines"],
+            "transcribed": transcribed,
+            "segments": segments,
+        });
+        if let Some(note) = r.get("subtitle_note") {
+            summary["subtitle_note"] = note.clone();
+        }
+        Ok(with_links(summary, &[&video]))
+    }
+
+    async fn dub_inner(
+        &self,
+        args: DubVideoArgs,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let voice = self.voice(args.voice.as_deref()).await?;
+        let mut params = json!({
+            "path": args.path,
+            "voice_id": voice["id"],
+            "output": "video",
+            "subtitles": args.subtitles.unwrap_or(false),
+            "subtitle_position": args.subtitle_position.unwrap_or_default().as_str(),
+        });
+        if let Some(lang) = args.target_language {
+            params["target_language"] = json!(lang);
+        }
+        if let Some(lang) = args.source_language {
+            params["source_language"] = json!(lang);
+        }
+        let timeout = timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let (job, ran) = self.run_job("redub.dub", params, "redub.cancel", timeout, progress, cancel).await?;
+        let Ran::Done(r) = ran else {
+            return Ok(still_running(&job, "still dubbing: follow it with wait_job"));
+        };
+        let video = r["video_path"].as_str().unwrap_or_default().to_string();
+        let audio = r["path"].as_str().unwrap_or_default().to_string();
+        let mut summary = json!({
+            "job": job,
+            "state": "done",
+            "voice": voice["name"],
+            "voice_id": voice["id"],
+            "video_path": video,
+            "uri": file_uri(&video),
+            "path": audio,
+            "path_play": r["path_play"],
+            "format": r["format"],
+            "duration_s": r["duration_s"],
+            "language": r["language"],
+            "target_language": r["target_language"],
+            "keep_background": r["keep_background"],
+            "result": r,
+        });
+        for key in ["subtitles_burned", "subtitle_lines", "subtitle_note", "background_note"] {
+            if let Some(v) = summary["result"].get(key).cloned() {
+                summary[key] = v;
+            }
+        }
+        Ok(with_links(summary, &[&video, &audio]))
     }
 
     async fn keep_inner(&self, args: KeepTakeArgs) -> Result<Value, ApiError> {
@@ -994,6 +1458,55 @@ impl Mimvox {
         Ok(reply(self.delete_takes_inner(args).await))
     }
 
+    #[tool(description = "Make a video on the API's machine of one result (path) or of several audio files joined \
+                          into one (parts: an episode of book chapters, each part's picture shown from its start and \
+                          its subtitles from segments or segments_path, a book chapter's segment file). Waits for \
+                          video.done (an hour of audio takes well under a minute) and returns the path, a \
+                          mimvox://file/ link, the length, where each part starts (seconds; for chapter marks) and \
+                          the subtitles made. Cancelling the call stops the export.")]
+    async fn export_video(
+        &self,
+        Parameters(args): Parameters<ExportVideoArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.export_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Burn subtitles into a video with its own sound (Redub's Video with subtitles): \
+                          transcribes it (redub.transcribe) unless segments are given, then redub.render mode \
+                          subtitles; images put pictures over an audio file. Returns the video's path, a \
+                          mimvox://file/ link and the lines used; the video and its sound are saved as a Redub \
+                          result. Cancelling the call stops the job.")]
+    async fn subtitle_video(
+        &self,
+        Parameters(args): Parameters<SubtitleVideoArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.subtitle_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Translate a video's speech and dub it in a voice (Redub's Translate & dub, redub.dub with \
+                          output video): the new voice over the original music and sounds, optionally with the \
+                          translated text drawn in. Waits for redub.done (minutes) and returns the paths of the \
+                          video and its audio with mimvox://file/ links. Use only the user's own voice or one they \
+                          have permission to use. Cancelling the call stops the job.")]
+    async fn dub_video(
+        &self,
+        Parameters(args): Parameters<DubVideoArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.dub_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
     #[tool(description = "Upload a local file to the API's machine (needed when the API runs on another computer) \
                           and return its path there, to pass to methods that take files. Uploads are deleted after \
                           24 hours.")]
@@ -1101,6 +1614,19 @@ mod tests {
         }
         assert_eq!(path_of_uri("mimvox://file/%zz"), None);
         assert_eq!(path_of_uri("file:///x"), None);
+    }
+
+    #[test]
+    fn video_places() {
+        let place = |s: &[&str], single| video_place(s, single).map(|(d, n)| format!("{d}|{n}"));
+        assert_eq!(place(&["/d/outputs/20261111_101112.wav"], true).unwrap(), "/d/outputs|20261111_101112");
+        let book = ["/d/outputs/books/My Book/01 - One.wav", "/d/outputs/books/My Book/02 - Two.wav"];
+        assert_eq!(place(&book, false).unwrap(), "/d/outputs/videos|My Book");
+        assert_eq!(place(&book[..1], false).unwrap(), "/d/outputs/videos|01 - One");
+        let win = r"C:\Users\me\AppData\mimvox\api\uploads\a1-take.wav";
+        assert_eq!(place(&[win], true).unwrap(), r"C:\Users\me\AppData\mimvox\outputs\videos|a1-take");
+        assert_eq!(place(&["/d/design/20261111-1/voice.wav"], true).unwrap(), "/d/outputs/videos|voice");
+        assert_eq!(place(&["/home/me/clip.wav"], true), None);
     }
 
     #[test]
