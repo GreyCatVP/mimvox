@@ -1018,7 +1018,7 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     // Ukrainian with exact stress (HolosTTS) reads like a narrator: no sampling to make livelier, no decoding steps.
     let narrator = s.screen == Screen::Speak && exact_ukrainian(s);
     let (expr, quality) = if narrator { (expr.opacity(0.5), quality.opacity(0.5)) } else { (expr, quality) };
-    c = c.child(speed).child(expr).child(m).child(quality);
+    c = if super::redub::converting(s) { c.child(m) } else { c.child(speed).child(expr).child(m).child(quality) };
     if narrator {
         c = c.child(text("Ukrainian with exact stress reads evenly, like a narrator: Expressiveness and Quality do not change it.")
             .font(ty::CAPTION).color(p.text_faint).wrap());
