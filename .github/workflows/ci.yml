@@ -22,7 +22,7 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           types='feat|fix|perf|refactor|docs|build|ci|chore|revert'
-          scopes='app|engine|setup|build|ci|docs|release|deps'
+          scopes='app|engine|api|mcp|setup|build|ci|docs|release|deps'
           pattern="^(${types})(\((${scopes})\))?!?: [A-Za-z0-9\`].*[^.]$"
           echo "Title: $TITLE"
           if ! [[ "$TITLE" =~ $pattern ]]; then

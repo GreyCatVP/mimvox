@@ -82,6 +82,8 @@ type(scope): summary
 - **scope**, optional, one of:
   - `app`: the Rust desktop app;
   - `engine`: the Python engine;
+  - `api`: the HTTP API (`crates/api`, `mimvox-server`);
+  - `mcp`: the MCP server (`crates/mcp`);
   - `setup`: `setup.sh` / `setup.cmd` and `tools/setup`;
   - `build`, `ci`, `docs`, `release`, `deps`.
 - **summary**: what changes, as seen by a user where there is one. It has no full stop at the end. Keep it short;
