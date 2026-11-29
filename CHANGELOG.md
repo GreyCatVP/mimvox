@@ -10,6 +10,10 @@
 * **Convert voice's Style panel shows only Voice match:** Speed, Expressiveness and Quality set the speech models, which
   Convert voice does not use.
 * **Export as hides Quality for WAV, FLAC and AIFF:** a lossless file keeps every detail, so there is nothing to pick.
+* **Redub subtitles:** a video result of Translate & dub or Re-speak can have **Subtitles in** the spoken language,
+  drawn into the picture and shown exactly while each line is spoken, at the **Bottom** or the **Top** (clear of
+  subtitles the video already has). MKV and WebM also get them as a subtitle track. For programs, `redub.dub` and
+  `redub.render` take `subtitles` and `subtitle_position`.
 
 ## 0.7.0
 

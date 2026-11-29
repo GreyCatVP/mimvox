@@ -1058,18 +1058,29 @@ further. Speech is never cut off and sentences never overlap.
 
 ### Dub a video and keep its music
 
-When the file is a video, every mode has two more choices (in Translate & dub and Re-speak they are under **Output**:
-press **Change** on that line):
+When the file is a video, every mode has two more choices, and Translate & dub and Re-speak a third (there they are
+under **Output**: press **Change** on that line):
 
 - **Output: Video with new voice / Audio only.** *Video with new voice* (the default for a video, remembered) saves a
-  copy of the video with your voice; the picture is copied as it is, not re-encoded, so it keeps its full quality
-  and takes only a second or two to write, even for 4K. The audio is saved too, as usual, in the **Save as** format.
-  *Audio only* saves just the audio, as before.
+  copy of the video with your voice; the picture is copied as it is, not re-encoded (unless you add subtitles,
+  below), so it keeps its full quality and takes only a second or two to write, even for 4K. The audio is saved too,
+  as usual, in the **Save as** format. *Audio only* saves just the audio, as before.
 - **Keep background music and sounds** (on by default, remembered). Redub splits the original sound into the voice
   and the background (music and sound effects) with the music-removal model, puts your voice over the background at
   the loudness of the original voice, and avoids clipping. If the original turned the music down under the speech,
   the music is also turned down where your voice runs past the original speech; otherwise the background is left as
   it is. Off: your voice alone, on silence.
+- **Subtitles in *language*** (Translate & dub and Re-speak, with *Video with new voice*; off by default, remembered).
+  The words your voice speaks (the translation, or your edited text) are drawn into the picture, each line shown
+  exactly while it is spoken, also where a long sentence pushed the next one later. Long sentences are split at
+  their punctuation into one or two lines at a time. **Bottom / Top** (next to the box once it is ticked) picks where
+  they go: *Top* keeps them clear of subtitles the video already has at the bottom, as in many music videos.
+  Drawing them in means the picture is encoded again (H.264 for MP4, MOV and MKV, VP9 for WebM), so writing the
+  video takes longer: about a quarter of the video's length for 1080p on a 16-thread processor, instead of a second
+  or two. MKV and WebM also get them as a subtitle track (off by default, the text is already in the picture), and
+  an MP4 or MOV whose picture could not be changed gets them as a track that players show. If ffmpeg cannot draw
+  subtitles (a build without libass), the video keeps its picture as it is, has the subtitles as a track to turn on
+  in the player, and a notice says so.
 
 A video result always keeps the original timing (a natural pace would drift away from the picture and from the
 music), so **Keep original timing** is ticked and locked while *Video with new voice* is chosen.

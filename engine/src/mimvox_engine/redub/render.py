@@ -257,7 +257,7 @@ async def respeak(
     backend: backends.TtsBackend | None = None,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     """Speech is never cut and two clips never overlap: a clip that does not fit pushes the following ones later, and
-    the track grows past ``total_s`` when it must."""
+    the track grows past ``total_s`` when it must. ``stats["lines"]``: each clip's (start, end, text) as placed."""
     backend = backend or backends.for_language(lang)
     if backend is None:
         raise EngineError("bad_request", f"no voice model speaks {lang!r}")
@@ -269,6 +269,7 @@ async def respeak(
     todo: asyncio.Queue[tuple[int, int, np.ndarray, int] | None] = asyncio.Queue(maxsize=2)
     stats: dict[str, Any] = {"stretched": 0, "overrun": 0, "pushed": 0}
     max_push = [0.0]
+    placed: list[tuple[float, float, str]] = []
     rate = _Rate()
     user_factor = tts.duration_factor_for(speed)
     no_stretch = [False]
@@ -346,6 +347,7 @@ async def respeak(
                 note,
             )
             last_end = pos_s + dur
+            placed.append((pos_s, last_end, text))
             await todo.put((i, round(pos_s * SR), clip, sr))
         await todo.put(None)
 
@@ -369,6 +371,7 @@ async def respeak(
     stats["drift_s"] = round(max(len(out) / float(SR) - total_s, 0.0), 2)
     stats["timing"] = timing
     stats["max_push_s"] = round(max_push[0], 2)
+    stats["lines"] = placed
     return out, stats
 
 

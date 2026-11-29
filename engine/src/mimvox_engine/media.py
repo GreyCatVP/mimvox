@@ -406,7 +406,7 @@ def _ffmpeg_lists() -> tuple[set[str], set[str], set[str], str]:
             if m:
                 decoders.add(m.group(2))
         for ln in listing("-encoders"):
-            m = re.match(r"^\s(A)\S{5}\s+(\S+)\s", ln)
+            m = re.match(r"^\s([AVS])\S{5}\s+(\S+)\s", ln)
             if m:
                 encoders.add(m.group(2))
         ver = _run([exe, "-version"], 15).stdout.decode("utf-8", errors="replace").splitlines()

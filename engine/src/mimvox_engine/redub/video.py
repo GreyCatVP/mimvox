@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import shutil
 import time
@@ -14,7 +15,7 @@ import numpy as np
 
 from .. import aio, components, config, media, speech
 from ..registry import Context, EngineError
-from . import langs
+from . import langs, subtitles
 
 log = logging.getLogger("mimvox.redub.video")
 
@@ -33,6 +34,24 @@ _CONTAINERS: dict[str, tuple[tuple[str, list[str]], ...]] = {
     "webm": (_OPUS, ("libvorbis", ["-q:a", "6"])),
     "avi": (("libmp3lame", ["-b:a", "192k"]), _AAC),
 }
+# Burning the subtitles in re-encodes the picture: encoders best first, per container.
+_X264 = ("libx264", ["-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p"])
+_OPENH264 = ("libopenh264", ["-b:v", "12M", "-pix_fmt", "yuv420p"])
+_MPEG4 = ("mpeg4", ["-q:v", "2"])
+_VP9 = ("libvpx-vp9", ["-crf", "24", "-b:v", "0", "-deadline", "good", "-cpu-used", "4", "-row-mt", "1"])
+_PICTURE: dict[str, tuple[tuple[str, list[str]], ...]] = {
+    "mp4": (_X264, _OPENH264, _MPEG4),
+    "m4v": (_X264, _OPENH264, _MPEG4),
+    "mov": (_X264, _OPENH264, _MPEG4),
+    "mkv": (_X264, _OPENH264, _VP9, _MPEG4),
+    "webm": (_VP9, ("libvpx", ["-crf", "8", "-b:v", "12M"])),
+    "avi": (_X264, _MPEG4),
+}
+_SUBTITLE_TRACK = {"mp4": "mov_text", "m4v": "mov_text", "mov": "mov_text", "mkv": "ass", "webm": "webvtt"}
+_AS_TRACK = "the video has them as a track to turn on in the player."
+_NO_LIBASS = f"This ffmpeg build cannot draw subtitles (it has no libass), so they are not in the picture: {_AS_TRACK}"
+_NO_SUBTITLES = "This ffmpeg build cannot draw subtitles (it has no libass), and AVI takes no subtitle track."
+POSITIONS = ("bottom", "top")
 VIDEO_AUDIO_SR = 48000  # the video's audio track is written at the video standard rate
 FALLBACK_CONTAINER = "mkv"  # a video in another container (ts, flv, ...) is written as Matroska
 _FASTSTART = {"mp4", "m4v", "mov"}
@@ -82,6 +101,8 @@ class Output:
     keep_background: bool
     has_video: bool
     container: str  # the extension of the video result
+    subtitles: bool = False
+    subtitle_position: str = "bottom"
 
     @property
     def video(self) -> bool:
@@ -109,8 +130,15 @@ def options(params: dict[str, Any], path: str | Path) -> Output:
         has_video = bool(media.probe(path).get("has_video"))
     if out == "video" and not has_video:
         raise EngineError("bad_request", 'This file has no picture, so there is no video to write: use output "audio".')
+    subs = params.get("subtitles", False)
+    if not isinstance(subs, bool):
+        raise EngineError("bad_request", "'subtitles' must be true or false")
+    position = params.get("subtitle_position") or "bottom"
+    if position not in POSITIONS:
+        raise EngineError("bad_request", '\'subtitle_position\' must be "bottom" or "top"')
     ext = Path(path).suffix.lower().lstrip(".")
-    return Output(out, keep, has_video, ext if ext in _CONTAINERS else FALLBACK_CONTAINER)
+    container = ext if ext in _CONTAINERS else FALLBACK_CONTAINER
+    return Output(out, keep, has_video, container, subs and out == "video", position)
 
 
 @dataclass
@@ -313,64 +341,216 @@ def _audio_start(path: str | Path) -> float:
         return 0.0
 
 
+def picture_size(path: str | Path) -> tuple[int, int]:
+    """The main picture's size as filters see it (a rotated phone video is turned upright first); 1920x1080 when
+    unknown."""
+    exe = media.ffprobe_path()
+    if exe:
+        res = media._run(
+            [
+                exe,
+                "-v",
+                "error",
+                "-select_streams",
+                "V:0",
+                "-show_entries",
+                "stream=width,height:stream_side_data=rotation",
+                "-of",
+                "json",
+                path,
+            ],
+            60,
+        )
+        try:
+            stream = json.loads(res.stdout.decode("utf-8", errors="replace"))["streams"][0]
+            w, h = int(stream["width"]), int(stream["height"])
+            turn = next((int(d["rotation"]) for d in stream.get("side_data_list") or [] if "rotation" in d), 0)
+            if w > 0 and h > 0:
+                return (h, w) if abs(turn) % 180 == 90 else (w, h)
+        except (ValueError, KeyError, IndexError, TypeError):
+            pass
+    return 1920, 1080
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    picture: tuple[str, list[str]] | None  # encoder that burns the subtitles in, None: the picture is copied
+    originals: bool  # the source's subtitles, attachments and chapters
+    track: str | None  # encoder of the added subtitle track
+
+
+@dataclass(frozen=True)
+class _SubFiles:
+    ass: Path
+    srt: Path
+    burn: list[tuple[str, list[str]]]
+    track: str | None
+    burned_track: str | None  # MP4 and MOV show their only subtitle track, which would draw the text twice
+
+
+def mux_command(
+    exe: str | Path,
+    source: str | Path,
+    audio: str | Path,
+    part: Path,
+    container: str,
+    audio_encoder: tuple[str, list[str]],
+    start: float,
+    language: str | None,
+    attempt: _Attempt,
+    files: _SubFiles | None = None,
+) -> list[str | Path]:
+    offset = ["-itsoffset", f"{start:.6f}"] if abs(start) > 0.0005 else []
+    if attempt.picture is not None and files is not None:
+        graph = f"[0:V:0]subtitles=filename={subtitles.filter_path(files.ass)}[v]"
+        picture = ["-filter_complex", graph, "-map", "[v]", "-c:v", attempt.picture[0], *attempt.picture[1]]
+    else:
+        picture = ["-map", "0:v"]
+    subs_in: list[str | Path] = []
+    track: list[str | Path] = []
+    if attempt.track and files is not None:
+        subs_in = ["-i", files.ass if attempt.track == "ass" else files.srt]
+        shown = "0" if attempt.picture is not None else "default"
+        track = ["-map", "2:0", "-c:s:0", attempt.track, "-disposition:s:0", shown]
+        track += ["-metadata:s:s:0", f"language={language}"] if language else []
+    extra = ["-map", "0:s?", "-map", "0:t?"] if attempt.originals else []
+    encoder, args = audio_encoder
+    tag = ["-metadata:s:a:0", f"language={language}"] if language else []
+    fast = ["-movflags", "+faststart"] if container in _FASTSTART else []
+    return [
+        exe,
+        "-nostdin",
+        "-v",
+        "error",
+        "-y",
+        "-i",
+        source,
+        *offset,
+        "-i",
+        audio,
+        *subs_in,
+        "-c",
+        "copy",
+        *picture,
+        *track,
+        *extra,
+        "-map",
+        "1:a:0",
+        "-map_metadata",
+        "0",
+        "-map_chapters",
+        "0" if attempt.originals else "-1",
+        "-c:a",
+        encoder,
+        *args,
+        "-ar",
+        str(VIDEO_AUDIO_SR),
+        *tag,
+        "-disposition:a:0",
+        "default",
+        *fast,
+        part,
+    ]
+
+
+def _attempts(files: _SubFiles | None) -> list[_Attempt]:
+    """Burning encoders best first, then the copied picture; for each, the source's extras and the added track are
+    dropped one after the other when the container refuses them."""
+    plans: list[tuple[tuple[str, list[str]] | None, str | None]] = [(None, None)]
+    if files is not None:
+        plans = [*((enc, files.burned_track) for enc in files.burn), (None, files.track)]
+    out = []
+    for picture, track in plans:
+        out += [_Attempt(picture, True, track), _Attempt(picture, False, track)]
+        if track:
+            out.append(_Attempt(picture, False, None))
+    return out
+
+
+def _subtitle_setup(
+    source: str | Path, container: str, encoders: set[str], plan: subtitles.Plan, start: float
+) -> tuple[_SubFiles | None, dict[str, Any]]:
+    items = subtitles.cues([(a + start, b + start, t) for a, b, t in plan.lines or []])
+    fields: dict[str, Any] = {"subtitles_burned": False, "subtitle_lines": len(items)}
+    if not items:
+        fields["subtitle_note"] = (
+            "Convert voice keeps the original words without a transcript, so there is no text for subtitles."
+            if plan.lines is None
+            else "Nothing was spoken, so the video has no subtitles."
+        )
+        return None, fields
+    width, height = picture_size(source)
+    ass, srt = subtitles.write(plan, items, width, height)
+    codec = _SUBTITLE_TRACK.get(container)
+    track = codec if codec in encoders else None
+    burned_track = None if container in _FASTSTART else track
+    if "subtitles" not in media._ffmpeg_filters():
+        fields["subtitle_note"] = _NO_LIBASS if track else _NO_SUBTITLES
+        return _SubFiles(ass, srt, [], track, burned_track), fields
+    burn = [c for c in _PICTURE.get(container, _PICTURE[FALLBACK_CONTAINER]) if c[0] in encoders]
+    if not burn:
+        fields["subtitle_note"] = (
+            f"This ffmpeg build has no video encoder for {container.upper()}, so the subtitles could not be drawn "
+            "into the picture" + (f": {_AS_TRACK}" if track else ".")
+        )
+    return _SubFiles(ass, srt, burn, track, burned_track), fields
+
+
+def _subtitle_note(container: str, files: _SubFiles, attempt: _Attempt, err: str) -> str | None:
+    """None when the subtitles came out as planned (the note of a plan without burning is already set)."""
+    if attempt.picture is not None:
+        if files.burned_track and not attempt.track:
+            return (
+                "The subtitles are drawn into the picture only: the "
+                f"{container.upper()} file did not take them as a track ({err})."
+            )
+        return None
+    if not files.burn:
+        return f"The subtitles could not be added to the video ({err})." if files.track and not attempt.track else None
+    if attempt.track:
+        return f"The subtitles could not be drawn into the picture ({err}): {_AS_TRACK}"
+    return f"The subtitles could not be added to the video ({err})."
+
+
 def mux(
-    source: str | Path, audio: str | Path, dest: str | Path, container: str, language: str | None = None
+    source: str | Path,
+    audio: str | Path,
+    dest: str | Path,
+    container: str,
+    language: str | None = None,
+    subs: subtitles.Plan | None = None,
 ) -> dict[str, Any]:
     """Copy the picture of ``source`` (with subtitles, attachments, chapters where the container takes them) and
-    encode ``audio`` as the only audio track. Blocking."""
+    encode ``audio`` as the only audio track. With ``subs`` the picture is re-encoded with the subtitles drawn
+    in, and they are also added as a track. Blocking."""
     exe = media.require_ffmpeg()
     _, _, encoders, _ = media._ffmpeg_lists()
     choices = [c for c in _CONTAINERS.get(container, _CONTAINERS[FALLBACK_CONTAINER]) if c[0] in encoders]
     if not choices:
         raise EngineError("not_ready", f"this ffmpeg build has no audio encoder for {container.upper()} video")
-    encoder, args = choices[0]
     start = _audio_start(source)
-    offset = ["-itsoffset", f"{start:.6f}"] if abs(start) > 0.0005 else []
-    tag = ["-metadata:s:a:0", f"language={language}"] if language else []
-    fast = ["-movflags", "+faststart"] if container in _FASTSTART else []
+    files, fields = None, {}
+    if subs is not None:
+        files, fields = _subtitle_setup(source, container, encoders, subs, start)
     dest = Path(dest)
     part = dest.with_name(f"{dest.name}.part.{container}")
     last = ""
-    # First with subtitles, attachments and chapters; if the container refuses one of them, the picture alone.
-    for extra in (["-map", "0:s?", "-map", "0:t?"], []):
-        cmd = [
-            exe,
-            "-nostdin",
-            "-v",
-            "error",
-            "-y",
-            "-i",
-            source,
-            *offset,
-            "-i",
-            audio,
-            "-map",
-            "0:v",
-            *extra,
-            "-map",
-            "1:a:0",
-            "-map_metadata",
-            "0",
-            "-map_chapters",
-            "0" if extra else "-1",
-            "-c",
-            "copy",
-            "-c:a",
-            encoder,
-            *args,
-            "-ar",
-            str(VIDEO_AUDIO_SR),
-            *tag,
-            "-disposition:a:0",
-            "default",
-            *fast,
-            part,
-        ]
-        res = media._run(cmd)
+    for attempt in _attempts(files):
+        res = media._run(mux_command(exe, source, audio, part, container, choices[0], start, language, attempt, files))
         if res.returncode == 0 and part.is_file():
             part.replace(dest)
-            return {"audio_codec": encoder, "faststart": bool(fast)}
+            if files is not None:
+                fields["subtitles_burned"] = attempt.picture is not None
+                note = _subtitle_note(container, files, attempt, last)
+                if note:
+                    fields["subtitle_note"] = note
+            return {
+                "audio_codec": choices[0][0],
+                "faststart": container in _FASTSTART,
+                "video_codec": attempt.picture[0] if attempt.picture is not None else "copy",
+                "subtitles": fields,
+            }
         last = media._tail(res.stderr)
-        log.warning("mux %s failed (%s)%s", dest.name, last, "; trying the picture alone" if extra else "")
+        log.warning("mux %s failed (%s): %s", dest.name, last, attempt)
         part.unlink(missing_ok=True)
     raise EngineError("internal", f"Could not write the video ({last}).")

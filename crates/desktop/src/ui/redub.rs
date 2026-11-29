@@ -13,7 +13,7 @@ use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{
     self, EngineEvent, JobStarted, RedubDone, RedubDubParams, RedubMode, RedubOutput, RedubProbe, RedubReview,
-    RedubSegmentIn, RedubTiming, RedubTranscript, TextLanguage,
+    RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage,
 };
 use crate::state::{AppState, Screen};
 use rune::{Cx, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
@@ -215,6 +215,8 @@ pub struct RedubState {
     keep_timing: [Option<bool>; 2],
     video_out: bool,
     keep_bg: bool,
+    subtitles: bool,
+    subtitles_top: bool,
     pub can_separate: bool,
     segments: Vec<Seg>,
     reviewing: bool,
@@ -247,6 +249,8 @@ impl Default for RedubState {
             keep_timing: [None, None],
             video_out: true,
             keep_bg: true,
+            subtitles: false,
+            subtitles_top: false,
             can_separate: true,
             segments: Vec::new(),
             reviewing: false,
@@ -320,9 +324,19 @@ fn source_is_video(r: &RedubState) -> bool {
     f.path.extension().and_then(|e| e.to_str()).is_some_and(|e| VIDEO_EXTS.iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
+/// Convert voice has no text to show.
+fn subtitles_on(r: &RedubState) -> bool {
+    r.video_out && r.subtitles && r.mode != RedubMode::Convert
+}
+
 fn output(r: &RedubState) -> RedubOutput {
     if source_is_video(r) {
-        RedubOutput { video: r.video_out, keep_background: r.keep_bg && r.can_separate }
+        let at = if r.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom };
+        RedubOutput {
+            video: r.video_out,
+            keep_background: r.keep_bg && r.can_separate,
+            subtitles: subtitles_on(r).then_some(at),
+        }
     } else {
         RedubOutput::default()
     }
@@ -540,12 +554,15 @@ fn accent_section(s: &AppState, p: Palette, key: &str) -> El {
 fn output_section(s: &AppState, p: Palette, key: &str) -> El {
     let r = &s.redub;
     let video = source_is_video(r);
-    let mut what: Vec<&str> = Vec::new();
+    let mut what: Vec<String> = Vec::new();
     if video {
-        what.push(if r.video_out { "Video with the new voice" } else { "Audio only" });
-        what.push(if r.keep_bg { "music and sounds kept" } else { "voice alone" });
+        what.push(if r.video_out { "Video with the new voice" } else { "Audio only" }.to_owned());
+        what.push(if r.keep_bg { "music and sounds kept" } else { "voice alone" }.to_owned());
+        if subtitles_on(r) {
+            what.push(subtitles_label(s).replacen("Subtitles", "subtitles", 1));
+        }
     }
-    what.push(if keep_timing(r) { "original timing" } else { "natural pace" });
+    what.push(if keep_timing(r) { "original timing" } else { "natural pace" }.to_owned());
     fold_row(
         p,
         &format!("{key}-output-head"),
@@ -557,15 +574,63 @@ fn output_section(s: &AppState, p: Palette, key: &str) -> El {
     )
 }
 
+fn subtitles_label(s: &AppState) -> String {
+    match speech_language(s).filter(|l| !l.trim().is_empty()) {
+        Some(l) => format!("Subtitles in {}", lang_name(&l)),
+        None => "Subtitles".to_owned(),
+    }
+}
+
+fn subtitles_block(s: &AppState, p: Palette, key: &str) -> El {
+    let r = &s.redub;
+    let check = kit::checkbox(&p, r.subtitles, &subtitles_label(s), |s| {
+        if !s.redub.busy() && !s.redub.reviewing {
+            s.redub.subtitles = !s.redub.subtitles;
+            s.redub.persist();
+        }
+    });
+    let place = segmented_help(
+        p,
+        &format!("{key}-at"),
+        &["Bottom", "Top"],
+        &["Subtitles at the bottom of the picture", "Subtitles at the top, clear of subtitles the video already has"],
+        usize::from(r.subtitles_top),
+        |s, i| {
+            if !s.redub.busy() && !s.redub.reviewing {
+                s.redub.subtitles_top = i == 1;
+                s.redub.persist();
+            }
+        },
+    );
+    let hint = if r.subtitles {
+        "The new words are drawn into the picture, timed to your voice. The picture is re-encoded, which takes longer."
+    } else {
+        "The picture stays as it is."
+    };
+    col()
+        .key(key.to_owned())
+        .w_full()
+        .gap(3.0)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(10.0)
+                .child(col().grow(1.0).min_w(0.0).child(check))
+                .children(r.subtitles.then_some(place)),
+        )
+        .child(text(hint).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0))
+}
+
 fn output_block(s: &AppState, p: Palette, key: &str) -> El {
     let r = &s.redub;
+    let picture =
+        if subtitles_on(r) { "Subtitles are drawn into the picture." } else { "The picture is copied as it is." };
     let caption = match (r.video_out, r.keep_bg) {
-        (true, true) => {
-            "A copy of the video with your voice over the original music and sounds. The picture is copied as it is."
-        }
-        (true, false) => "A copy of the video with your voice alone. The picture is copied as it is.",
-        (false, true) => "The new audio only, with the original music and sounds, saved as set in Results.",
-        (false, false) => "The new audio only, your voice alone, saved as set in Results.",
+        (true, true) => format!("A copy of the video with your voice over the original music and sounds. {picture}"),
+        (true, false) => format!("A copy of the video with your voice alone. {picture}"),
+        (false, true) => "The new audio only, with the original music and sounds, saved as set in Results.".to_owned(),
+        (false, false) => "The new audio only, your voice alone, saved as set in Results.".to_owned(),
     };
     let pick = segmented_help(
         p,
@@ -620,6 +685,9 @@ fn output_block(s: &AppState, p: Palette, key: &str) -> El {
         } else {
             super::setuprun::install_line(s, p, "music_removal", "Keeping the background music and sounds")
         })
+        .children(
+            (r.video_out && r.mode != RedubMode::Convert).then(|| subtitles_block(s, p, &format!("{key}-subtitles"))),
+        )
 }
 
 const TRANSLATOR_BETTER: &str = "nllb-1.3b";
@@ -1186,8 +1254,8 @@ fn on_done(s: &mut AppState, done: RedubDone) {
     if mode == RedubMode::Dub {
         s.redub.clear_text();
     }
-    if let Some(n) = done.background_note.clone().filter(|n| !n.is_empty()) {
-        shell::toast(s, Tone::Warning, n);
+    for n in [&done.background_note, &done.subtitle_note].into_iter().flatten().filter(|n| !n.is_empty()) {
+        shell::toast(s, Tone::Warning, n.clone());
     }
     let video = done.video_path.clone().filter(|v| !v.as_os_str().is_empty());
     let (path, play) = (done.path.clone(), done.play_path());
@@ -1245,6 +1313,12 @@ pub fn settle(s: &mut AppState) -> bool {
             if let Some(k) = super::onboarding::setting("redub_keep_background").and_then(|v| v.as_bool()) {
                 s.redub.keep_bg = k;
             }
+            if let Some(on) = super::onboarding::setting("redub_subtitles").and_then(|v| v.as_bool()) {
+                s.redub.subtitles = on;
+            }
+            if let Some(at) = super::onboarding::setting("redub_subtitle_position") {
+                s.redub.subtitles_top = at.as_str() == Some(SubtitlePosition::Top.as_str());
+            }
             changed = true;
         } else if s.redub.prefs_dirty {
             s.redub.prefs_dirty = false;
@@ -1261,6 +1335,9 @@ pub fn settle(s: &mut AppState) -> bool {
             }
             super::onboarding::save_setting("redub_output", json!(if s.redub.video_out { "video" } else { "audio" }));
             super::onboarding::save_setting("redub_keep_background", json!(s.redub.keep_bg));
+            super::onboarding::save_setting("redub_subtitles", json!(s.redub.subtitles));
+            let at = if s.redub.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom };
+            super::onboarding::save_setting("redub_subtitle_position", json!(at.as_str()));
         }
     }
 
@@ -2655,6 +2732,12 @@ fn scene_dub_timing_video_off(s: &mut AppState) {
     s.redub.keep_timing = [None, Some(false)];
 }
 
+fn scene_dub_subtitles(s: &mut AppState) {
+    scene_dub_timing_video(s);
+    s.redub.subtitles = true;
+    s.redub.subtitles_top = true;
+}
+
 fn scene_dub_video_voice_only(s: &mut AppState) {
     scene_dub_timing_video(s);
     s.redub.keep_bg = false;
@@ -2940,6 +3023,7 @@ pub fn scenes() -> &'static [super::Scene] {
         ("redub_dub_timing_video", scene_dub_timing_video),
         ("redub_dub_timing_video_off", scene_dub_timing_video_off),
         ("redub_dub_video_voice_only", scene_dub_video_voice_only),
+        ("redub_dub_subtitles", scene_dub_subtitles),
         ("redub_convert_video", scene_convert_video),
         ("redub_respeak_video_audio", scene_respeak_video_audio),
         ("redub_dub_separating", scene_dub_separating),
@@ -2978,6 +3062,44 @@ pub fn scenes() -> &'static [super::Scene] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sent(r: &RedubState) -> serde_json::Value {
+        let segs = [RedubSegmentIn { start: 0.0, end: 1.0, text: "Привіт.".into() }];
+        let lang = TextLanguage::Spoken("uk".into());
+        let (_, params) = protocol::redub_render(
+            "v1",
+            Path::new("/tmp/a.mp4"),
+            RedubMode::Respeak,
+            Some(&segs),
+            &lang,
+            1.0,
+            0.8,
+            protocol::Quality::default(),
+            1.0,
+            "wav",
+            None,
+            RedubTiming::Keep,
+            output(r),
+        );
+        params
+    }
+
+    #[test]
+    fn subtitles_go_with_a_spoken_video_only() {
+        let mut r = RedubState { mode: RedubMode::Respeak, subtitles: true, subtitles_top: true, ..Default::default() };
+        let p = sent(&r);
+        assert_eq!((p["subtitles"].as_bool(), p["subtitle_position"].as_str()), (Some(true), Some("top")));
+        r.subtitles_top = false;
+        assert_eq!(sent(&r)["subtitle_position"], "bottom");
+        r.video_out = false;
+        assert!(sent(&r).get("subtitles").is_none());
+        r.video_out = true;
+        r.mode = RedubMode::Convert;
+        assert_eq!(output(&r).subtitles, None);
+        r.mode = RedubMode::Dub;
+        r.subtitles = false;
+        assert_eq!(output(&r).subtitles, None);
+    }
 
     #[test]
     fn results_follow_the_chosen_mode() {
