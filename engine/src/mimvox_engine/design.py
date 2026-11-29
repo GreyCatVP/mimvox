@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import itertools
 import json
 import logging
 import math
@@ -34,6 +35,8 @@ DESCRIPTION_MAX = 400
 LOUDNESS = -23.0
 LOUDNESS_RANGE = (-40.0, -10.0)
 PEAK_DBFS = -1.0
+# VoxCPM2's hum stood 11-15 dB over the neighbouring bands in 3 takes of 11; the other 8 at most 8 dB.
+HUM_DB = 10.0
 
 _running: list[asyncio.Task[dict[str, Any]] | None] = [None]
 
@@ -222,6 +225,25 @@ def level(path: Path, target: float) -> float | None:
     return before
 
 
+def hum_db(path: Path) -> float:
+    """How far the strongest third-octave band (150 Hz-2.4 kHz) of the pauses stands over its neighbours."""
+    from scipy.signal import stft
+
+    y, sr = sf.read(path, dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    f, _, z = stft(y, sr, nperseg=4096, noverlap=2048)
+    p = np.abs(z) ** 2
+    frames = 10 * np.log10(p.sum(axis=0) + 1e-12)
+    pauses = frames <= np.percentile(frames, 15)
+    edges = 150 * 2 ** (np.arange(13) / 3)
+    bands = np.array(
+        [10 * np.log10(p[(f >= a) & (f < b)][:, pauses].mean() + 1e-16) for a, b in itertools.pairwise(edges)]
+    )
+    over = [bands[i] - np.median(np.r_[bands[max(i - 3, 0) : i], bands[i + 1 : i + 4]]) for i in range(len(bands))]
+    return float(max(over))
+
+
 async def _make(
     ctx: Context,
     backend: backends.TtsBackend,
@@ -234,17 +256,23 @@ async def _make(
     data = config.data_dir(ctx)
     take = await aio.run_io(_new_take, folder(data))
     try:
-        # OmniVoice now and then makes only hiss (seen with whisper), so a take nobody can hear is made again. VoxCPM2
-        # has not done that, and beside it Whisper finds no room on a 12 GB card and takes 28 s a take on the CPU.
+        # OmniVoice now and then makes only hiss (seen with whisper), VoxCPM2 a hum under the speech: such a take is
+        # made again. Whisper checks only OmniVoice: beside VoxCPM2 it finds no room on a 12 GB card.
         score = None
         for attempt in range(1, TRIES + 1):
             designed = Path(await backend.design(text, lang, description, take / "voice.wav"))
-            if backend is not OMNIVOICE:
+            if backend is OMNIVOICE:
+                score = said(text, await _hear(designed))
+                if score >= CLEAR:
+                    break
+                log.warning("design take %d of %d is not clear (%.2f of the text heard)", attempt, TRIES, score)
+                continue
+            hum = await aio.run_io(hum_db, designed)
+            if hum < HUM_DB:
                 break
-            score = said(text, await _hear(designed))
-            if score >= CLEAR:
-                break
-            log.warning("design take %d of %d is not clear (%.2f of the text heard)", attempt, TRIES, score)
+            log.warning(
+                "design take %d of %d hums (a band %.1f dB over its neighbours in the pauses)", attempt, TRIES, hum
+            )
         await aio.run_io(level, designed, loudness)
         heard = designed
         stressed = lang == "uk" and exact and await _exact_stress(ctx, data, text, designed, take / "speech.wav")
