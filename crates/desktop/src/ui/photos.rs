@@ -91,6 +91,16 @@ impl Photos {
         }
     }
 
+    /// Photos as they were saved: each path with its start as typed.
+    pub fn restore(&mut self, on: bool, saved: Vec<(PathBuf, String)>) {
+        self.clear();
+        self.on = on;
+        for (path, start) in saved {
+            self.next += 1;
+            self.list.push(Photo { id: self.next, path, start: TextEdit::new(&start) });
+        }
+    }
+
     pub fn add(&mut self, paths: Vec<PathBuf>, duration: f32) {
         let even = self.evenly_timed(duration);
         let from = self.list.len();
