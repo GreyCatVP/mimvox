@@ -22,6 +22,7 @@ TRIM_PAD_S = 0.25
 TRIM_MIN_FRAMES = 5  # 50 ms: ignores clicks
 MAX_RATE = 48000
 MEDIA_POOL = "reference_media.wav"
+FILES_PART_MIN = 1000  # the app numbers a recording added from files 1000 + a timestamp, away from reading parts
 
 _LOCK = threading.RLock()
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
@@ -47,6 +48,36 @@ def _part_index(params: dict[str, Any]) -> int:
 
 def _ddir(vdir: str | Path) -> Path:
     return Path(vdir) / "dataset"
+
+
+def _files_name(ns: list[int], files: list[int]) -> str:
+    if len(files) == 1:
+        return "the recording from files"
+    return f"recording {', '.join(str(files.index(n) + 1) for n in ns)} from files"
+
+
+def _advice(bad: list[int], warn: list[int], files: list[int]) -> str:
+    """Reading parts by their number; a recording added from files by its place among them, never its internal index."""
+    ns, worse = (bad, True) if bad else (warn, False)
+    reading = [n for n in ns if n < FILES_PART_MIN]
+    from_files = [n for n in ns if n >= FILES_PART_MIN]
+    out = []
+    if reading:
+        nums = ", ".join(map(str, reading))
+        out.append(
+            f"Re-record part {nums}: it has problems and is not counted."
+            if worse
+            else f"Part {nums} could be better; check the tips and re-record if you can."
+        )
+    if from_files:
+        name = _files_name(from_files, files)
+        name = name[0].upper() + name[1:]
+        out.append(
+            f"{name} has problems and is not counted; a cleaner file would help."
+            if worse
+            else f"{name} could be better; a cleaner file would help."
+        )
+    return " ".join(out)
 
 
 def _part_path(vdir: str | Path, n: int) -> Path:
@@ -293,11 +324,7 @@ def _summary(vdir: str | Path, meta: dict[str, Any]) -> dict[str, Any]:
     level = level_for(usable)
     bad = [p["index"] for p in parts if p["verdict"] == "bad"]
     warn = [p["index"] for p in parts if p["verdict"] == "warn"]
-    extra = ""
-    if bad:
-        extra = f"Re-record part {', '.join(map(str, bad))}: it has problems and is not counted."
-    elif warn:
-        extra = f"Part {', '.join(map(str, warn))} could be better; check the tips and re-record if you can."
+    extra = _advice(bad, warn, sorted(p["index"] for p in parts if p["index"] >= FILES_PART_MIN))
     if not parts:
         message = "No recordings yet. Read the first part aloud to get started."
     else:
