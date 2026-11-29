@@ -805,9 +805,11 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
         Phase::Video(run) => progress_body(p, run),
         _ => menu_body(s, p, m),
     };
+    // The photo rows need room for their names next to a preview, a folder button, a time and a remove button.
+    let wide = is_video(&s.formats.format) && s.formats.photos.on;
     let panel = col()
         .key("export-menu")
-        .w(318.0)
+        .w(if wide { 420.0 } else { 318.0 })
         .min_h(0.0)
         .padding(14.0)
         .gap(12.0)

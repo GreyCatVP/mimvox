@@ -13,11 +13,12 @@ pub struct Photo {
     pub start: TextEdit,
     thumb: Option<rune::Image>,
     thumb_asked: bool,
+    thumb_failed: bool,
 }
 
 impl Photo {
     fn new(id: u64, path: PathBuf, start: TextEdit) -> Photo {
-        Photo { id, path, start, thumb: None, thumb_asked: false }
+        Photo { id, path, start, thumb: None, thumb_asked: false, thumb_failed: false }
     }
 }
 
@@ -141,7 +142,7 @@ impl Photos {
     pub fn replace(&mut self, id: u64, path: PathBuf) {
         if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
             p.path = path;
-            (p.thumb, p.thumb_asked) = (None, false);
+            (p.thumb, p.thumb_asked, p.thumb_failed) = (None, false, false);
         }
     }
 
@@ -226,7 +227,7 @@ impl Photos {
 
 /// Makes the previews of photos that have none yet, in the background.
 pub fn settle(s: &mut AppState, o: Owner) {
-    if s.shell.scripted() {
+    if s.shell.scripted() || super::shell::headless_run() {
         return;
     }
     let todo: Vec<(u64, PathBuf)> = (o.photos)(s)
@@ -243,11 +244,12 @@ pub fn settle(s: &mut AppState, o: Owner) {
     }
     std::thread::spawn(move || {
         for (id, path) in todo {
-            let Some(thumb) = super::ffmpeg::thumbnail(&path) else { continue };
+            let thumb = super::ffmpeg::thumbnail(&path);
             crate::ui::events::post(move |s| {
-                let Some(image) = super::shell::image_cache(s).map(|c| c.file(&thumb, 48.0, 2.0)) else { return };
+                let image = thumb.and_then(|t| super::shell::image_cache(s).map(|c| c.file(&t, 48.0, 2.0)));
                 if let Some(p) = (o.photos)(s).list.iter_mut().find(|p| p.id == id && p.path == path) {
-                    p.thumb = Some(image);
+                    p.thumb_failed = image.is_none();
+                    p.thumb = image;
                 }
             });
         }
@@ -420,11 +422,12 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
     let preview =
         el().key(format!("{key}-photo-thumb-{id}")).size(48.0, 27.0).radius(4.0).fill(p.well).border(1.0, p.well_rim);
     let preview = match ph.thumb.as_ref().filter(|t| t.is_ready() && t.error().is_none()) {
-        Some(t) => preview.pixels_fit(t.pixels(), rune::SurfaceFit::Fill),
-        None => preview,
+        Some(t) => Some(preview.pixels_fit(t.pixels(), rune::SurfaceFit::Fill)),
+        // An empty box while the preview is made; none where it cannot be (no ffmpeg, a screenshot run).
+        None => (ph.thumb_asked && !ph.thumb_failed).then_some(preview),
     };
     line.child(grip)
-        .child(preview)
+        .children(preview)
         .child(text(name).font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0))
         .child(replace)
         .child(at)
