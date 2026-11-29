@@ -1006,20 +1006,22 @@ hours of generation, paused whenever you need the computer. As MP3 that is about
 
 ## 7. Redub
 
-Redub takes an existing audio or video file and says it again in your voice. Open **Redub**, then drop a file on the
-drop zone (or anywhere on the window) or press **Choose file…**. The file card shows its length and format, with a
-button to play the original and **Change…** to pick another one.
+Redub takes an existing audio or video file and says it again in your voice, or puts its words on screen as
+subtitles. Open **Redub**, then drop a file on the drop zone (or anywhere on the window) or press **Choose file…**.
+The file card shows its length and format, with a button to play the original and **Change…** to pick another one.
 
-There are three modes.
+There are four modes.
 
 | Mode | What it does | Needs |
 | --- | --- | --- |
 | **Translate & dub** (default) | Transcribes the speech, translates it to the language you choose and speaks it in your voice, each sentence at its original time. | Any voice, trained or not. |
 | **Convert voice** | Keeps the original recording, its timing and delivery, and swaps in your trained voice. | A trained voice. |
 | **Re-speak** | Transcribes the speech, lets you edit (or translate) the words, then speaks them again in your voice. | Any voice. |
+| **Subtitles only** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles. Nothing is spoken again. | No voice. |
 
 The Style panel on the right (Speed, Expressiveness, Voice match, Quality) is the same as on Speak. Speed and
-Expressiveness do not apply to Convert voice, which keeps the original pace.
+Expressiveness do not apply to Convert voice, which keeps the original pace. Subtitles only hides the panel: none of
+it applies there.
 
 The options of a mode appear once a file is chosen. Choices that are set once and rarely touched are one line each,
 showing what is chosen now: **Accent** (*Native (American) · closest speaker*) and **Output** (*Video with the new
@@ -1165,6 +1167,22 @@ line is fitted into its original time; off, the lines are spoken at your natural
 When the text is English (spoken or translated) and the voice has no English clip, the options show the same
 **Accent** choice as Speak (see [Native accent](#native-accent-english-with-an-american-accent)), and the render uses
 it.
+
+### Subtitles only
+
+1. Choose an audio or video file and select **Subtitles only**. No voice is needed, and the Style panel is hidden.
+2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
+3. Fix the words and delete lines you do not want, as in Re-speak; each line keeps its time in the file. To
+   transcribe again, press **Change** on the **Transcription** line; that replaces your edits.
+4. Pick **Subtitles position**: **Bottom** or **Top** (*Top* keeps them clear of subtitles the video already has).
+   The choice is remembered.
+5. Press **Make video**.
+
+A video keeps its picture, encoded again with the words drawn in, and its original sound, in its own container. An
+audio file gets a black 1920x1080 MP4 with the words on it. The sound is also saved as the result's audio, in the
+**Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
+subtitled videos yet* before the first one); each row says *Subtitled* and has **Open video** and **Export as…**, as
+other video results do.
 
 ### Supported formats and exporting
 

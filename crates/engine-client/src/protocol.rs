@@ -513,7 +513,7 @@ pub struct RedubDone {
     pub duration_s: f32,
     #[serde(default, deserialize_with = "de::f32_or_zero")]
     pub elapsed_s: f32,
-    /// `"dub"`, `"convert"` or `"respeak"`.
+    /// `"dub"`, `"convert"`, `"respeak"` or `"subtitles"`.
     #[serde(default)]
     pub mode: Option<String>,
     /// Seconds the spoken result ran past the original length (`redub.dub` only).
@@ -553,6 +553,8 @@ pub enum RedubMode {
     /// Swaps the voice, keeping timing and delivery; needs a trained voice.
     Convert,
     Respeak,
+    /// Keeps the original sound and burns the edited transcript in; needs no voice.
+    Subtitles,
 }
 
 impl RedubMode {
@@ -561,6 +563,7 @@ impl RedubMode {
             Self::Dub => "dub",
             Self::Convert => "convert",
             Self::Respeak => "respeak",
+            Self::Subtitles => "subtitles",
         }
     }
 }
@@ -1121,6 +1124,26 @@ pub fn redub_render(
     ("redub.render", with_accent(params, accent))
 }
 
+pub fn redub_subtitles(
+    path: &std::path::Path,
+    segments: &[RedubSegmentIn],
+    language: Option<&str>,
+    position: SubtitlePosition,
+    output_format: &str,
+) -> Request {
+    let mut params = json!({
+        "path": path,
+        "mode": RedubMode::Subtitles.as_str(),
+        "segments": segments,
+        "subtitle_position": position.as_str(),
+        "output_format": output_format,
+    });
+    if let Some(l) = language {
+        params["language"] = json!(l);
+    }
+    ("redub.render", params)
+}
+
 pub fn redub_cancel(job: &str) -> Request {
     ("redub.cancel", json!({ "job": job }))
 }
@@ -1512,7 +1535,7 @@ pub struct OutputEntry {
     pub language: Option<String>,
     #[serde(default)]
     pub accent: Option<String>,
-    /// Redub: `dub` | `convert` | `respeak`.
+    /// Redub: `dub` | `convert` | `respeak` | `subtitles`.
     #[serde(default)]
     pub mode: Option<String>,
     #[serde(default)]
