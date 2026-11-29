@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+* **Redub remembers your work:** the file, the transcript with your edits, its language and the photos come back after
+  the app restarts.
+* **Subtitle times can be edited** in Video with subtitles: each line's start and end are fields (`0:29.4`), and its
+  words follow the new time; **Transcribed times** puts them back.
+* **Burned captions in Chinese and Japanese** roll up a few characters at a time and wrap at the line's width: a line
+  without spaces came in as one piece, ran past the picture, and its box faded again with each new piece. A
+  transcript line without punctuation is a subtitle of its own, not run into the next ones.
+* **The Done card can be closed**; the result stays in Results.
+* **Space pauses and resumes the player from anywhere in the window**, not only with the bar focused; a text field
+  keeps its spaces.
+* **Photos can replace a video's picture** in Video with subtitles, not only go over an audio file.
+* **A box for the photos** in Export as and Video with subtitles: drag a photo to another place, **Replace…** it with
+  another file, **Even starts** after typing times, and optional **Fade in and between photos** (0.6 s, from black at
+  the start). For programs: `transitions` in `video.export` and `redub.render`, and in the MCP tools
+  `export_video` and `subtitle_video`.
+* **The Transcription popover** no longer leaves an empty row under *Transcribe again*.
+* **Video results play in the app:** *Open video* is gone from the Done card and the result rows.
+* **The player bar shows the video** of Redub's original or of a video result in a small window above it, in step with
+  the sound. Drag it anywhere, or expand it over everything but the top bar and the player; a button hides it and the
+  sound plays on.
+* **Video with subtitles can put a video on black:** for a video the picture choice is *Video / Black / Photos*; for
+  programs `picture: "black"` in `redub.render` and the MCP tool `subtitle_video`.
+* **Photos show a preview** in their box; the folder buttons replace *Replace…* and Redub's *Change…*. Each subtitle line's start and end sit side by side, centred on its text.
+
 * **Redub's Video with subtitles mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes
   it, you fix the text, and **Make video** writes the video: a video keeps its picture, audio gets a black one or your
   photos (spread evenly or from start times you type). No voice and no speech model are needed.

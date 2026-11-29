@@ -1129,13 +1129,20 @@ pub fn redub_render(
     ("redub.render", with_accent(params, accent))
 }
 
-/// `images` empty: a sound file gets a black picture.
+/// What a subtitled video shows: `images` (fading in and into each other with `fade`), else black for a sound
+/// file, and for a video its own picture unless `black`.
+pub struct SubtitlePicture<'a> {
+    pub images: &'a [VideoImage],
+    pub fade: bool,
+    pub black: bool,
+}
+
 pub fn redub_subtitles(
     path: &std::path::Path,
     segments: &[RedubSegmentIn],
     language: Option<&str>,
     position: SubtitlePosition,
-    images: &[VideoImage],
+    picture: &SubtitlePicture<'_>,
     output_format: &str,
 ) -> Request {
     let mut params = json!({
@@ -1148,8 +1155,13 @@ pub fn redub_subtitles(
     if let Some(l) = language {
         params["language"] = json!(l);
     }
-    if !images.is_empty() {
-        params["images"] = json!(images);
+    if !picture.images.is_empty() {
+        params["images"] = json!(picture.images);
+        if picture.fade {
+            params["transitions"] = json!(true);
+        }
+    } else if picture.black {
+        params["picture"] = json!("black");
     }
     ("redub.render", params)
 }
@@ -1208,6 +1220,8 @@ pub struct VideoExportParams<'a> {
     pub subtitles: Option<SubtitlePosition>,
     /// Empty: a black picture.
     pub images: &'a [VideoImage],
+    /// The images fade in from black and into each other.
+    pub transitions: bool,
     pub sidecar: Option<&'a std::path::Path>,
 }
 
@@ -1222,6 +1236,9 @@ pub fn video_export(p: &VideoExportParams<'_>) -> Request {
     });
     if let Some(sidecar) = p.sidecar {
         params["sidecar"] = json!(sidecar);
+    }
+    if p.transitions && !p.images.is_empty() {
+        params["transitions"] = json!(true);
     }
     ("video.export", params)
 }

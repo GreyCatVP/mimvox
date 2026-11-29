@@ -485,12 +485,15 @@ async fn videos() {
     assert_eq!(sent(&api.data, "video.export")["subtitles"], Value::Null);
 
     let images = json!([{ "path": cover }]);
-    let args =
-        json!({ "path": one, "format": "webm", "subtitles": true, "subtitle_position": "top", "images": images });
+    let args = json!({
+        "path": one, "format": "webm", "subtitles": true, "subtitle_position": "top", "images": images,
+        "transitions": true,
+    });
     let single = mcp.ok("export_video", args).await;
     assert_eq!(Path::new(single["dest"].as_str().unwrap()), book.join("01 - One.webm"));
     let params = sent(&api.data, "video.export");
     assert_eq!((&params["path"], &params["images"]), (&json!(one), &images));
+    assert_eq!(params["transitions"], true);
     assert_eq!(params["subtitles"], json!({ "position": "top" }));
     let res = mcp.err("export_video", json!({})).await;
     assert_eq!(res["structuredContent"]["error"]["code"], "bad_request");
@@ -525,12 +528,15 @@ async fn videos() {
     let render = sent(&api.data, "redub.render");
     assert_eq!((&render["segments"], &render["language"]), (&given, &json!("uk")));
     assert_eq!(render["subtitle_position"], "top");
-    assert!(render.get("images").is_none());
+    assert!(render.get("images").is_none() && render.get("picture").is_none() && render.get("transitions").is_none());
+    mcp.ok("subtitle_video", json!({ "path": clip, "segments": given, "picture": "black" })).await;
+    assert_eq!(sent(&api.data, "redub.render")["picture"], "black");
     let talk = api.data.join("outputs").join("talk.wav");
     write_wav(&talk, 2.0);
     let images = json!([{ "path": cover, "start": 0.0 }, { "path": cover, "start": 1.5 }]);
-    mcp.ok("subtitle_video", json!({ "path": talk, "segments": given, "images": images })).await;
-    assert_eq!(sent(&api.data, "redub.render")["images"], images);
+    mcp.ok("subtitle_video", json!({ "path": talk, "segments": given, "images": images, "transitions": true })).await;
+    let render = sent(&api.data, "redub.render");
+    assert_eq!((&render["images"], &render["transitions"]), (&images, &json!(true)));
 
     let args = json!({ "path": clip, "voice": "fake voice", "target_language": "uk", "subtitles": true });
     let dubbed = mcp.call("dub_video", args).await;

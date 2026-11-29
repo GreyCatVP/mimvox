@@ -1,8 +1,8 @@
-use super::components::{Button, icon_button, icons, segmented};
-use super::theme::{Palette, radius, ty};
+use super::components::{Button, icon_button, icon_el, icons, segmented, switch};
+use super::theme::{Palette, motion, radius, ty};
 use crate::engine::protocol::VideoImage;
 use crate::state::AppState;
-use rune::{El, ScrollSpec, TextEdit, col, edit_access, row, text, text_input};
+use rune::{Cursor, Drag, El, Phase, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
 use std::path::{Path, PathBuf};
 
 const IMAGE_EXTS: [&str; 5] = ["jpg", "jpeg", "png", "webp", "bmp"];
@@ -11,20 +11,43 @@ pub struct Photo {
     pub id: u64,
     pub path: PathBuf,
     pub start: TextEdit,
+    thumb: Option<rune::Image>,
+    thumb_asked: bool,
+}
+
+impl Photo {
+    fn new(id: u64, path: PathBuf, start: TextEdit) -> Photo {
+        Photo { id, path, start, thumb: None, thumb_asked: false }
+    }
 }
 
 pub struct Photos {
     pub on: bool,
     pub list: Vec<Photo>,
+    /// Fade in from black, and from each photo into the next.
+    pub fade: bool,
+    /// Without photos, a video's picture is black instead of its own.
+    pub black: bool,
     next: u64,
     picking: bool,
+    /// The photo being dragged and how far the pointer has gone.
+    dragging: Option<(u64, f32)>,
     /// Edited by a start field whose photo was just removed.
     spare: TextEdit,
 }
 
 impl Default for Photos {
     fn default() -> Self {
-        Photos { on: false, list: Vec::new(), next: 0, picking: false, spare: TextEdit::new("") }
+        Photos {
+            on: false,
+            list: Vec::new(),
+            fade: false,
+            black: false,
+            next: 0,
+            picking: false,
+            dragging: None,
+            spare: TextEdit::new(""),
+        }
     }
 }
 
@@ -91,6 +114,47 @@ impl Photos {
         }
     }
 
+    pub fn fades(&self) -> bool {
+        self.on && self.fade && !self.list.is_empty()
+    }
+
+    /// Back to even spacing, after starts were typed.
+    pub fn spread(&mut self, duration: f32) {
+        self.respread(duration);
+    }
+
+    /// One place up (`step` -1) or down; the start times stay where they are, so the photos swap their times.
+    pub fn shift(&mut self, id: u64, step: i32) -> bool {
+        let Some(i) = self.list.iter().position(|p| p.id == id) else { return false };
+        let j = i as i64 + i64::from(step);
+        if j < 0 || j as usize >= self.list.len() {
+            return false;
+        }
+        let j = j as usize;
+        self.list.swap(i, j);
+        let (a, b) = (i.min(j), i.max(j));
+        let (head, tail) = self.list.split_at_mut(b);
+        std::mem::swap(&mut head[a].start, &mut tail[0].start);
+        true
+    }
+
+    pub fn replace(&mut self, id: u64, path: PathBuf) {
+        if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
+            p.path = path;
+            (p.thumb, p.thumb_asked) = (None, false);
+        }
+    }
+
+    /// Photos as they were saved: each path with its start as typed.
+    pub fn restore(&mut self, on: bool, saved: Vec<(PathBuf, String)>) {
+        self.clear();
+        self.on = on;
+        for (path, start) in saved {
+            self.next += 1;
+            self.list.push(Photo::new(self.next, path, TextEdit::new(&start)));
+        }
+    }
+
     pub fn add(&mut self, paths: Vec<PathBuf>, duration: f32) {
         let even = self.evenly_timed(duration);
         let from = self.list.len();
@@ -100,7 +164,7 @@ impl Photos {
         };
         for path in paths {
             self.next += 1;
-            self.list.push(Photo { id: self.next, path, start: TextEdit::new("") });
+            self.list.push(Photo::new(self.next, path, TextEdit::new("")));
         }
         if even {
             self.respread(duration);
@@ -160,9 +224,40 @@ impl Photos {
     }
 }
 
-fn pick_picture(s: &mut AppState, o: Owner, photos: bool) {
+/// Makes the previews of photos that have none yet, in the background.
+pub fn settle(s: &mut AppState, o: Owner) {
+    if s.shell.scripted() {
+        return;
+    }
+    let todo: Vec<(u64, PathBuf)> = (o.photos)(s)
+        .list
+        .iter_mut()
+        .filter(|p| !p.thumb_asked)
+        .map(|p| {
+            p.thumb_asked = true;
+            (p.id, p.path.clone())
+        })
+        .collect();
+    if todo.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        for (id, path) in todo {
+            let Some(thumb) = super::ffmpeg::thumbnail(&path) else { continue };
+            crate::ui::events::post(move |s| {
+                let Some(image) = super::shell::image_cache(s).map(|c| c.file(&thumb, 48.0, 2.0)) else { return };
+                if let Some(p) = (o.photos)(s).list.iter_mut().find(|p| p.id == id && p.path == path) {
+                    p.thumb = Some(image);
+                }
+            });
+        }
+    });
+}
+
+fn pick_picture(s: &mut AppState, o: Owner, photos: bool, black: bool) {
     let f = (o.photos)(s);
     f.on = photos;
+    f.black = black;
     if photos && f.list.is_empty() {
         pick(s, o);
     }
@@ -183,6 +278,55 @@ fn pick(s: &mut AppState, o: Owner) {
     });
 }
 
+fn pick_replacement(s: &mut AppState, o: Owner, id: u64) {
+    if (o.photos)(s).picking || s.shell.scripted() {
+        return;
+    }
+    (o.photos)(s).picking = true;
+    std::thread::spawn(move || {
+        let file =
+            rfd::FileDialog::new().set_title("Replace the photo").add_filter("Images", &IMAGE_EXTS[..]).pick_file();
+        crate::ui::events::post(move |s| {
+            let f = (o.photos)(s);
+            f.picking = false;
+            if let Some(path) = file {
+                f.replace(id, path);
+            }
+        });
+    });
+}
+
+/// Where a dragged photo would land: its row follows the pointer, and it moves there when it is let go.
+fn drop_index(f: &Photos) -> Option<(usize, usize, f32)> {
+    let (id, dy) = f.dragging?;
+    let i = f.list.iter().position(|p| p.id == id)?;
+    let last = f.list.len().saturating_sub(1) as f32;
+    let dy = dy.clamp(-(i as f32) * ROW_H, (last - i as f32) * ROW_H);
+    let to = (i as f32 + (dy / ROW_H).round()).clamp(0.0, last) as usize;
+    Some((i, to, dy))
+}
+
+fn drag_photo(s: &mut AppState, o: Owner, id: u64, d: &mut Drag) {
+    let f = (o.photos)(s);
+    match d.phase {
+        Phase::Down => f.dragging = Some((id, 0.0)),
+        Phase::Move => f.dragging = Some((id, d.dy)),
+        _ => {
+            if !d.cancelled()
+                && let Some((i, to, _)) = drop_index(f)
+            {
+                let step = if to > i { 1 } else { -1 };
+                for _ in 0..i.abs_diff(to) {
+                    f.shift(id, step);
+                }
+            }
+            f.dragging = None;
+        }
+    }
+}
+
+const ROW_H: f32 = 38.0;
+
 fn on_picked(s: &mut AppState, o: Owner, files: Vec<PathBuf>) {
     let duration = (o.duration)(s);
     let f = (o.photos)(s);
@@ -197,7 +341,8 @@ fn on_picked(s: &mut AppState, o: Owner, files: Vec<PathBuf>) {
     f.on = true;
 }
 
-fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32) -> El {
+/// `shift`: how far the row is drawn from its place, while a photo is dragged; `dragging`: it is that photo.
+fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f32, dragging: bool) -> El {
     let (id, name, key) = (ph.id, file_name(&ph.path), o.key);
     let at = if i == 0 {
         row()
@@ -241,13 +386,47 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32) -> El {
                     .on_edit(edit_access(move |s: &mut AppState| (o.photos)(s).start_mut(id))),
             )
     };
-    row()
+    let grip = el()
+        .key(format!("{key}-photo-grip-{id}"))
+        .size(22.0, 30.0)
+        .center()
+        .cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab })
+        .help("Drag to move this photo; the start times stay in place")
+        .child(icon_el(&icons::GRIP, 16.0, if dragging { p.accent } else { p.text_dim }))
+        .on_drag(move |s: &mut AppState, d: &mut Drag, tx| {
+            if matches!(d.phase, Phase::Move) {
+                tx.animated();
+            }
+            drag_photo(s, o, id, d);
+        });
+    let replace =
+        icon_button(p, &format!("{key}-photo-replace-{id}"), &icons::FOLDER, "Replace with another photo", move |s| {
+            pick_replacement(s, o, id)
+        });
+    let mut line = row()
         .key(format!("{key}-photo-{id}"))
         .w_full()
-        .h(34.0)
+        .h(ROW_H)
         .gap(6.0)
+        .px(4.0)
         .center_y()
+        .radius(radius::CONTROL)
+        .offset(0.0, shift);
+    line = if dragging {
+        line.motion(rune::Spring::NONE).raise().fill(p.glass_hover).shadow(3.0, 10.0, p.shadow_soft)
+    } else {
+        line.motion(motion::UI)
+    };
+    let preview =
+        el().key(format!("{key}-photo-thumb-{id}")).size(48.0, 27.0).radius(4.0).fill(p.well).border(1.0, p.well_rim);
+    let preview = match ph.thumb.as_ref().filter(|t| t.is_ready() && t.error().is_none()) {
+        Some(t) => preview.pixels_fit(t.pixels(), rune::SurfaceFit::Fill),
+        None => preview,
+    };
+    line.child(grip)
+        .child(preview)
         .child(text(name).font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0))
+        .child(replace)
         .child(at)
         .child(icon_button(p, &format!("{key}-photo-rm-{id}"), &icons::CLOSE, "Remove this photo", move |s| {
             let duration = (o.duration)(s);
@@ -255,11 +434,18 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32) -> El {
         }))
 }
 
-/// "Pictures: Black / Photos" and, with Photos, the list with its start times and Add photos….
-pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32) -> Vec<El> {
-    let pick_one = segmented(p, &format!("{}-picture", o.key), &["Black", "Photos"], usize::from(f.on), move |s, i| {
-        pick_picture(s, o, i == 1)
-    });
+/// "Pictures: Black / Photos" ("Video / Black / Photos" over a `video`) and, with Photos, the box of photos.
+pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Vec<El> {
+    let pick_one = if video {
+        let at = if f.on { 2 } else { usize::from(f.black) };
+        segmented(p, &format!("{}-picture", o.key), &["Video", "Black", "Photos"], at, move |s, i| {
+            pick_picture(s, o, i == 2, i == 1)
+        })
+    } else {
+        segmented(p, &format!("{}-picture", o.key), &["Black", "Photos"], usize::from(f.on), move |s, i| {
+            pick_picture(s, o, i == 1, false)
+        })
+    };
     let mut out = vec![
         row()
             .w_full()
@@ -271,18 +457,35 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32) -> Vec<El> {
     if !f.on {
         return out;
     }
+    let mut section = col()
+        .key(format!("{}-photos-box", o.key))
+        .w_full()
+        .gap(8.0)
+        .px(8.0)
+        .py(8.0)
+        .radius(radius::CONTROL + 4.0)
+        .continuous_corners()
+        .fill(p.glass)
+        .border(1.0, p.rim_top.alpha(p.rim_top.a * 0.5));
     if !f.list.is_empty() {
         let mut list = col().w_full();
-        for (i, ph) in f.list.iter().enumerate() {
-            list = list.child(photo_row(p, o, i, ph, duration));
+        let drop = drop_index(f);
+        for (k, ph) in f.list.iter().enumerate() {
+            let (shift, dragging) = match drop {
+                Some((i, _, dy)) if k == i => (dy, true),
+                Some((i, to, _)) if i < k && k <= to => (-ROW_H, false),
+                Some((i, to, _)) if to <= k && k < i => (ROW_H, false),
+                _ => (0.0, false),
+            };
+            list = list.child(photo_row(p, o, k, ph, duration, shift, dragging));
         }
-        out.push(
+        section = section.child(
             col()
                 .key(format!("{}-photos", o.key))
                 .w_full()
                 .shrink()
                 .min_h(0.0)
-                .max_h(164.0)
+                .max_h(ROW_H * 5.0)
                 .scroll(ScrollSpec { stick_bottom: false })
                 .scroll_edge_fade(10.0)
                 .child(list),
@@ -296,14 +499,30 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32) -> Vec<El> {
         .disabled(f.picking)
         .on_press(move |s: &mut AppState| pick(s, o))
         .build(p);
-    out.push(
-        row()
-            .w_full()
-            .gap(10.0)
-            .center_y()
-            .child(add)
-            .child(text(note).font(ty::CAPTION).color(p.text_faint).truncate().grow(1.0).min_w(0.0)),
-    );
+    let mut controls = row().w_full().gap(10.0).center_y().child(add);
+    if f.list.len() > 1 && !f.evenly_timed(duration) && duration > 0.0 {
+        controls = controls.child(
+            Button::new("Even starts")
+                .small()
+                .icon(&icons::REFRESH)
+                .key(format!("{}-photos-even", o.key))
+                .on_press(move |s: &mut AppState| {
+                    let duration = (o.duration)(s);
+                    (o.photos)(s).spread(duration);
+                })
+                .build(p),
+        );
+    }
+    let fade = switch(p, &format!("{}-photos-fade", o.key), "Fade in and between photos", f.fade, true, move |s| {
+        let f = (o.photos)(s);
+        f.fade = !f.fade;
+    });
+    controls = controls
+        .child(text(note).font(ty::CAPTION).color(p.text_faint).truncate().grow(1.0).min_w(0.0))
+        .child(text("Fade in and between").font(ty::LABEL).color(p.text))
+        .child(fade);
+    section = section.child(controls);
+    out.push(section);
     out.extend(f.images(duration).err().map(|e| text(e).font(ty::CAPTION).color(p.bad).wrap()));
     out
 }
@@ -354,6 +573,30 @@ mod tests {
         assert!(f.images(60.0).unwrap_err().contains("after the end (1:00)"));
         f.list[2].start = TextEdit::new("soon");
         assert!(f.images(60.0).unwrap_err().starts_with("3.jpg: "));
+    }
+
+    #[test]
+    fn a_moved_photo_takes_the_start_of_its_new_place() {
+        let mut f = with_photos(3, 60.0);
+        f.list[2].start = TextEdit::new("50");
+        let first = f.list[0].id;
+        assert!(f.shift(first, 1) && f.shift(first, 1) && !f.shift(first, 1));
+        let paths: Vec<_> = f.list.iter().map(|p| p.path.to_string_lossy().into_owned()).collect();
+        assert_eq!(paths, ["/p/2.jpg", "/p/3.jpg", "/p/1.jpg"]);
+        assert_eq!(starts(&f), ["0:00", "0:20", "50"]);
+        f.spread(60.0);
+        assert_eq!(starts(&f), ["0:00", "0:20", "0:40"]);
+        let second = f.list[1].id;
+        f.dragging = Some((second, ROW_H * 1.6));
+        assert_eq!(drop_index(&f).map(|(i, to, _)| (i, to)), Some((1, 2)));
+        f.dragging = Some((second, -ROW_H * 9.0));
+        assert_eq!(drop_index(&f), Some((1, 0, -ROW_H)));
+        f.dragging = None;
+        f.replace(first, "/p/new.png".into());
+        assert_eq!(f.list[2].path, PathBuf::from("/p/new.png"));
+        assert!(!f.fades());
+        f.fade = true;
+        assert!(f.fades());
     }
 
     #[test]

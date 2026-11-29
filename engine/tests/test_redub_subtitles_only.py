@@ -199,17 +199,16 @@ def test_photos_follow_their_starts_over_a_sound_file(tmp_path, sound):
 
 
 @needs_x264
-def test_a_video_keeps_its_picture_and_sound_with_the_words_burned_in(tmp_path):
+def test_a_video_keeps_its_picture_and_sound_with_the_words_burned_in_unless_photos_replace_it(tmp_path):
     path = tmp_path / "clip.mp4"
     black = ["-f", "lavfi", "-i", "color=c=black:s=160x90:r=25:d=1.2", "-f", "lavfi", "-i", "sine=d=1.2"]
     ff(*black, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", path)
     photo = tmp_path / "photo.png"
     ff("-f", "lavfi", "-i", "color=c=white:s=64x48", "-frames:v", "1", photo)
-    args = {"segments": LINES, "language": "en", "subtitle_position": "top", "images": [{"path": str(photo)}]}
+    args = {"segments": LINES, "language": "en", "subtitle_position": "top"}
     event, data = run(Ctx(tmp_path), path=str(path), **args)
     assert event == "redub.done", data
     assert data["subtitles_burned"] is burns
-    assert "the photos were not used" in data["subtitle_note"]
     check_saved(tmp_path, data, ".mp4")
     streams = picture(data["video_path"])
     assert (streams["video"]["codec_name"], streams["audio"]["codec_name"]) == ("h264", "aac")
@@ -219,6 +218,15 @@ def test_a_video_keeps_its_picture_and_sound_with_the_words_burned_in(tmp_path):
         frame = gray_frame(data["video_path"], 0.4).reshape(90, 160)
         assert frame[:45].max() > 200
         assert frame[60:].max() < 30
+    event, data = run(Ctx(tmp_path), path=str(path), **args, images=[{"path": str(photo)}])
+    assert event == "redub.done", data
+    assert np.median(gray_frame(data["video_path"], 0.4)) > 200
+    event, data = run(Ctx(tmp_path), path=str(path), **args, picture="black")
+    assert event == "redub.done", data
+    assert np.median(gray_frame(data["video_path"], 0.4)) < 30
+    with pytest.raises(EngineError, match="'picture'"):
+        render(Ctx(tmp_path), path=str(path), segments=LINES, picture="blue")
+    assert media.probe(data["video_path"])["duration_s"] == pytest.approx(1.2, abs=0.1)
 
 
 @needs_x264

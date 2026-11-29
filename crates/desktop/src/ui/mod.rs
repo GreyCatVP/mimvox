@@ -4,6 +4,7 @@ pub mod caption;
 pub mod components;
 pub mod design;
 pub mod events;
+pub mod ffmpeg;
 pub mod formats;
 pub mod history;
 pub mod lang;
@@ -27,6 +28,7 @@ pub mod theme;
 pub mod train;
 pub mod trash;
 pub mod update;
+pub mod video;
 pub mod voiceimport;
 pub mod voices;
 pub mod winplace;
@@ -131,5 +133,5 @@ pub fn on_focus(s: &mut AppState, focused: bool, _tx: &mut Tx) {
 
 /// Each screen gets a chance in turn; the first to take the key wins.
 pub fn on_key(s: &mut AppState, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    record::on_key(s, ev, tx) || speak::on_key(s, ev, tx)
+    record::on_key(s, ev, tx) || speak::on_key(s, ev, tx) || playbar::on_window_key(s, ev, tx)
 }

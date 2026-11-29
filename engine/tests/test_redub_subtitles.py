@@ -139,6 +139,25 @@ def test_overlapping_or_empty_lines_never_overlap():
     assert cues[0].end <= cues[1].start
 
 
+def test_lines_of_chinese_without_punctuation_stay_phrases_and_roll_up_in_short_pieces():
+    lines = [
+        (0.0, 3.0, "他们都说谎 累训这酷的菜菜"),
+        (3.0, 6.0, "搞什么投用计算 早晚被人替代"),
+        (6.0, 8.0, "So AI AI Just AI AI"),
+    ]
+    cues = subtitles.cues(lines)
+    assert [c.lines for c in cues] == [
+        ("他们都说谎 累训这酷的菜菜",),
+        ("搞什么投用计算 早晚被人替代",),
+        ("So AI AI Just AI AI",),
+    ]
+    shown = subtitles.rollup(cues)
+    assert all(subtitles.width(ln) <= subtitles.LINE_UNITS for c in shown for ln in c.lines)
+    assert shown[0].lines == ("他们都说",) and ("他们都说谎\u3000累训这酷",) in [c.lines for c in shown]
+    doc = subtitles.ass(cues, 1280, 720, "bottom", "zh")
+    assert "{\\alpha&HFF&" in doc and "\u3000累训这酷" in doc
+
+
 def test_ass_document():
     cues = [subtitles.Cue(0.5, 61.25, ("Hi {there}", "a\\N b")), subtitles.Cue(3661.0, 3662.0, ("x",))]
     doc = subtitles.ass(cues, 1280, 720, "top", "uk")

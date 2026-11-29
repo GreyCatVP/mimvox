@@ -370,6 +370,9 @@ pub struct ExportVideoArgs {
     /// Pictures over the sound besides the parts' own, each also blurred behind itself; none at all: black.
     #[serde(default)]
     pub images: Option<Vec<VideoImage>>,
+    /// The pictures fade in from black and into each other (0.6 s each); default false.
+    #[serde(default)]
+    pub transitions: Option<bool>,
     /// Absolute path of the video on the API's machine. Default: next to path when it is in the outputs, else in
     /// <data>/outputs/videos/ (parts: named after their folder, a book's title); an existing file is never replaced.
     #[serde(default)]
@@ -392,10 +395,16 @@ pub struct SubtitleVideoArgs {
     /// The lines (seconds in the file); given, nothing is transcribed.
     #[serde(default)]
     pub segments: Option<Vec<Line>>,
-    /// For an audio file: pictures over the sound instead of black, each also blurred behind itself. A video keeps
-    /// its own picture.
+    /// Pictures over the sound, each also blurred behind itself: instead of black for an audio file, instead of its
+    /// own picture for a video.
     #[serde(default)]
     pub images: Option<Vec<VideoImage>>,
+    /// Without images, a video's picture: "own" (default) or "black".
+    #[serde(default)]
+    pub picture: Option<String>,
+    /// The pictures fade in from black and into each other (0.6 s each); default false.
+    #[serde(default)]
+    pub transitions: Option<bool>,
     /// Seconds to wait for both steps (default 1800); after that the job goes on and wait_job follows it.
     #[serde(default)]
     pub timeout_s: Option<u64>,
@@ -1261,6 +1270,7 @@ impl Mimvox {
             ("segments", args.segments.map(|s| json!(s))),
             ("segments_path", args.segments_path.map(Value::from)),
             ("images", args.images.map(|i| json!(i))),
+            ("transitions", args.transitions.filter(|on| *on).map(Value::from)),
         ];
         for (key, value) in optional {
             if let Some(v) = value {
@@ -1348,6 +1358,12 @@ impl Mimvox {
         });
         if let Some(images) = args.images {
             params["images"] = json!(images);
+        }
+        if args.transitions == Some(true) {
+            params["transitions"] = json!(true);
+        }
+        if let Some(picture) = args.picture {
+            params["picture"] = json!(picture);
         }
         let (job, ran) = self.run_job("redub.render", params, "redub.cancel", left(), progress, cancel).await?;
         let Ran::Done(r) = ran else {
@@ -2145,7 +2161,7 @@ impl Mimvox {
 
     #[tool(description = "Burn subtitles into a video with its own sound (Redub's Video with subtitles): \
                           transcribes it (redub.transcribe) unless segments are given, then redub.render mode \
-                          subtitles; images put pictures over an audio file. Returns the video's path, a \
+                          subtitles; images put pictures over the sound (fading with transitions). Returns the video's path, a \
                           mimvox://file/ link and the lines used; the video and its sound are saved as a Redub \
                           result. Cancelling the call stops the job.")]
     async fn subtitle_video(

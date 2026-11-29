@@ -162,6 +162,25 @@ def test_timeline_has_a_frame_at_every_change_and_one_a_second():
     assert videoexport.timeline([], [], 2.0) == [(0, 0.0), (0, 1.0)]
 
 
+def test_fades_start_from_black_and_blend_each_picture_into_the_next():
+    spans = [(0.0, 2.0), (2.0, 2.3), (2.3, 5.0)]
+    windows = videoexport.fade_windows(["a", "b", "b"], spans, "black")
+    assert windows == [(0.0, videoexport.FADE_S, "black", "a"), (2.0, pytest.approx(0.3), "a", "b")]
+    frames = [("a", 0.0), ("a", 1.0), ("a", 1.01), ("b", 2.0), ("b", 3.0)]
+    faded = videoexport.fade_frames(frames, windows, 5.0)
+    times = [t for _, t in faded]
+    assert times == sorted(times) and times[0] == 0.0 and max(times) < 5.0
+    n = round(videoexport.FADE_S * videoexport.FADE_FPS)
+    assert faded[0] == ("black", 0.0)
+    assert faded[1] == (("black", "a", 1, n), pytest.approx(videoexport.FADE_S / n))
+    assert ("a", pytest.approx(videoexport.FADE_S)) in faded and ("a", 1.01) in faded
+    blends = [x for x, t in faded if isinstance(x, tuple) and x[0] == "a"]
+    assert blends and all(x[1] == "b" and 0 < x[2] < x[3] for x in blends)
+    assert ("b", pytest.approx(2.3)) in faded
+    with pytest.raises(EngineError, match="'transitions'"):
+        videoexport.transitions({"transitions": "yes"})
+
+
 def test_concat_list_repeats_the_last_picture():
     text = videoexport.concat_list(["a.y4m", "b.y4m"], [(0, 0.0), (1, 1.25)], 2.0)
     assert text.splitlines() == [
@@ -445,6 +464,31 @@ def test_recorded_segments_win_and_custom_starts(tmp_path, clip):
     assert event == "video.done", data
     assert data["subtitles"] == {"lines": 1, "source": "recorded"}
     assert picture_and_length(dest) == (True, pytest.approx(1.5, abs=0.1))
+
+
+@needs_x264
+def test_photos_fade_in_and_into_each_other(tmp_path, clip):
+    ff("-f", "lavfi", "-i", "color=c=white:s=64x48", "-frames:v", "1", tmp_path / "white.png")
+    ff("-f", "lavfi", "-i", "color=c=0x404040:s=64x48", "-frames:v", "1", tmp_path / "gray.png")
+    images = [{"path": str(tmp_path / "white.png"), "start": 0}, {"path": str(tmp_path / "gray.png"), "start": 0.8}]
+    dest = tmp_path / "faded.mp4"
+    event, data = export(Ctx(tmp_path), path=str(clip), dest=str(dest), format="mp4", images=images, transitions=True)
+    assert event == "video.done", data
+
+    def level(at):
+        grab = ["-ss", str(at), "-i", str(dest), "-frames:v", "1", "-vf", "scale=64:36,format=gray", "-f", "rawvideo"]
+        raw = subprocess.run(
+            [str(media.ffmpeg_path()), "-v", "error", *grab, "-"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        return float(np.median(np.frombuffer(raw, np.uint8)))
+
+    assert level(0.0) < 40
+    assert 40 < level(0.3) < 220
+    assert level(0.7) > 230
+    assert 80 < level(1.1) < 220
+    assert level(1.45) < 80
 
 
 @needs_x264

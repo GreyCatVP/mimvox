@@ -884,13 +884,17 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
     lang = _language(params, "language") or langs.script_language_guess(" ".join(s["text"] for s in segs))
     out_fmt = await aio.run_io(media.output_format, params)
     images, starts = await aio.run_io(videoexport.parse_images, params.get("images"))
+    fade = videoexport.transitions(params)
+    picture = params.get("picture", "own")
+    if picture not in ("own", "black"):
+        raise EngineError("bad_request", '\'picture\' must be "own" or "black"')
     info, fmt = await aio.run_io(_source, path)
     lines = [(s["start"], s["end"], s["text"]) for s in segs]
-    is_video = bool(info["has_video"])
+    # Photos, or black when asked, take the place of a video's own picture.
+    is_video = bool(info["has_video"]) and not images and picture == "own"
     duration_s = float(info["duration_s"])
     spans = [] if is_video else videoexport.schedule(len(images), starts, duration_s)
     shown: list[Path | None] = [] if is_video else list(images)
-    picture_note = "The video keeps its own picture, so the photos were not used." if is_video and images else None
 
     async def work(job: str, finish: Any) -> None:
         t0 = time.time()
@@ -918,6 +922,7 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
                 duration_s,
                 is_video,
                 str(info["codec"]),
+                fade=fade,
             )
             await videoexport.make(req, workdir, workdir / f"video.part.{fmt}", subs, progress)
             emit.stage("save", 0)
@@ -956,9 +961,8 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
                 "subtitle_lines": len(subs.cues),
                 "segments": segs,
             }
-            notes = [n for n in (subs.note, picture_note) if n]
-            if notes:
-                done["subtitle_note"] = " ".join(notes)
+            if subs.note:
+                done["subtitle_note"] = subs.note
             finish("redub.done", done)
         finally:
             await aio.run_io(shutil.rmtree, workdir, ignore_errors=True)

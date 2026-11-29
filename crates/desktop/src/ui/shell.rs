@@ -156,6 +156,10 @@ impl ShellState {
     }
 }
 
+pub fn image_cache(s: &AppState) -> Option<&rune::ImageCache> {
+    s.shell.icon_cache.as_ref()
+}
+
 /// Decodes before the first frame so the mark never pops in; Rune keeps mip levels, so 512 px stays crisp.
 pub fn setup_icon(s: &mut AppState, waker: rune::Waker) {
     let cache = rune::ImageCache::new(waker);
@@ -690,8 +694,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     for overlay in overlays {
         root = root.child(overlay);
     }
-    if let Some(menu) = super::playbar::overlay(s, p) {
-        root = root.child(menu);
+    for layer in super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
+        root = root.child(layer);
     }
     let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));
     if rounded {
