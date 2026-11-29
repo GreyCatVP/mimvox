@@ -270,17 +270,26 @@ def _clears(shown: list[Cue], i: int) -> bool:
 
 
 def change_times(items: list[Cue]) -> list[float]:
-    """Every moment a burned caption changes, fades included: a picture made of stills needs a frame there."""
+    """Every moment a burned caption changes, a frame of a picture made of stills: each change, and while a caption
+    moves, the steps of one 50 fps grid (overlapping animations share frames)."""
     shown = rollup(items)
     times: set[float] = set()
+
+    def grid(a: float, b: float) -> None:
+        times.update(round(k * FRAME_S, 3) for k in range(math.ceil(a / FRAME_S), math.floor(b / FRAME_S) + 1))
+
     for i, c in enumerate(shown):
         rolls = i > 0 and len(c.lines) == 2 and c.lines[0] == shown[i - 1].lines[-1]
-        span = max(FADE_IN_S, ROLL_S) if rolls else FADE_IN_S
-        times.update(round(c.start + k * FRAME_S, 3) for k in range(round(span / FRAME_S) + 1))
+        times.add(round(c.start, 3))
+        grid(c.start, c.start + (max(FADE_IN_S, ROLL_S) if rolls else FADE_IN_S))
         times.add(round(c.end, 3))
         if _clears(shown, i):
-            times.update(round(c.end - k * FRAME_S, 3) for k in range(1, round(FADE_OUT_S / FRAME_S) + 1))
-    return sorted(times)
+            grid(c.end - FADE_OUT_S, c.end)
+    out: list[float] = []
+    for t in sorted(times):
+        if not out or t - out[-1] >= FRAME_S / 2:
+            out.append(t)
+    return out
 
 
 def _events(
