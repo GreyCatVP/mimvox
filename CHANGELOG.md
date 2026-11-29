@@ -5,7 +5,11 @@
 * **Redub remembers your work:** the file, the transcript with your edits, its language and the photos come back after
   the app restarts.
 * **Subtitle times can be edited** in Video with subtitles: each line's start and end are fields (`0:29.4`), and its
-  words follow the new time.
+  words follow the new time; **Transcribed times** puts them back.
+* **Burned captions in Chinese and Japanese** roll up a few characters at a time and wrap at the line's width: a line
+  without spaces came in as one piece, ran past the picture, and its box faded again with each new piece. A
+  transcript line without punctuation is a subtitle of its own, not run into the next ones.
+* **The Done card can be closed**; the result stays in Results.
 * **Photos can replace a video's picture** in Video with subtitles, not only go over an audio file.
 * **A box for the photos** in Export as and Video with subtitles: drag a photo to another place, **Replace…** it with
   another file, **Even starts** after typing times, and optional **Fade in and between photos** (0.6 s, from black at

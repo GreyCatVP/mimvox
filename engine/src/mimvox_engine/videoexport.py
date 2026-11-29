@@ -262,6 +262,8 @@ def fade_frames(
         every.update(round(t0 + k * d / n, 6) for k in range(n + 1))
     out: list[tuple[str | Blend, float]] = []
     for t in sorted(x for x in every if 0 <= x < duration):
+        if out and t - out[-1][1] < 0.005:  # a subtitle change and a fade step a few ms apart: one frame
+            continue
         shown: str | Blend = frames[max(bisect.bisect_right(times, t + 1e-9) - 1, 0)][0]
         for t0, d, a, b in windows:
             if t0 <= t < t0 + d - 1e-9:

@@ -74,7 +74,12 @@ struct Seg {
     words: Vec<(f32, f32, String)>,
     /// Start and end as typed, in Video with subtitles.
     times: [TextEdit; 2],
+    /// The times and word times as transcribed, kept once the times are typed over.
+    heard: Option<Box<Transcribed>>,
 }
+
+/// Start, end and word times.
+type Transcribed = (f32, f32, Vec<(f32, f32, String)>);
 
 fn fmt_stamp(t: f32) -> String {
     let tenths = (t.max(0.0) * 10.0).round() as u64;
@@ -91,6 +96,16 @@ fn typed_times(g: &Seg) -> Option<(f32, f32)> {
     (b > a).then_some((a, b))
 }
 
+/// Every line back to the times it was transcribed with.
+fn reset_times(s: &mut AppState) {
+    for g in &mut s.redub.segments {
+        if let Some(h) = g.heard.take() {
+            (g.start, g.end, g.words) = *h;
+            g.times = stamps(g.start, g.end);
+        }
+    }
+}
+
 /// Times typed into a segment move it; its word times are stretched to fit.
 fn apply_times(r: &mut RedubState) -> bool {
     let mut changed = false;
@@ -99,6 +114,7 @@ fn apply_times(r: &mut RedubState) -> bool {
         if (a - g.start).abs() < 0.051 && (b - g.end).abs() < 0.051 {
             continue;
         }
+        g.heard.get_or_insert_with(|| Box::new((g.start, g.end, g.words.clone())));
         let k = (b - a) / (g.end - g.start).max(1e-3);
         for w in &mut g.words {
             w.0 = a + (w.0 - g.start) * k;
@@ -433,6 +449,7 @@ fn restore_session(r: &mut RedubState, saved: Session) -> bool {
                 edit: TextEdit::new(&g.text),
                 words: g.words,
                 times: stamps(g.start, g.end),
+                heard: None,
             }
         })
         .collect();
@@ -1464,6 +1481,7 @@ fn on_transcript(s: &mut AppState, t: RedubTranscript) {
                 edit: TextEdit::new(g.text.trim()),
                 words: if g.translated { Vec::new() } else { g.words },
                 times: stamps(g.start, g.end.max(g.start)),
+                heard: None,
             }
         })
         .collect();
@@ -1503,6 +1521,7 @@ fn on_review(s: &mut AppState, rv: RedubReview) {
                 edit: TextEdit::new(g.text.trim()),
                 words: Vec::new(),
                 times: stamps(g.start, g.end.max(g.start)),
+                heard: None,
             }
         })
         .collect();
@@ -2401,7 +2420,19 @@ fn transcript_list(s: &AppState, p: Palette) -> El {
     if let Some(l) = r.lang_label() {
         head = head.child(badge(p, &l, Tone::Neutral));
     }
-    head = head.child(el().grow(1.0)).child(
+    head = head.child(el().grow(1.0));
+    if r.mode == RedubMode::Subtitles && r.segments.iter().any(|g| g.heard.is_some()) {
+        head = head.child(
+            Button::new("Transcribed times")
+                .small()
+                .icon(&icons::REFRESH)
+                .key("seg-times-reset")
+                .disabled(r.busy())
+                .on_press(reset_times)
+                .build(p),
+        );
+    }
+    head = head.child(
         text(format!("{n} segment{} · {} of speech", if n == 1 { "" } else { "s" }, fmt_time(total)))
             .font(ty::CAPTION)
             .color(p.text_faint),
@@ -2580,7 +2611,10 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
         .child(
             head.child(formats::export_button(p, export_menu(r, format!("export-main{}", r.id)), false))
                 .child(reveal)
-                .children(r.video.is_none().then_some(open)),
+                .children(r.video.is_none().then_some(open))
+                .child(icon_button(p, "result-close", &icons::CLOSE, "Close (it stays in Results)", |s| {
+                    s.redub.result = None;
+                })),
         )
         .child(ab_buttons(s, p, r, "main"))
 }
@@ -2916,6 +2950,7 @@ fn demo_segments(s: &mut AppState) {
             edit: TextEdit::new(*t),
             words: Vec::new(),
             times: stamps(*a, *b),
+            heard: None,
         })
         .collect();
     s.redub.next_seg = lines.len() as u64;
@@ -3253,6 +3288,7 @@ fn scene_dub_review(s: &mut AppState) {
             edit: TextEdit::new(*en),
             words: Vec::new(),
             times: stamps(*a, *b),
+            heard: None,
         })
         .collect();
     s.redub.next_seg = DUB_LINES.len() as u64;
@@ -3337,6 +3373,7 @@ fn scene_dub_review_uk(s: &mut AppState) {
             edit: TextEdit::new(*uk),
             words: Vec::new(),
             times: stamps(*a, *b),
+            heard: None,
         })
         .collect();
     s.redub.next_seg = DUB_LINES.len() as u64;
@@ -3546,6 +3583,7 @@ mod tests {
             edit: TextEdit::new("edited words"),
             words: vec![(0.5, 1.0, "edited".into())],
             times: stamps(0.5, 2.0),
+            heard: None,
         }];
         r.photos.restore(true, vec![(photo.clone(), "0:12".into())]);
         let text = serde_json::to_string(&session(&r).unwrap()).unwrap();

@@ -1195,7 +1195,8 @@ it.
 2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
 3. Fix the words and delete lines you do not want, as in Re-speak. Each line's start and end are fields too (seconds or
    m:ss, to a tenth: `0:29.4`): type new ones to move the subtitle; its words are spread over the new time. Times
-   that do not read, or an end before the start, turn orange and are not used. To transcribe again, press **Change**
+   that do not read, or an end before the start, turn orange and are not used. **Transcribed times** (next to the
+   segment count, once a time was changed) puts every line back to the times it was transcribed with. To transcribe again, press **Change**
    on the **Transcription** line; that replaces your edits.
 4. Pick **Subtitles position**: **Bottom** or **Top** (*Top* keeps them clear of subtitles the video already has).
    The choice is remembered.

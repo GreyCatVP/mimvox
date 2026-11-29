@@ -77,9 +77,35 @@ def _join(a: str, b: str) -> str:
     return a + b if _wide(a[-1]) and _wide(b[0]) else f"{a} {b}"
 
 
+WIDE_RUN = (
+    4  # rolling captions add text without spaces (Chinese, Japanese) about a word, this many characters, at a time
+)
+
+
+def _tokens(text: str, run: int, gaps: bool = False) -> list[tuple[int, str]]:
+    """(offset, token): words, with text in a script without spaces cut into runs of at most ``run`` characters;
+    ``gaps``: a space between two such words stays, as an ideographic space in front of the second."""
+    out: list[tuple[int, str]] = []
+    for m in re.finditer(r"\S+", text):
+        word, k = m.group(), 0
+        before = text[: m.start()].rstrip()[-1:]
+        gap = "\u3000" if gaps and before and _wide(before) and _wide(word[0]) else ""
+        while k < len(word):
+            j = k + 1
+            if _wide(word[k]):
+                while j < len(word) and _wide(word[j]) and j - k < run:
+                    j += 1
+            else:
+                while j < len(word) and not _wide(word[j]):
+                    j += 1
+            out.append((m.start() + k, gap + word[k:j]))
+            k, gap = j, ""
+    return out
+
+
 def _even(text: str, limit: float) -> list[str]:
     """Words (or characters, in a script without spaces) shared out over as few even pieces as fit ``limit``."""
-    tokens = text.split() if " " in text else list(text)
+    tokens = [t for _, t in _tokens(text, 1)]
     n = math.ceil(width(text) / limit)
     target = width(text) / n
     out, cur = [], ""
@@ -182,14 +208,18 @@ def _runs(lines: list[Line], words: list[Words] | None) -> list[tuple[str, list[
     clips is one again. Each run keeps where its characters are: (first, past the last, start, end), per word when
     the line's ``words`` have times, else per line."""
     runs: list[tuple[str, list[tuple[int, int, float, float]]]] = []
-    text, spans, last_end = "", [], -math.inf
+    text, spans, last_end, bare = "", [], -math.inf, False
     for (start, end, spoken), heard in sorted(zip(lines, words or [[]] * len(lines)), key=lambda x: x[0][0]):
         piece = re.sub(r"\s+", " ", spoken).strip()
         if not piece or end <= start:
             continue
-        if text and start - last_end >= GAP_S:
+        # A line of Chinese or Japanese with no punctuation at all (sung lyrics, a transcript without it) is a
+        # phrase of its own: run on, it would be cut anywhere.
+        alone = any(_wide(ch) for ch in piece) and not any(ch in _BREAK_AFTER for ch in piece)
+        if text and (start - last_end >= GAP_S or alone or bare):
             runs.append((text, spans))
             text, spans = "", []
+        bare = alone
         joined = _join(text, piece)
         at = len(joined) - len(piece)
         spans.extend(_word_spans(piece, at, start, end, heard) if heard else [(at, len(joined), start, end)])
@@ -221,7 +251,7 @@ def cues(lines: list[Line], words: list[Words] | None = None) -> list[Cue]:
             i = text.find(g, pos)
             i = pos if i < 0 else i
             pos = i + len(g)
-            said = tuple((_time_at(spans, i + m.start()), m.group()) for m in re.finditer(r"\S+", g))
+            said = tuple((_time_at(spans, i + k), tok) for k, tok in _tokens(g, WIDE_RUN, gaps=True))
             raw.append((_time_at(spans, i), _time_at(spans, pos), g, said))
     out: list[Cue] = []
     for i, (a, b, text, said) in enumerate(raw):
@@ -254,9 +284,9 @@ def rollup(items: list[Cue]) -> list[Cue]:
             last_t = t + (ROLL_S if wraps else BOX_S)
             if wraps:
                 done.append(cur)
-                cur = word
+                cur = word.lstrip("\u3000")
             else:
-                cur = nxt
+                cur = nxt.lstrip("\u3000")
             shown.append(Cue(t, c.end, (*done[-1:], cur)))
         last_end = c.end
     out: list[Cue] = []
@@ -377,25 +407,26 @@ def _events(
         return body
 
     def text(st: dict) -> _Body:
-        """A line's words, each showing whole, at once, from its own time."""
-        words = st["text"].split(" ")
+        """A line's pieces (a word, or a few characters of a script without spaces), each showing whole, at once,
+        from its own time."""
 
         def body(t: float) -> tuple[int, str]:
-            parts = []
-            for k, word in enumerate(words):
-                show = st["shows"][k] if k < len(st["shows"]) else -math.inf
+            out = []
+            for piece, show in zip(st["parts"], st["shows"], strict=True):
+                gap = piece[0] if piece[:1].isspace() else ""  # escape() drops it
                 if t >= show:
-                    parts.append(escape(word))
+                    out.append(gap + escape(piece))
                 else:
                     d = (show - t) * 1000
-                    parts.append(f"{{\\alpha&HFF&\\t({d:.0f},{d + 1:.0f},\\alpha&H00&)}}{escape(word)}{{\\alpha&H00&}}")
-            return 1, "}" + " ".join(parts)
+                    hidden = f"{{\\alpha&HFF&\\t({d:.0f},{d + 1:.0f},\\alpha&H00&)}}"
+                    out.append(f"{gap}{hidden}{escape(piece)}{{\\alpha&H00&}}")
+            return 1, "}" + "".join(out)
 
         return body
 
     def still(line: str) -> dict:
         w = measure(line) + 2 * pad_x
-        return {"text": line, "s0": -math.inf, "w0": w, "w1": w, "a0": 0x80, "shows": []}
+        return {"text": line, "s0": -math.inf, "w0": w, "w1": w, "a0": 0x80, "parts": [line], "shows": [-math.inf]}
 
     state: dict | None = None  # the last line's animation
     for i, c in enumerate(shown):
@@ -418,21 +449,21 @@ def _events(
             else:
                 y0 = y1
             w = measure(line) + 2 * pad_x
-            n = len(line.split(" "))
-            if last and previous is not None and not rolled and line.startswith(previous["text"] + " "):
-                added = n - len(previous["shows"])
+            grown = previous is not None and line.startswith(previous["text"]) and line != previous["text"]
+            if last and previous is not None and not rolled and grown:
                 st = {
                     "text": line,
                     "s0": s,
                     "w0": previous["w1"],
                     "w1": w,
                     "a0": 0x80,
-                    "shows": previous["shows"] + [s + BOX_S] * added,
+                    "parts": [*previous["parts"], line[len(previous["text"]) :]],
+                    "shows": [*previous["shows"], s + BOX_S],
                 }
             elif last and moving:
-                st = {"text": line, "s0": s, "w0": w, "w1": w, "a0": 0x80, "shows": [-math.inf] * n}
+                st = {"text": line, "s0": s, "w0": w, "w1": w, "a0": 0x80, "parts": [line], "shows": [-math.inf]}
             elif last:
-                st = {"text": line, "s0": s, "w0": w, "w1": w, "a0": 255, "shows": [-math.inf] * (n - 1) + [s + BOX_S]}
+                st = {"text": line, "s0": s, "w0": w, "w1": w, "a0": 255, "parts": [line], "shows": [s + BOX_S]}
             elif previous is not None and line == previous["text"]:
                 st = previous
             else:
