@@ -197,6 +197,7 @@ def fake_ffmpeg(monkeypatch, tmp_path):
     monkeypatch.setattr(media, "_ffmpeg_lists", lambda: (set(), set(), {"aac", "libopus", "libx264", "mov_text"}, "8"))
     monkeypatch.setattr(media, "_ffmpeg_filters", lambda: {"subtitles", "atempo"})
     monkeypatch.setattr(video, "picture_size", lambda path: (1280, 720))
+    monkeypatch.setattr(media, "h264_hardware", lambda: None)
     return types.SimpleNamespace(calls=calls, run=run, dir=tmp_path)
 
 
@@ -217,6 +218,7 @@ def test_mux_without_subtitles_copies_the_picture(fake_ffmpeg):
     assert "-filter_complex" not in cmd
     assert "-c:v" not in cmd
     assert cmd[cmd.index("0:v") - 1] == "-map"
+    assert "-hwaccel" not in cmd
     assert (f.dir / "out.mp4").read_bytes() == b"video"
 
 
@@ -233,6 +235,20 @@ def test_mux_burns_subtitles_with_x264(fake_ffmpeg):
     assert info["video_codec"] == "libx264"
     assert info["subtitles"] == {"subtitles_burned": True, "subtitle_lines": 1}
     assert "PlayResY: 720" in (f.dir / "s.ass").read_text(encoding="utf-8")
+
+
+def test_mux_burns_with_the_hardware_encoder_first(fake_ffmpeg, monkeypatch):
+    f = fake_ffmpeg
+    monkeypatch.setattr(media, "h264_hardware", lambda: "h264_vaapi")
+    plan = subtitles.Plan([(0.5, 2.0, "Hello.")], "en", "bottom", f.dir / "s.ass")
+    info = video.mux(f.dir / "in.mp4", f.dir / "mix.wav", f.dir / "out.mp4", "mp4", "eng", plan)
+    [cmd] = muxes(f)
+    assert cmd[cmd.index("-hwaccel") + 1] == "auto"
+    assert cmd.index("-hwaccel") < cmd.index("-i")
+    assert cmd[cmd.index("-filter_complex") + 1].endswith("s.ass,format=nv12,hwupload[v]")
+    assert cmd[cmd.index("-c:v") + 1] == "h264_vaapi"
+    assert cmd[cmd.index("-vaapi_device") + 1] == media.VAAPI_DEVICE
+    assert info["video_codec"] == "h264_vaapi"
 
 
 def test_mux_burns_and_adds_a_track_to_mkv(fake_ffmpeg, monkeypatch):

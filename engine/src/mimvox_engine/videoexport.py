@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import bisect
+import concurrent.futures
 import contextlib
 import itertools
 import json
@@ -18,7 +19,7 @@ from typing import Any
 import numpy as np
 
 from . import aio, book, config, media, results
-from .redub import subtitles, video
+from .redub import langs, subtitles, video
 from .registry import Context, EngineError, method
 
 log = logging.getLogger("mimvox.videoexport")
@@ -41,6 +42,7 @@ _AAC = ("aac", ["-aac_coder", "fast", "-b:a", "192k"])  # 10 min of sound: 20 s 
 _OPUS = ("libopus", ["-b:a", "160k"])
 _VORBIS = ("libvorbis", ["-q:a", "6"])
 _X264 = ("libx264", ["-preset", "veryfast", "-crf", "20"])
+HW_QUALITY = 23  # NVENC CQ 23 matched x264 CRF 20 here: SSIM 0.963 on noisy 1080p, 11% larger
 _OPENH264 = ("libopenh264", ["-b:v", "6M"])
 _MPEG4 = ("mpeg4", ["-q:v", "3"])
 _VP9 = ("libvpx-vp9", ["-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-crf", "32", "-b:v", "0"])
@@ -75,6 +77,24 @@ _running: set[str] = set()
 
 Encoder = tuple[str, list[str]]
 Progress = Callable[[str, float], None]
+SR = video.VIDEO_AUDIO_SR
+
+
+@dataclass(frozen=True)
+class Part:
+    """A sound file of the video, from ``start``; ``lines`` None: its subtitles come from its sidecar."""
+
+    path: Path
+    start: float
+    duration: float
+    channels: int = 1
+    lines: list[subtitles.Line] | None = None
+    source: str | None = None
+    image: Path | None = None
+
+    @property
+    def samples(self) -> int:
+        return round(self.duration * SR)
 
 
 @dataclass(frozen=True)
@@ -83,12 +103,17 @@ class Request:
     dest: Path
     fmt: str
     position: str | None
-    images: list[Path]
+    images: list[Path | None]  # the picture of each span, None: black
     spans: list[tuple[float, float]]
     sidecar: Path | None
     duration: float
     is_video: bool
     audio_codec: str
+    parts: tuple[Part, ...] = ()
+
+    @property
+    def pieces(self) -> tuple[Part, ...]:
+        return self.parts or (Part(self.path, 0.0, self.duration),)
 
 
 @dataclass(frozen=True)
@@ -113,7 +138,7 @@ def _container(path: Path) -> str:
     return media._IMPORT_ALIASES.get(ext, ext)
 
 
-def parse_images(value: Any) -> tuple[list[Path], list[float] | None]:
+def parse_images(value: Any, from_zero: bool = True) -> tuple[list[Path], list[float] | None]:
     """The pictures and their starts (None: evenly spaced)."""
     if value is None:
         return [], None
@@ -135,7 +160,7 @@ def parse_images(value: Any) -> tuple[list[Path], list[float] | None]:
     if given and len(given) != len(starts):
         raise EngineError("bad_request", "give every image a start, or none of them")
     if given:
-        if given[0] != 0:
+        if from_zero and given[0] != 0:
             raise EngineError("bad_request", "the first image must start at 0")
         for k, (a, b) in enumerate(itertools.pairwise(given), 2):
             if b <= a:
@@ -158,6 +183,24 @@ def schedule(count: int, starts: list[float] | None, duration: float) -> list[tu
             "bad_request", f"image {len(starts)} starts at {starts[-1]:g} s, after the end ({duration:g} s)"
         )
     return list(itertools.pairwise([*starts, duration]))
+
+
+def merge_images(
+    paths: list[Path], starts: list[float] | None, parts: list[Part], duration: float
+) -> tuple[list[Path | None], list[tuple[float, float]]]:
+    """The pictures of ``images`` and of the parts by time (a part's picture wins at the same start), each until the
+    next; black before the first."""
+    marks = [(a, 0, p) for (a, _), p in zip(schedule(len(paths), starts, duration), paths)]
+    marks += [(part.start, 1, part.image) for part in parts if part.image is not None]
+    shown: dict[float, Path | None] = {}
+    for a, _, p in sorted(marks, key=lambda m: (m[0], m[1])):
+        shown[round(a, 6)] = p
+    if not shown:
+        return [], []
+    if min(shown) > 0:
+        shown[0.0] = None
+    order = sorted(shown)
+    return [shown[a] for a in order], list(itertools.pairwise([*order, duration]))
 
 
 def timeline(spans: list[tuple[float, float]], cuts: list[float], duration: float) -> list[tuple[int, float]]:
@@ -208,10 +251,22 @@ def _tail_args(fmt: str, part: Path) -> list[str | Path]:
     return ["-map_metadata", "-1", *fast, "-progress", "pipe:1", "-nostats", part]
 
 
+def joined_sound(parts: list[Part]) -> str:
+    """The parts' sound one after the other (inputs 1..n), each padded or cut to its length in samples."""
+    layout = "stereo" if any(p.channels > 1 for p in parts) else "mono"
+    legs = "".join(
+        f"[{k}:a:0]aresample={SR},aformat=channel_layouts={layout},"
+        f"apad=whole_len={p.samples},atrim=end_sample={p.samples}[a{k}];"
+        for k, p in enumerate(parts, 1)
+    )
+    joins = "".join(f"[a{k}]" for k in range(1, len(parts) + 1))
+    return f"{legs}{joins}concat=n={len(parts)}:v=0:a=1,asetpts=N/SR/TB[a]"
+
+
 def slideshow_command(
     exe: str | Path,
     listing: Path,
-    source: Path,
+    source: Path | list[Part],
     part: Path,
     fmt: str,
     picture: Encoder,
@@ -219,9 +274,15 @@ def slideshow_command(
     duration: float,
     ass: Path | None = None,
 ) -> list[str | Path]:
-    """``audio`` None copies the source's sound."""
-    chain = (f"subtitles=filename={subtitles.filter_path(ass)}," if ass else "") + "format=yuv420p"
+    """``audio`` None copies the source's sound; a list of parts is joined (and needs ``audio``)."""
+    chain = (f"subtitles=filename={subtitles.filter_path(ass)}," if ass else "") + media.encoder_format(picture[0])
     tune = ["-tune", "stillimage"] if picture[0] == "libx264" else []
+    graph = f"[0:v]{chain}[v]"
+    if isinstance(source, list):
+        inputs: list[str | Path] = [x for p in source for x in ("-i", p.path)]
+        graph, sound = f"{graph};{joined_sound(source)}", "[a]"
+    else:
+        inputs, sound = ["-i", source], "1:a:0"
     return [
         exe,
         "-nostdin",
@@ -232,14 +293,13 @@ def slideshow_command(
         "concat",
         "-i",
         listing,
-        "-i",
-        source,
+        *inputs,
         "-filter_complex",
-        f"[0:v]{chain}[v]",
+        graph,
         "-map",
         "[v]",
         "-map",
-        "1:a:0",
+        sound,
         "-c:v",
         picture[0],
         *picture[1],
@@ -266,13 +326,14 @@ def reencode_command(
     ass: Path | None = None,
 ) -> list[str | Path]:
     burn = f"subtitles=filename={subtitles.filter_path(ass)}," if ass else ""
-    graph = f"[0:V:0]scale=trunc(iw/2)*2:trunc(ih/2)*2,{burn}format=yuv420p[v]"
+    graph = f"[0:V:0]scale=trunc(iw/2)*2:trunc(ih/2)*2,{burn}{media.encoder_format(picture[0])}[v]"
     return [
         exe,
         "-nostdin",
         "-v",
         "error",
         "-y",
+        *media.HWACCEL,
         "-i",
         source,
         "-filter_complex",
@@ -377,21 +438,50 @@ def _read_side(path: Path) -> dict[str, Any]:
     return obj if isinstance(obj, dict) else {}
 
 
+def part_lines(part: Part, sidecar: Path | None) -> tuple[list[subtitles.Line], str | None, str | None]:
+    """Blocking. (lines in the part's time, source, language): the lines given, else the sidecar's recorded segments,
+    else an estimate from its text over the speech found in the sound."""
+    if part.lines is not None:
+        got = [(max(a, 0.0), min(b, part.duration), t) for a, b, t in part.lines]
+        return [(a, b, t) for a, b, t in got if b > a and t.strip()], part.source, None
+    side = _read_side(sidecar or results.sidecar_path(part.path))
+    language = next((v for v in (side.get("language"), side.get("to")) if isinstance(v, str) and v), None)
+    lines = recorded(side, part.duration)
+    if lines:
+        return lines, "recorded", language
+    text = side.get("text")
+    if isinstance(text, str) and text.strip():
+        regions = speech_regions(media.decode_pcm(part.path, ENERGY_SR), ENERGY_SR)
+        return estimate(text, regions, part.duration), "estimated", language
+    return [], None, language
+
+
 def subtitle_cues(req: Request) -> Subs:
-    """Blocking. Recorded segments first, else an estimate from the text over the speech found in the sound."""
+    """Blocking. Each part's lines, moved to its start."""
     if "subtitles" not in media._ffmpeg_filters():
         return Subs([], None, _NO_LIBASS, None)
-    side = _read_side(req.sidecar or results.sidecar_path(req.path))
-    language = next((v for v in (side.get("language"), side.get("to")) if isinstance(v, str) and v), None)
-    lines, source = recorded(side, req.duration), "recorded"
-    text = side.get("text")
-    if not lines and isinstance(text, str) and text.strip():
-        regions = speech_regions(media.decode_pcm(req.path, ENERGY_SR), ENERGY_SR)
-        lines, source = estimate(text, regions, req.duration), "estimated"
+    pieces = req.pieces
+    lines: list[subtitles.Line] = []
+    sources: set[str | None] = set()
+    language, bare = None, []
+    for k, part in enumerate(pieces, 1):
+        got, source, lang = part_lines(part, req.sidecar)
+        language = language or lang
+        if got:
+            sources.add(source)
+            lines += [(a + part.start, b + part.start, t) for a, b, t in got]
+        else:
+            bare.append(k)
     items = subtitles.cues(lines)
     if not items:
         return Subs([], None, "This result has no saved text, so the video has no subtitles.", language)
-    return Subs(items, source, None, language)
+    source = next(s for s in ("estimated", "recorded", "given") if s in sources)
+    language = language or langs.script_language_guess(" ".join(t for *_, t in lines))
+    note = None
+    if bare and len(pieces) > 1:
+        which = f"Part {bare[0]} has" if len(bare) == 1 else f"Parts {', '.join(map(str, bare))} have"
+        note = f"{which} no saved text, so no subtitles."
+    return Subs(items, source, note, language)
 
 
 def given_cues(lines: list[subtitles.Line], language: str | None, words: list[subtitles.Words] | None = None) -> Subs:
@@ -428,12 +518,81 @@ def audio_offset(path: Path) -> float:
         return 0.0
 
 
-def request(params: dict[str, Any]) -> Request:
-    """Blocking (probes the file)."""
-    fmt = params.get("format")
-    if fmt not in FORMATS:
-        raise EngineError("bad_request", f"'format' must be one of {', '.join(FORMATS)}")
-    path = media._check_file(params.get("path"))
+def _segment_lines(value: Any, where: str) -> list[subtitles.Line]:
+    if not isinstance(value, list):
+        raise EngineError("bad_request", f'{where}\'segments\' must be a list of {{"start", "end", "text"}}')
+    out: list[subtitles.Line] = []
+    for k, s in enumerate(value, 1):
+        if not (isinstance(s, dict) and _num(s.get("start")) and _num(s.get("end")) and isinstance(s.get("text"), str)):
+            raise EngineError("bad_request", f"{where}segment {k} needs a 'start', an 'end' and a 'text'")
+        out.append((float(s["start"]), float(s["end"]), s["text"]))
+    return out
+
+
+def _segments_file(value: Any, where: str) -> list[subtitles.Line]:
+    """A book's segment file or a result sidecar: its ``segments``."""
+    if not isinstance(value, str):
+        raise EngineError("bad_request", f"{where}'segments_path' must be a file path")
+    path = Path(value)
+    if not path.is_file():
+        raise EngineError("not_found", f"file not found: {path}")
+    side = _read_side(path)
+    if not isinstance(side.get("segments"), list):
+        raise EngineError("bad_request", f"{where}{path.name} has no 'segments' list")
+    return recorded(side, math.inf)
+
+
+def given_lines(item: dict[str, Any], where: str = "") -> tuple[list[subtitles.Line] | None, str | None]:
+    """(lines, source) from ``segments`` or ``segments_path``; (None, None): neither is given."""
+    segs, path = item.get("segments"), item.get("segments_path")
+    if segs is not None and path not in (None, ""):
+        raise EngineError("bad_request", f"{where}give 'segments' or 'segments_path', not both")
+    if segs is not None:
+        return _segment_lines(segs, where), "given"
+    if path not in (None, ""):
+        return _segments_file(path, where), "recorded"
+    return None, None
+
+
+def parse_parts(value: Any) -> list[Part]:
+    """Blocking (probes every file)."""
+    if not isinstance(value, list) or not value:
+        raise EngineError(
+            "bad_request", '\'parts\' must be a list of {"path", "segments"?, "segments_path"?, "image"?}'
+        )
+    items: list[tuple[Path, Path | None, list[subtitles.Line] | None, str | None]] = []
+    for k, item in enumerate(value, 1):
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str) or not item["path"]:
+            raise EngineError("bad_request", f"part {k} needs a 'path'")
+        path = media._check_file(item["path"])
+        image = item.get("image")
+        if image in (None, ""):
+            image = None
+        elif not isinstance(image, str):
+            raise EngineError("bad_request", f"part {k}: 'image' must be a file path")
+        else:
+            image = Path(image)
+            if not image.is_file():
+                raise EngineError("not_found", f"image not found: {image}")
+        items.append((path, image, *given_lines(item, f"part {k}: ")))
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        infos = list(pool.map(media.probe, [p for p, *_ in items]))
+    parts: list[Part] = []
+    at = 0
+    for k, ((path, image, lines, source), info) in enumerate(zip(items, infos), 1):
+        if info["has_video"]:
+            raise EngineError("bad_request", f"part {k} ({path.name}) is a video: parts must be sound files")
+        if not info["has_audio"]:
+            raise EngineError("bad_request", f"part {k} ({path.name}) has no audio track")
+        n = round(float(info["duration_s"]) * SR)
+        if n <= 0:
+            raise EngineError("bad_request", f"part {k} ({path.name}) has no length")
+        parts.append(Part(path, at / SR, n / SR, int(info["channels"] or 1), lines, source, image))
+        at += n
+    return parts
+
+
+def _dest(params: dict[str, Any], fmt: str) -> Path:
     dest = params.get("dest")
     if not isinstance(dest, str) or not Path(dest).is_absolute():
         raise EngineError("bad_request", "'dest' must be an absolute file path")
@@ -442,15 +601,43 @@ def request(params: dict[str, Any]) -> Request:
         raise EngineError("bad_request", f"'dest' must end in .{fmt}")
     if out.is_dir():
         raise EngineError("bad_request", "'dest' must be a file path, not a folder")
-    if out.resolve() == path.resolve():
-        raise EngineError("bad_request", "'dest' must differ from the source file")
+    return out
+
+
+def request(params: dict[str, Any]) -> Request:
+    """Blocking (probes the files)."""
+    fmt = params.get("format")
+    if fmt not in FORMATS:
+        raise EngineError("bad_request", f"'format' must be one of {', '.join(FORMATS)}")
+    joined = params.get("parts")
+    if joined is not None and params.get("path") is not None:
+        raise EngineError("bad_request", "give 'path' or 'parts', not both")
+    if joined is not None:
+        for key in ("segments", "segments_path", "sidecar"):
+            if params.get(key) not in (None, ""):
+                raise EngineError("bad_request", f"with 'parts', '{key}' goes into each part")
+    path = None if joined is not None else media._check_file(params.get("path"))
+    out = _dest(params, fmt)
     subs = params.get("subtitles")
     position = None
     if subs is not None:
         position = subs.get("position", "bottom") if isinstance(subs, dict) else None
         if position not in video.POSITIONS:
             raise EngineError("bad_request", '\'subtitles\' must be null or {"position": "bottom" | "top"}')
-    images, starts = parse_images(params.get("images"))
+    images, starts = parse_images(params.get("images"), from_zero=joined is None)
+    if path is None:
+        parts = parse_parts(joined)
+        if any(out.resolve() == p.path.resolve() for p in parts):
+            raise EngineError("bad_request", "'dest' must differ from the source files")
+        media.require_ffmpeg()
+        if fmt not in containers(media._ffmpeg_lists()[2]):
+            raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
+        duration = sum(p.samples for p in parts) / SR
+        shown, spans = merge_images(images, starts, parts, duration)
+        return Request(parts[0].path, out, fmt, position, shown, spans, None, duration, False, "", tuple(parts))
+    if out.resolve() == path.resolve():
+        raise EngineError("bad_request", "'dest' must differ from the source file")
+    lines, source = given_lines(params)
     side = params.get("sidecar")
     sidecar = None
     if side not in (None, ""):
@@ -470,7 +657,9 @@ def request(params: dict[str, Any]) -> Request:
         raise EngineError("bad_request", "This file has no length.")
     is_video = bool(info["has_video"])
     spans = [] if is_video else schedule(len(images), starts, duration)
-    return Request(path, out, fmt, position, images, spans, sidecar, duration, is_video, str(info["codec"]))
+    part = Part(path, 0.0, duration, int(info["channels"] or 1), lines, source)
+    shown: list[Path | None] = list(images)
+    return Request(path, out, fmt, position, shown, spans, sidecar, duration, is_video, str(info["codec"]), (part,))
 
 
 def _codecs(path: Path) -> tuple[str, str]:
@@ -522,10 +711,26 @@ def _clean(part: Path, work: Path) -> None:
     shutil.rmtree(work, ignore_errors=True)
 
 
-async def _write(cmd: list[str | Path], part: Path, dest: Path, total_s: float, progress: Progress) -> None:
-    code, err = await _ffmpeg(cmd, total_s, lambda pct: progress("encode", pct))
-    if code != 0 or not await aio.run_io(_keep, part, dest):
-        raise EngineError("internal", f"Could not write the video ({media._tail(err)}).")
+async def _write(
+    command: Callable[[Encoder], list[str | Path]],
+    pictures: list[Encoder],
+    part: Path,
+    dest: Path,
+    total_s: float,
+    progress: Progress,
+) -> None:
+    """Encodes with the first picture encoder that works."""
+    err = b""
+    for k, picture in enumerate(pictures):
+        code, err = await _ffmpeg(command(picture), total_s, lambda pct: progress("encode", pct))
+        if code == 0 and await aio.run_io(_keep, part, dest):
+            log.info("video %s encoded with %s", dest.name, picture[0])
+            return
+        if k + 1 < len(pictures):
+            log.warning(
+                "%s could not encode %s (%s); trying %s", picture[0], dest.name, media._tail(err), pictures[k + 1][0]
+            )
+    raise EngineError("internal", f"Could not write the video ({media._tail(err)}).")
 
 
 def _audio_for(fmt: str, codec: str, encoders: set[str]) -> Encoder | None:
@@ -538,36 +743,45 @@ def _audio_for(fmt: str, codec: str, encoders: set[str]) -> Encoder | None:
     return choice
 
 
-def _picture_for(fmt: str, encoders: set[str]) -> Encoder:
-    choice = _pick(_PICTURE[fmt], encoders)
-    if choice is None:
+def pictures_for(fmt: str, encoders: set[str]) -> list[Encoder]:
+    """Best first: a hardware H.264 encoder that works here, then the software ones. Blocking (the first call probes
+    the hardware)."""
+    soft = [c for c in _PICTURE[fmt] if c[0] in encoders]
+    if not soft:
         raise EngineError("not_ready", f"This ffmpeg build has no video encoder for {fmt.upper()}.")
-    return choice
+    hw = media.h264_hardware() if _PICTURE[fmt] is _H264 else None
+    return [(hw, media.h264_hardware_args(hw, HW_QUALITY)), *soft] if hw else soft
 
 
 async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path | None, progress: Progress) -> None:
     exe = media.require_ffmpeg()
     encoders = media._ffmpeg_lists()[2]
-    unique = list(dict.fromkeys(req.images))
-    names = [f"p{k}.y4m" for k in range(len(unique))] or ["black.y4m"]
-    if not unique:
-        res = await aio.run_io(media._run, black_command(exe, work / names[0]), 120)
+    unique = list(dict.fromkeys(p for p in req.images if p is not None))
+    names: dict[Path | None, str] = {p: f"p{k}.y4m" for k, p in enumerate(unique)}
+    if not req.images or None in req.images:
+        names[None] = "black.y4m"
+        res = await aio.run_io(media._run, black_command(exe, work / names[None]), 120)
         if res.returncode != 0:
             raise EngineError("internal", f"Could not make the black picture ({media._tail(res.stderr)}).")
     for k, img in enumerate(unique):
-        res = await aio.run_io(media._run, composite_command(exe, img, work / names[k]), 300)
-        if res.returncode != 0 or not (work / names[k]).is_file():
+        res = await aio.run_io(media._run, composite_command(exe, img, work / names[img]), 300)
+        if res.returncode != 0 or not (work / names[img]).is_file():
             raise EngineError("bad_request", f"The picture {img.name} cannot be read ({media._tail(res.stderr)}).")
         progress("prepare", 30.0 + 70.0 * (k + 1) / len(unique))
-    order = [unique.index(p) for p in req.images] or [0]
+    shown = [names[p] for p in req.images] or [names[None]]
     cuts = subtitles.change_times(subs.cues)
-    frames = [(order[i], t) for i, t in timeline(req.spans, cuts, req.duration)]
     listing = work / "frames.ffconcat"
-    await aio.run_io(listing.write_text, concat_list(names, frames, req.duration), "utf-8")
-    picture = _picture_for(req.fmt, encoders)
-    audio = _audio_for(req.fmt, req.audio_codec, encoders)
-    cmd = slideshow_command(exe, listing, req.path, part, req.fmt, picture, audio, req.duration, ass)
-    await _write(cmd, part, req.dest, req.duration, progress)
+    frames = timeline(req.spans, cuts, req.duration)
+    await aio.run_io(listing.write_text, concat_list(shown, frames, req.duration), "utf-8")
+    pictures = await aio.run_io(pictures_for, req.fmt, encoders)
+    joined = list(req.parts) if len(req.parts) > 1 else None
+    audio = _audio_for(req.fmt, "" if joined else req.audio_codec, encoders)
+    source = joined or req.path
+
+    def command(picture: Encoder) -> list[str | Path]:
+        return slideshow_command(exe, listing, source, part, req.fmt, picture, audio, req.duration, ass)
+
+    await _write(command, pictures, part, req.dest, req.duration, progress)
 
 
 async def _from_video(req: Request, part: Path, ass: Path | None, progress: Progress) -> bool:
@@ -584,10 +798,13 @@ async def _from_video(req: Request, part: Path, ass: Path | None, progress: Prog
             return False
         log.warning("remux of %s to %s failed (%s); encoding it", req.path.name, req.fmt, media._tail(err))
     encoders = media._ffmpeg_lists()[2]
-    picture = _picture_for(req.fmt, encoders)
+    pictures = await aio.run_io(pictures_for, req.fmt, encoders)
     audio = _audio_for(req.fmt, codecs[1], encoders)
-    cmd = reencode_command(exe, req.path, part, req.fmt, picture, audio, ass)
-    await _write(cmd, part, req.dest, req.duration, progress)
+
+    def command(picture: Encoder) -> list[str | Path]:
+        return reencode_command(exe, req.path, part, req.fmt, picture, audio, ass)
+
+    await _write(command, pictures, part, req.dest, req.duration, progress)
     return False
 
 
@@ -638,6 +855,10 @@ async def _run(ctx: Context, job: str, req: Request) -> None:
             "duration_s": round(duration, 3),
             "copied": copied,
             "subtitles": {"lines": len(subs.cues), "source": subs.source} if subs.cues else None,
+            "parts": [
+                {"path": str(p.path), "start": round(p.start, 3), "duration_s": round(p.duration, 3)}
+                for p in req.pieces
+            ],
         }
         if subs.note:
             done["subtitle_note"] = subs.note

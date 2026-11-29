@@ -4157,7 +4157,7 @@
     {
       "name": "video.export",
       "summary": "Export a result as a video",
-      "description": "Starts a job that makes an MP4, MKV, WebM or MOV video of a result: its audio over black or over pictures (evenly spaced or from given starts), or the video of a Redub result copied, remuxed or re-encoded; subtitles from the sidecar's recorded segments or estimated from its text can be drawn in. Answers {job} at once and reports through video.* events. Errors at start: bad_request (format, dest, subtitles, images, starts), not_found (path, a picture or the sidecar), not_ready (no ffmpeg or no encoder for the format), busy (another video export runs).",
+      "description": "Starts a job that makes an MP4, MKV, WebM or MOV video of a result, or of several sound files joined in order (parts, such as a book's chapters, each with its own picture and subtitle lines): the audio over black or over pictures (evenly spaced, from given starts, or from each part's start), or the video of a Redub result copied, remuxed or re-encoded; subtitles from given segments, a segment file, the sidecar's recorded segments or estimated from its text can be drawn in. H.264 uses a hardware encoder when one works on this machine. Answers {job} at once and reports through video.* events; video.done tells where each part starts. Errors at start: bad_request (format, dest, subtitles, images, starts, parts, segments, a part with a picture), not_found (path, a part, a picture, a segment file or the sidecar), not_ready (no ffmpeg or no encoder for the format), busy (another video export runs).",
       "job": true,
       "events": [
         "video.progress",
@@ -4169,7 +4169,59 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Absolute path of the result: its audio, or the video of a Redub result"
+            "description": "Absolute path of the result: its audio, or the video of a Redub result; give path or parts"
+          },
+          "parts": {
+            "type": "array",
+            "description": "Sound files joined in order into one video, in place of path",
+            "items": {
+              "type": "object",
+              "description": "A sound file of the video",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "Absolute path of the sound file"
+                },
+                "segments": {
+                  "type": "array",
+                  "description": "Subtitle lines in seconds of the part; win over its segments_path and sidecar",
+                  "items": {
+                    "type": "object",
+                    "description": "A subtitle line",
+                    "properties": {
+                      "start": {
+                        "type": "number",
+                        "description": "Seconds"
+                      },
+                      "end": {
+                        "type": "number",
+                        "description": "Seconds"
+                      },
+                      "text": {
+                        "type": "string",
+                        "description": "The words"
+                      }
+                    },
+                    "required": [
+                      "start",
+                      "end",
+                      "text"
+                    ]
+                  }
+                },
+                "segments_path": {
+                  "type": "string",
+                  "description": "A book's segment file or a .result.json with segments, in seconds of the part"
+                },
+                "image": {
+                  "type": "string",
+                  "description": "Absolute path of the picture shown from the part's start until the next picture"
+                }
+              },
+              "required": [
+                "path"
+              ]
+            }
           },
           "dest": {
             "type": "string",
@@ -4205,7 +4257,7 @@
           },
           "images": {
             "type": "array",
-            "description": "Pictures shown over an audio result; empty or absent: black",
+            "description": "Pictures shown over the audio; empty or absent: black (with parts: merged with the parts' pictures by time)",
             "items": {
               "type": "object",
               "description": "A picture",
@@ -4217,7 +4269,7 @@
                 "start": {
                   "type": "number",
                   "minimum": 0,
-                  "description": "Seconds; give it to every picture (the first 0, ascending) or to none (evenly spaced)"
+                  "description": "Seconds; give it to every picture (the first 0, unless with parts, ascending) or to none (evenly spaced)"
                 }
               },
               "required": [
@@ -4228,10 +4280,40 @@
           "sidecar": {
             "type": "string",
             "description": "Sidecar with the text (a Design take's take.json); default <name>.result.json next to path"
+          },
+          "segments": {
+            "type": "array",
+            "description": "Subtitle lines in seconds of the file; win over segments_path and the sidecar",
+            "items": {
+              "type": "object",
+              "description": "A subtitle line",
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "description": "Seconds"
+                },
+                "end": {
+                  "type": "number",
+                  "description": "Seconds"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The words"
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "text"
+              ]
+            }
+          },
+          "segments_path": {
+            "type": "string",
+            "description": "A book's segment file or a .result.json with segments; with path only"
           }
         },
         "required": [
-          "path",
           "dest",
           "format"
         ]
@@ -7924,9 +8006,10 @@
                 "type": "string",
                 "enum": [
                   "recorded",
-                  "estimated"
+                  "estimated",
+                  "given"
                 ],
-                "description": "Timings recorded with the result, or estimated from its text"
+                "description": "Timings given, recorded with the result or in a segment file, or estimated from its text"
               }
             },
             "required": [
@@ -7937,13 +8020,41 @@
           "subtitle_note": {
             "type": "string",
             "description": "Why the subtitles asked for are not there"
+          },
+          "parts": {
+            "type": "array",
+            "description": "Where each part (or the one path) starts in the video",
+            "items": {
+              "type": "object",
+              "description": "A part",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "description": "The part's file"
+                },
+                "start": {
+                  "type": "number",
+                  "description": "Start in the video, seconds (3 decimals)"
+                },
+                "duration_s": {
+                  "type": "number",
+                  "description": "Length, seconds (3 decimals)"
+                }
+              },
+              "required": [
+                "path",
+                "start",
+                "duration_s"
+              ]
+            }
           }
         },
         "required": [
           "dest",
           "duration_s",
           "copied",
-          "subtitles"
+          "subtitles",
+          "parts"
         ]
       }
     },

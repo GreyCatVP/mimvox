@@ -1238,45 +1238,76 @@ anything needing ffmpeg answers `not_ready`.
 
 ### `video.export` / `video.cancel`
 `{"path","dest","format":"mp4|mkv|webm|mov","subtitles":null|{"position":"bottom|top"},"images"?:[{"path","start"?}],
-"sidecar"?}` -> `{"job"}` at once, then events.
-- Makes a video of a result (a Speak take, a Redub result, a Design take). `path` is the result file: its audio, or the
-  video of a Redub result (`video_path`). `dest` is an absolute file path ending in `.<format>`; an existing file is
-  replaced (written to `<dest>.part-<pid>.<format>` first).
+"sidecar"?,"segments"?:[{"start","end","text"}],"segments_path"?}` or, in place of `path`,
+`"parts":[{"path","segments"?,"segments_path"?,"image"?}]` -> `{"job"}` at once, then events.
+- Makes a video of a result (a Speak take, a Redub result, a Design take), or of several sound files in a row (the
+  chapters of a book). `path` is the result file: its audio, or the video of a Redub result (`video_path`). `dest` is
+  an absolute file path ending in `.<format>`; an existing file is replaced (written to `<dest>.part-<pid>.<format>`
+  first).
+- **`parts`** (not with `path`, `sidecar`, `segments` or `segments_path`, which go into each part): sound files
+  only (a part with a picture is `bad_request`), their sound joined in order into one track: each resampled to 48 kHz
+  (stereo when any part is stereo, else mono) and padded or cut to its probed length, so part k starts exactly at the
+  sum of the lengths before it; the joined sound is always encoded. A part's `image` is shown from the part's start
+  until the next picture starts. `images` may be given too: their pictures (evenly spaced over the whole video, or
+  from their `start`s, which then need not begin at 0) are merged with the parts' by time; at the same start the
+  part's picture wins, and the video is black before the first picture.
 - **Audio `path`**: a 1920x1080 picture over the sound. `images` empty or absent: black. Otherwise each picture fills
   its time: none with `start`: evenly spaced (10 pictures in 60 s: one every 6 s); every one with `start` (seconds,
   the first 0, ascending, each before the end): from its start to the next one's. A picture is drawn once, before
   encoding: itself stretched to fill the frame and blurred as the background, and on top at its own aspect ratio,
   fitted inside the frame and centred. The video has a frame where the picture or a subtitle changes and at least
-  one a second (variable frame rate), so only those frames are encoded: libx264 `veryfast` CRF 20 `stillimage`
-  (else libopenh264, else mpeg4) for mp4 / mkv / mov, libvpx-vp9 `realtime` `cpu-used` 8 CRF 32 (else libvpx) for
-  webm. Sound: AAC 192 kbps (mp4 / mkv / mov) or Opus 160 kbps (webm, else Vorbis q6) at 48 kHz, copied when the
+  one a second (variable frame rate), so only those frames are encoded: the hardware H.264 encoder (below), else
+  libx264 `veryfast` CRF 20 `stillimage` (else libopenh264, else mpeg4) for mp4 / mkv / mov, libvpx-vp9 `realtime`
+  `cpu-used` 8 CRF 32 (else libvpx) for webm. When an encoder fails, the video is encoded again with the next one.
+  Sound: AAC 192 kbps (mp4 / mkv / mov) or Opus 160 kbps (webm, else Vorbis q6) at 48 kHz, copied when a single
   result is already AAC (Opus for webm). The video lasts as long as the sound. Measured (16 threads): 10 min of speech
-  with two pictures and 150 subtitles: 2.9 s to mp4, 3.1 s to webm; 2.4 s to mp4 without subtitles.
+  with two pictures and 150 subtitles: 2.9 s to mp4, 3.1 s to webm; 2.4 s to mp4 without subtitles. 60 min in 10 MP3
+  parts, each with its 3000x2000 picture and 100 segments (2000 cues): 15.2 s to mp4 with h264_nvenc (RTX 4070),
+  18.2 s with libx264, 20.7 s to webm; encoding the hour's AAC alone takes 12 s of it. On 4 cores with a Vega iGPU:
+  51 s with h264_vaapi, 77 s with libx264.
+- **Hardware H.264**: the first of `h264_nvenc` (`-preset p4 -rc vbr -cq 23 -b:v 0`), `h264_qsv`
+  (`-global_quality 23`), `h264_amf` (Windows, CQP 23), `h264_videotoolbox` (macOS, `-q:v 65`), `h264_vaapi` (Linux
+  with `/dev/dri/renderD128`, CQP 23, frames uploaded with `hwupload`) that this ffmpeg has and that encodes a
+  1-second 256x144 test (ffmpeg lists encoders the machine has no device for). Probed once per engine process and
+  logged; none works: libx264. Quality 23 matched libx264 CRF 20 (SSIM 0.963 on noisy 1080p with NVENC). Redub's
+  burned subtitles and its Subtitles only mode use the same encoder. A video source that is re-encoded is decoded with
+  `-hwaccel auto` (the frames come back to memory, so the filters work; without a usable device ffmpeg decodes in
+  software).
 - **Video `path`** (`images` are ignored): the same container as `dest` and no subtitles: a plain file copy
   (`copied:true`). Another container: the picture and the first audio track are remuxed (`-c copy`) when the
   container takes their codecs, else re-encoded (H.264 / AAC for mp4 / mkv / mov, VP9 / Opus for webm, as above
   without `stillimage`). With subtitles the picture is always re-encoded with them drawn in.
 - **Subtitles** (`subtitles` null: none). Drawn into the picture at the bottom or the top, as Redub draws them
   (cues of at most two lines, ASS through ffmpeg's `subtitles` filter, see
-  [Video output](#video-output-output-keep_background) step 5). The text and its timings come from the result's
-  sidecar (`<name>.result.json` next to `path`) or the file `sidecar` names (a Design take's `take.json`):
-  1. `"segments":[{"start","end","text"}]` (seconds of the result file) when the sidecar has them: `source`
-     `"recorded"`;
-  2. else its `"text"`, split into sentences (at `. ! ? …` and the CJK stops, and at line ends) and laid over the
+  [Video output](#video-output-output-keep_background) step 5). The text and its timings (seconds of the file or of
+  the part) come from, the first that is given:
+  1. `segments` (lines outside the file are cut or dropped): `source` `"given"`;
+  2. `segments_path`: a book's segment file (`<data>/books/<id>/segments/<NNN>.json`) or any JSON object with
+     `"segments":[{"start","end","text"}]`, such as a `.result.json` (`not_found` when missing, `bad_request`
+     without a `segments` list): `source` `"recorded"`;
+  3. the result's sidecar (`<name>.result.json` next to the file) or the file `sidecar` names (a Design take's
+     `take.json`): its `"segments"` when it has them: `source` `"recorded"`;
+  4. else its `"text"`, split into sentences (at `. ! ? …` and the CJK stops, and at line ends) and laid over the
      speech found in the sound (frames of 20 ms within 30 dB of the loud part, pauses under 0.3 s bridged): each
      sentence gets its share of the speech by character count, and a break between sentences moves to a pause
      within half a sentence of it: `source` `"estimated"` (instant, no transcription);
-  3. no text (a Redub result from before the text was kept): no subtitles, and `subtitle_note` says why.
+  5. no text (a Redub result from before the text was kept): no subtitles, and `subtitle_note` says why.
 
-  An ffmpeg without libass draws none either, with a `subtitle_note`. The font follows the sidecar's `language`.
+  Each part's lines are moved by its start; `source` is `estimated` when any part's lines were estimated, else
+  `recorded` when any came from a file, else `given`, and `subtitle_note` names the parts without lines. An ffmpeg
+  without libass draws none either, with a `subtitle_note`. The font follows the sidecar's `language`, else the
+  language guessed from the text's script.
 - Events: `video.progress {"stage":"prepare|encode","pct"}` (`pct` 0-100 over the whole job: `prepare` (text,
   timings and pictures) 0-10, `encode` 10-100, about once a second), then `video.done {"dest","duration_s","copied",
-  "subtitles":null|{"lines","source":"recorded|estimated"},"subtitle_note"?}` (`duration_s`: the written file's;
-  `subtitles` null when none were asked or none could be made) or `video.error {"code","message"}` (`cancelled`,
-  `bad_request` for a picture ffmpeg cannot read, `not_ready`, `internal`). A failed or cancelled export leaves no
+  "subtitles":null|{"lines","source":"recorded|estimated|given"},"subtitle_note"?,"parts":[{"path","start",
+  "duration_s"}]}` (`duration_s`: the written file's; `subtitles` null when none were asked or none could be made;
+  `parts`: where each part starts in the video and how long it is, seconds to 3 decimals, one entry for `path`)
+  or `video.error {"code","message"}` (`cancelled`, `bad_request` for a picture ffmpeg cannot read, `not_ready`,
+  `internal`). A failed or cancelled export leaves no
   new file at `dest`.
-- Errors at start: `bad_request` (`format`, `dest`, `subtitles`, `images` or a `start`; a `path` without audio),
-  `not_found` (`path`, a picture or `sidecar` missing), `not_ready` (no ffmpeg, or no encoder for `format`), `busy`
+- Errors at start: `bad_request` (`format`, `dest`, `subtitles`, `images` or a `start`, `parts`, `segments`,
+  `segments_path`; a `path` or a part without audio, a part with a picture), `not_found` (`path`, a part, a picture,
+  `segments_path` or `sidecar` missing), `not_ready` (no ffmpeg, or no encoder for `format`), `busy`
   (another video export runs: one at a time).
 
 `video.cancel {"job"?}` -> `{"cancelled":bool}`: stops that export (without `job`: the one running); it ends with
@@ -1845,9 +1876,10 @@ step 5. The pipeline:
    on macOS, Noto Sans on Linux, and for Chinese, Japanese and Korean the system CJK font (Microsoft YaHei / Yu
    Gothic / Malgun Gothic, PingFang / Hiragino Sans / Apple SD Gothic Neo, Noto Sans CJK); libass takes a glyph a
    font lacks from another system font) and **burned** into the picture with ffmpeg's `subtitles` filter on the
-   main picture (`0:V:0`; other video streams are dropped), which re-encodes it: libx264 CRF 18 `veryfast`
-   yuv420p, else libopenh264, else mpeg4 (mkv also VP9; webm: libvpx-vp9 CRF 24, else libvpx), the first that
-   works. The same cues are also added as a **subtitle track** tagged with the language: `ass` in mkv, `webvtt` in
+   main picture (`0:V:0`; other video streams are dropped, the source is decoded with `-hwaccel auto`), which
+   re-encodes it: for an H.264 container (mp4, m4v, mov, mkv, avi) the hardware H.264 encoder found as in
+   [`video.export`](#videoexport--videocancel) at quality 19 (NVENC gains nothing below it), else libx264 CRF 18 `veryfast` yuv420p, else libopenh264, else mpeg4 (mkv also
+   VP9; webm: libvpx-vp9 CRF 24, else libvpx), the first that works. The same cues are also added as a **subtitle track** tagged with the language: `ass` in mkv, `webvtt` in
    webm, and `mov_text` in mp4 / mov only when the text is not burned (mp4 always shows its only subtitle track,
    which would draw the text twice); avi takes none. A track next to burned text is not `default`; without burned
    text it is. When the ffmpeg build has no `subtitles` filter (no libass) or no encoder for the container, or every
