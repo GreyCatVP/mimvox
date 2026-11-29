@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use rune::{Color, El, TextEdit, col, el, row, text};
 use serde_json::{Value, json};
 
-use super::components::{Button, TextArea, Tone, icon_el, icons, segmented_help};
+use super::components::{Button, Slider, TextArea, Tone, icon_el, icons, segmented_help};
 use super::lang;
 use super::playbar;
 use super::shell::{self, VoiceInfo};
@@ -113,6 +113,8 @@ pub struct DesignState {
     description: TextEdit,
     picks: [usize; 5],
     plain_uk: bool,
+    /// LUFS the engine brings each take to.
+    loudness: f32,
     text: TextEdit,
     pending: Option<u64>,
     cancelling: bool,
@@ -138,6 +140,7 @@ impl Default for DesignState {
             description: TextEdit::new(""),
             picks: [0; 5],
             plain_uk: false,
+            loudness: LOUDNESS,
             text: TextEdit::new(default_text("en")),
             pending: None,
             cancelling: false,
@@ -156,6 +159,8 @@ impl Default for DesignState {
 }
 
 const SETTINGS_KEY: &str = "design";
+const LOUDNESS: f32 = -23.0;
+const LOUDNESS_RANGE: (f32, f32) = (-32.0, -16.0);
 
 fn choices(d: &DesignState) -> Value {
     json!({
@@ -164,6 +169,7 @@ fn choices(d: &DesignState) -> Value {
         "description": d.description.text,
         "picks": d.picks,
         "plain_uk": d.plain_uk,
+        "loudness": d.loudness,
         "text": d.text.text,
     })
 }
@@ -188,6 +194,10 @@ fn restore(d: &mut DesignState, v: &Value) {
         }
     }
     d.plain_uk = v.get("plain_uk").and_then(Value::as_bool).unwrap_or(false);
+    d.loudness = v
+        .get("loudness")
+        .and_then(Value::as_f64)
+        .map_or(LOUDNESS, |l| (l as f32).clamp(LOUDNESS_RANGE.0, LOUDNESS_RANGE.1));
 }
 
 /// Each frame: the choices and texts come back from settings.json once, then are written back when they change.
@@ -405,6 +415,7 @@ fn generate(s: &mut AppState) {
         "text": s.design.text.text.trim(),
         "description": description(s),
         "exact_stress": exact_stress(s),
+        "loudness": s.design.loudness,
     });
     playbar::stop_from(s, playbar::Source::Design);
     match shell::request(s, "voices.design", params) {
@@ -723,6 +734,25 @@ fn voice_rows(s: &AppState, p: &Palette) -> El {
     )
 }
 
+fn loudness_row(s: &AppState, p: &Palette) -> El {
+    let slider = Slider::new("design-loudness", "Loudness", s.design.loudness, LOUDNESS_RANGE.0, LOUDNESS_RANGE.1)
+        .step(1.0)
+        .decimals(0)
+        .unit(" LUFS")
+        .ends("Quieter", "Louder")
+        .on_change(|s, v| {
+            if !busy(s) {
+                s.design.loudness = v;
+            }
+        })
+        .build(*p);
+    col().key("design-section-loudness").w_full().gap(8.0).child(slider).child(caption(
+        p,
+        "Every take is brought to this loudness, whichever model made it. -23 LUFS is the broadcast level; the loudest \
+         settings stop short of clipping.",
+    ))
+}
+
 fn form(s: &AppState, p: &Palette) -> El {
     let code = language(s);
     let lang_chip = lang::chip(p, "design-lang", &lang::label(&code), lang::Target::Design, !busy(s));
@@ -788,6 +818,7 @@ fn form(s: &AppState, p: &Palette) -> El {
         sections.push(("reading", reading_row(s, p)));
     }
     sections.push(("voice", voice_rows(s, p)));
+    sections.push(("loudness", loudness_row(s, p)));
     let mut text_block = col().w_full().gap(8.0).child(row().w_full().child(text_field));
     if let Some(w) = text_warning(&s.design.text.text, &code) {
         text_block = text_block.child(kit::notice(p, Tone::Warning, &w).key("design-text-warning"));
@@ -1241,7 +1272,13 @@ mod tests {
 
     #[test]
     fn the_choices_come_back_after_a_restart() {
-        let mut d = DesignState { model: "voxcpm".into(), language: "pl".into(), plain_uk: true, ..Default::default() };
+        let mut d = DesignState {
+            model: "voxcpm".into(),
+            language: "pl".into(),
+            plain_uk: true,
+            loudness: -18.0,
+            ..Default::default()
+        };
         d.picks = [2, 5, 1, 2, 1];
         d.text = TextEdit::new("Dzień dobry");
         d.description = TextEdit::new("a warm voice");
@@ -1249,8 +1286,9 @@ mod tests {
         let mut back = DesignState::default();
         restore(&mut back, &saved);
         assert_eq!(choices(&back), saved);
-        restore(&mut back, &json!({"picks": [99, 1]}));
+        restore(&mut back, &json!({"picks": [99, 1], "loudness": -60}));
         assert_eq!(back.picks[..2], [0, 1]);
+        assert_eq!(back.loudness, LOUDNESS_RANGE.0);
     }
 
     #[test]

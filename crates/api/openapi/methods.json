@@ -4609,6 +4609,13 @@
             "type": "boolean",
             "description": "Ukrainian: HolosTTS reads the text in the new voice with exact word stress",
             "default": true
+          },
+          "loudness": {
+            "type": "number",
+            "description": "LUFS every take is brought to (less where a peak would pass -1 dBFS)",
+            "minimum": -40,
+            "maximum": -10,
+            "default": -23
           }
         },
         "required": [
