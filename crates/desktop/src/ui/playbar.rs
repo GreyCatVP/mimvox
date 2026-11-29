@@ -43,6 +43,8 @@ pub struct Now {
     pub loaded: Option<f32>,
     /// The audio player's id of this track (reports about another one are ignored).
     track: u64,
+    /// The video this sound belongs to: its picture can show over the bar.
+    pub video: Option<PathBuf>,
 }
 
 pub struct PlaybarState {
@@ -56,6 +58,8 @@ pub struct PlaybarState {
     pub looped: bool,
     pub speed: f32,
     pub speed_menu: bool,
+    /// The picture of a video is hidden: only its sound plays.
+    pub hide_video: bool,
 }
 
 impl Default for PlaybarState {
@@ -68,6 +72,7 @@ impl Default for PlaybarState {
             looped: false,
             speed: 1.0,
             speed_menu: false,
+            hide_video: false,
         }
     }
 }
@@ -107,6 +112,7 @@ fn start(s: &mut AppState, path: &Path, title: String, what: String, source: Sou
         live,
         loaded: None,
         track,
+        video: None,
     });
     s.playbar.watch = Some((track, shell::clock_now(s) + STALL_S));
     jump(track, 0.0, len_s);
@@ -118,6 +124,11 @@ const STALL_S: f64 = 1.5;
 
 pub fn settle(s: &mut AppState, tx: &mut rune::Tx) -> bool {
     glide(s, tx);
+    let n = s.playbar.now.as_ref();
+    PLAYING.store(n.is_some_and(|n| n.status == Status::Playing), Relaxed);
+    SPEED.store(s.playbar.speed.to_bits(), Relaxed);
+    let show = !s.playbar.hide_video && !s.shell.scripted();
+    super::video::follow(n.filter(|_| show).and_then(|n| n.video.as_deref().map(|v| (v, n.track))));
     let Some((track, due)) = s.playbar.watch else { return false };
     let now = shell::clock_now(s);
     if now < due {
@@ -523,6 +534,26 @@ fn heard() -> Option<Heard> {
     FEED.heard()
 }
 
+static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static SPEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// Any thread: where `track` is now, for a video's picture to follow.
+pub(super) fn position(track: u64) -> Option<f32> {
+    let h = heard().filter(|h| h.track == track)?;
+    if !PLAYING.load(Relaxed) {
+        return Some(h.pos_s);
+    }
+    let speed = f32::from_bits(SPEED.load(Relaxed));
+    Some((h.pos_s + h.at.elapsed().as_secs_f32().min(1.0) * speed).min(h.len_s.max(h.pos_s)))
+}
+
+/// The sound now playing is that of `video`.
+pub fn set_video(s: &mut AppState, path: &Path, video: Option<PathBuf>) {
+    if let Some(n) = s.playbar.now.as_mut().filter(|n| n.path == path) {
+        n.video = video;
+    }
+}
+
 /// The longest the knob runs on by itself after the audio thread's last report: past it the sound has stalled.
 const AHEAD_S: f32 = 0.25;
 /// How far the knob may run ahead of the audio clock while it takes up a difference.
@@ -784,6 +815,20 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .child(text(speed_label(speed)).font(ty::NUM).color(if speed != 1.0 { p.accent } else { p.text }))
         .child(icon_el(&icons::CHEVRON_DOWN, 11.0, p.text_dim));
     let close = round_button(p, "pb-close", &icons::CLOSE, "Close the player", false, stop);
+    let shown = !s.playbar.hide_video;
+    let video = n.video.is_some().then(|| {
+        round_button(
+            p,
+            "pb-video",
+            &icons::VIDEO,
+            if shown { "Hide the video" } else { "Show the video" },
+            shown,
+            |s| {
+                s.playbar.hide_video = !s.playbar.hide_video;
+            },
+        )
+        .checked(shown)
+    });
     // instant_changes: animating each position move with the layout springs kept the window (and its blurs)
     // redrawing at the display's full rate while anything played.
     let bar = row()
@@ -809,6 +854,7 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .child(text(clock(n.pos_s)).font(ty::NUM).color(p.text_dim))
         .child(seek_bar(p, n, native))
         .child(text(total).font(ty::NUM).color(p.text_dim).min_w(24.0))
+        .children(video)
         .child(loop_b)
         .child(chip)
         .child(close);
@@ -966,6 +1012,38 @@ fn loading_bar(p: Palette, loaded: Option<f32>, track: f32, knob: f32) -> El {
 }
 
 pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
+    let video = video_panel(s, p);
+    match speed_menu(s, p) {
+        Some(layer) => Some(layer.children(video)),
+        None => video,
+    }
+}
+
+/// The video's picture over the bar's right end, while its sound plays and it is not hidden.
+fn video_panel(s: &AppState, p: Palette) -> Option<El> {
+    s.playbar.now.as_ref().filter(|n| n.video.is_some() && !s.playbar.hide_video)?;
+    let pixels = super::video::pixels()?;
+    let (w, h) = (super::video::W as f32 * 0.6, super::video::H as f32 * 0.6);
+    let hide = round_button(p, "pb-video-hide", &icons::CLOSE, "Hide the video (the sound plays on)", false, |s| {
+        s.playbar.hide_video = true;
+    })
+    .fill(Color::BLACK.alpha(0.45))
+    .absolute(w - 38.0, 6.0);
+    Some(
+        el().key("pb-video-panel")
+            .size(w, h)
+            .radius(radius::CARD)
+            .fill(Color::BLACK)
+            .pixels_fit(&pixels, rune::SurfaceFit::Fit)
+            .border_gradient(1.0, p.rim_top, p.rim_bottom)
+            .shadow(14.0, 40.0, p.shadow)
+            .anchored("pb-video", Side::Top, Align::End, 10.0)
+            .transition(rune::Transition::scale(0.98))
+            .child(hide),
+    )
+}
+
+fn speed_menu(s: &AppState, p: Palette) -> Option<El> {
     if !s.playbar.speed_menu || s.playbar.now.is_none() {
         return None;
     }
@@ -1042,6 +1120,7 @@ pub fn scene_now(
         live: false,
         loaded: None,
         track: 0,
+        video: None,
     });
 }
 

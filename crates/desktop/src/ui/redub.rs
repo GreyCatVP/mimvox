@@ -1,6 +1,6 @@
 use super::components::{
-    Button, Tone, accent_glass, badge, empty_state, glass_card, icon_button, icon_el, icons, progress_bar,
-    section_panel, segmented_help, status_dot, well,
+    Button, Tone, accent_glass, badge, empty_state, glass_card, icon_button, icon_button_if, icon_el, icons,
+    progress_bar, section_panel, segmented_help, status_dot, well,
 };
 use super::formats;
 use super::lang;
@@ -1301,12 +1301,15 @@ pub(crate) fn play_result(s: &mut AppState, id: u64) {
     }
     let Some(r) = s.redub.history.iter().find(|r| r.id == id) else { return };
     let (path, name) = (r.play.clone(), r.name.clone());
-    toggle_play(s, &path, name, "Redub · result");
+    let video = r.video.clone();
+    toggle_play(s, &path, name, "Redub · result", video);
 }
 
-fn toggle_play(s: &mut AppState, path: &Path, title: String, what: &str) {
-    if let Err(e) = playbar::toggle(s, path, title, what, playbar::Source::Redub) {
-        shell::toast(s, Tone::Danger, e);
+/// `video`: the video the sound belongs to, whose picture can show over the player.
+fn toggle_play(s: &mut AppState, path: &Path, title: String, what: &str, video: Option<PathBuf>) {
+    match playbar::toggle(s, path, title, what, playbar::Source::Redub) {
+        Ok(()) => playbar::set_video(s, path, video),
+        Err(e) => shell::toast(s, Tone::Danger, e),
     }
 }
 
@@ -1571,6 +1574,7 @@ fn on_done(s: &mut AppState, done: RedubDone) {
 
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = apply_times(&mut s.redub);
+    photos::settle(s, PHOTOS);
 
     if !s.shell.scripted() {
         if !s.redub.prefs_loaded {
@@ -1804,6 +1808,7 @@ fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
         Some(path) => {
             let on = playbar::playing(s, &path);
             let name = f.name.clone();
+            let video = source_is_video(&s.redub).then(|| f.path.clone());
             let b = el()
                 .key("play-original")
                 .role("button")
@@ -1815,7 +1820,9 @@ fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
                 .hover(rune::Color::WHITE.alpha(0.1))
                 .focusable(true)
                 .motion(motion::UI)
-                .on_press(move |s: &mut AppState| toggle_play(s, &path, name.clone(), "Redub · original"))
+                .on_press(move |s: &mut AppState| {
+                    toggle_play(s, &path, name.clone(), "Redub · original", video.clone())
+                })
                 .child(icon_el(if on { &icons::PAUSE } else { &icons::PLAY }, 16.0, p.on_accent));
             accent_glass(p, b)
         }
@@ -1829,8 +1836,7 @@ fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
         .opacity(0.4),
     };
     let meta_color = if tone == Tone::Danger { p.bad } else { p.text_faint };
-    let change =
-        Button::new("Change…").ghost().small().key("change-file").disabled(busy).on_press(choose_file).build(p);
+    let change = icon_button_if(p, "change-file", &icons::FOLDER, "Choose another file", !busy, choose_file);
     let remove = icon_button(p, "remove-file", &icons::CLOSE, "Remove the file", clear_file).opacity(if busy {
         0.4
     } else {
@@ -2279,7 +2285,8 @@ fn subtitles_only_block(s: &AppState, p: Palette) -> El {
             options = options.child(el().w_full().pb(6.0).child(transcription_choices(s, p, false)));
         }
         options = options.child(subtitle_position(s, p));
-        options = options.children(photos::block(p, PHOTOS, &r.photos, source_duration(s)));
+        let without = if source_is_video(r) { "Video" } else { "Black" };
+        options = options.children(photos::block(p, PHOTOS, &r.photos, source_duration(s), without));
     }
     c = c.child(options);
     if !r.segments.is_empty() {
@@ -2431,17 +2438,20 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
         .child(field);
     let stamp = if timed {
         let ok = typed_times(g).is_some();
-        let field = |j: usize| {
+        let field = |j: usize, help: &str| {
             let t = &g.times[j];
             well(p)
                 .key(format!("seg-time-{j}-{key}"))
-                .w_full()
+                .w(70.0)
                 .px(8.0)
-                .py(3.0)
+                .py(4.0)
                 .border(1.0, if t.focused { p.accent.alpha(0.8) } else { p.well_rim })
+                .help(help.to_owned())
                 .child(
                     text_input(t, ty::NUM)
                         .key(format!("seg-time-in-{j}-{key}"))
+                        .label(help.to_owned())
+                        .single_line()
                         .w_full()
                         .color(if ok { p.text_dim } else { p.warn })
                         .caret(p.accent, p.accent.alpha(0.3))
@@ -2451,7 +2461,13 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
                         })),
                 )
         };
-        col().w(96.0).gap(4.0).child(field(0)).child(field(1))
+        row()
+            .key(format!("seg-times-{key}"))
+            .gap(4.0)
+            .center_y()
+            .child(field(0, "When this line starts"))
+            .child(icon_el(&icons::ARROW_RIGHT, 14.0, p.text_faint))
+            .child(field(1, "When this line ends"))
     } else {
         col()
             .w(84.0)
@@ -2464,7 +2480,8 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
         remove_segment(s, key)
     })
     .opacity(if busy { 0.4 } else { 1.0 });
-    let mut line = row().key(format!("seg-{key}")).w_full().gap(10.0).items_start().child(stamp);
+    let line = row().key(format!("seg-{key}")).w_full().gap(10.0);
+    let mut line = if timed { line.center_y() } else { line.items_start() }.child(stamp);
     if with_source {
         let src = if g.source.is_empty() { "(no original text)".to_owned() } else { g.source.clone() };
         line = line.child(
@@ -2481,7 +2498,7 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
                 .child(text(src).font(ty::BODY).color(p.text_dim).wrap()),
         );
     }
-    line.child(well_).child(del.mt(4.0))
+    line.child(well_).child(if timed { del } else { del.mt(4.0) })
 }
 
 fn open_reveal(p: Palette, id: u64, tag: &str, r: &Redub) -> (El, El) {
@@ -2516,7 +2533,7 @@ fn ab_buttons(s: &AppState, p: Palette, r: &Redub, tag: &str) -> El {
         let (name, what) = (r.name.clone(), if lead { "Redub · result" } else { "Redub · original" });
         match path {
             Some(_) if lead => b.on_press(move |s| play_result(s, id)).build(p),
-            Some(path) => b.on_press(move |s| toggle_play(s, &path, name.clone(), what)).build(p),
+            Some(path) => b.on_press(move |s| toggle_play(s, &path, name.clone(), what, None)).build(p),
             None => b.disabled(true).build(p),
         }
     };

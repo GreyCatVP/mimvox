@@ -446,6 +446,7 @@ fn cancel_video(s: &mut AppState) {
 
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = false;
+    photos::settle(s, PHOTOS);
     if !s.formats.settings_read && !s.shell.scripted() {
         read_settings(s);
         changed = true;
@@ -730,7 +731,7 @@ fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
     if m.video.is_some() {
         return block;
     }
-    block.children(photos::block(p, PHOTOS, &f.photos, m.duration_s))
+    block.children(photos::block(p, PHOTOS, &f.photos, m.duration_s, "Black"))
 }
 
 fn progress_body(p: Palette, run: &VideoRun) -> Vec<El> {

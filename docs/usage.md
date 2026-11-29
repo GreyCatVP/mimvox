@@ -234,6 +234,9 @@ buttons, and messages pop up just above it.
 ![The player bar under Speak](screenshots/usage-player.png)
 
 - **Play / Pause**. The **×** at the right end ends playback and hides the bar.
+- **Video** (only for the sound of a video: Redub's original video or a video result): its picture shows in a small
+  window above the bar's right end, in step with the sound, also after a seek or a speed change. The video button
+  (or the **×** on the picture) hides it, and the sound plays on; press the button again to show it.
 - The **title** of what plays (the start of the text, the file name, the clip) and where it comes from
   (*Speak · result*, *Redub · original*, *Voices · My voice*, *Record*).
 - The **time** played and the total, with a **seek bar**: click or drag anywhere on it to jump. With the seek bar
@@ -852,7 +855,7 @@ The same menu also makes a **video** of any result (Speak, Redub, Design): MP4, 
 - **Pictures:** a black picture, or **Photos**. Photos change at even intervals (10 photos in a 60 s result: every
   6 s); type another start time (seconds or m:ss) for any photo after the first. Each frame is 1920×1080: the photo
   fills the frame blurred behind it and sits on top at its own shape. Phone photos are turned upright. In the photos'
-  box, drag a photo by its grip (⋮⋮) to another place (the start times stay where they are, so it takes the time of
+  box, each photo shows a small preview; drag a photo by its grip (≡) to another place (the start times stay where they are, so it takes the time of
   its new place), **Replace…** swaps a photo for another file, and **Even starts** spreads typed start times evenly
   again. **Fade in and between photos** (off by default) fades the first photo in from black and each photo into the
   next over 0.6 s.
@@ -1024,7 +1027,7 @@ hours of generation, paused whenever you need the computer. As MP3 that is about
 
 Redub takes an existing audio or video file and says it again in your voice, or puts its words on screen as
 subtitles. Open **Redub**, then drop a file on the drop zone (or anywhere on the window) or press **Choose file…**.
-The file card shows its length and format, with a button to play the original and **Change…** to pick another one.
+The file card shows its length and format, with a button to play the original and a folder button to pick another one.
 
 There are four modes.
 

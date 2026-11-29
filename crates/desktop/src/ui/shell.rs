@@ -156,6 +156,10 @@ impl ShellState {
     }
 }
 
+pub fn image_cache(s: &AppState) -> Option<&rune::ImageCache> {
+    s.shell.icon_cache.as_ref()
+}
+
 /// Decodes before the first frame so the mark never pops in; Rune keeps mip levels, so 512 px stays crisp.
 pub fn setup_icon(s: &mut AppState, waker: rune::Waker) {
     let cache = rune::ImageCache::new(waker);
