@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Redub's settings cannot be opened while a job runs:** *Change* on Transcription, Output and Accent is gone until
+  it ends, and an open popover closes.
+
 * **Redub remembers your work:** the file, the transcript with your edits, its language and the photos come back after
   the app restarts.
 * **Subtitle times can be edited** in Video with subtitles: each line's start and end are fields (`0:29.4`), and its
