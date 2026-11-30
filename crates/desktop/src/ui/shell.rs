@@ -668,6 +668,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     overlays.extend(super::update::overlay(s, &p));
     overlays.extend(super::settings::overlay(s, &p));
     overlays.extend(super::relocate::overlay(s, &p));
+    overlays.extend(super::record::over_dialog(s, &p));
     overlays.extend(super::train::close_overlay(s, &p));
     overlays.extend(super::formats::overlay(s, p));
     overlays.extend(super::book::voice_overlay(s, p));

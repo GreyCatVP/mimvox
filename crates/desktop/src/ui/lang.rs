@@ -309,7 +309,8 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
     let q = s.langpick.search.text.trim().to_lowercase();
     let cur = current(s, target);
     let opts = options(s, target);
-    let mut list = col().w_full().gap(1.0);
+    // Room for a focused row's ring, which the scrolling list would clip.
+    let mut list = col().w_full().gap(1.0).padding(3.0);
     if q.is_empty() {
         list = list.child(text("Common").font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(4.0).pb(2.0));
         for l in opts.iter().filter(|l| l.common) {

@@ -117,6 +117,14 @@ pub fn scene_language_menu(s: &mut AppState) {
     s.langpick.open = Some((crate::ui::lang::Target::Record, "record-lang-pick".into()));
 }
 
+pub fn scene_other_language(s: &mut AppState) {
+    base(s);
+    s.shell.voices[0].name = "HUYANG".into();
+    s.shell.voices[0].language = "zh".into();
+    s.shell.voices[0].parts = 13;
+    s.record.language = "fr".into();
+}
+
 pub fn scene_new_voice(s: &mut AppState) {
     base(s);
     s.record.for_new = true;

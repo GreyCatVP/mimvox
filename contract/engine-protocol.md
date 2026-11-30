@@ -642,7 +642,9 @@ coverage:
   speech model speaks, remembered as `record_language` in `settings.json`); "Use my own text" offers "Detect" or one
   of them (`text.analyze` `language`). A new voice is made
   in the language that is read; an empty active voice in another language is switched to it (`voices.rename`
-  `language`); one with recordings in another language is kept and a new voice "<name> (<Language>)" is made.
+  `language`); one with recordings in another language is kept ("This is for" defaults to a new voice, named as
+  typed or "My voice (French) #1"), or, when picked and confirmed, recorded over: the first part is saved with
+  `dataset.add` `start_over`.
 
 ### `presets.list`
 `{"language"?}` -> `{"language":"uk","languages":[{"code":"en","name":"English","native":"English"},
@@ -686,7 +688,9 @@ in the order quick, standard, pro.
 Errors: `not_found` (no such file), `bad_request` (unreadable or empty audio).
 
 ### `dataset.add` / `dataset.remove` / `dataset.summary`
-- `dataset.add {"voice_id","part_index","path","expected_s"?}`: reads any audio file (also the audio track of a
+- `dataset.add {"voice_id","part_index","path","expected_s"?,"start_over"?,"language"?}`: with `start_over` the voice
+  first loses everything but its id, name and creation time (recordings, reference clips, media pool, trained model)
+  and takes `language`; then the part is added as usual. Otherwise it reads any audio file (also the audio track of a
   video; so a user can import an existing file as a dataset part instead of recording), trims leading/trailing silence
   (0.25 s kept), normalises loudness (about -20 dBFS active speech, peak at most 0.9), stores mono 16-bit
   `dataset/part<N>.wav` (resampled to 44.1 kHz only above 48 kHz), replaces an older take of that part, refreshes

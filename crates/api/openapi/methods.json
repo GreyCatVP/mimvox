@@ -1392,6 +1392,14 @@
           "expected_s": {
             "type": "number",
             "description": "Estimated reading time, seconds"
+          },
+          "start_over": {
+            "type": "boolean",
+            "description": "First remove the voice's recordings, reference clips, media pool and trained model"
+          },
+          "language": {
+            "type": "string",
+            "description": "With start_over: the voice's new language code"
           }
         },
         "required": [

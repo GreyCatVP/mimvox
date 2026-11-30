@@ -809,11 +809,38 @@ pub fn segmented_help(
     selected: usize,
     on_pick: impl Fn(&mut AppState, usize) + Clone + 'static,
 ) -> El {
-    let mut strip = row().key(key.to_owned()).padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
-        1.0,
-        Color::BLACK.alpha(0.35),
-        p.well_rim,
-    );
+    segmented_sized(p, key, options, helps, selected, 28.0, 3.0, on_pick)
+}
+
+/// [`segmented`] as tall as a text field beside it (34 points), its options filling it.
+pub fn segmented_tall(
+    p: Palette,
+    key: &str,
+    options: &[&str],
+    selected: usize,
+    on_pick: impl Fn(&mut AppState, usize) + Clone + 'static,
+) -> El {
+    segmented_sized(p, key, options, &[], selected, 32.0, 1.0, on_pick)
+}
+
+/// [`segmented`] with options `height` points tall in a well `inset` points wide.
+#[allow(clippy::too_many_arguments)]
+fn segmented_sized(
+    p: Palette,
+    key: &str,
+    options: &[&str],
+    helps: &[&str],
+    selected: usize,
+    height: f32,
+    inset: f32,
+    on_pick: impl Fn(&mut AppState, usize) + Clone + 'static,
+) -> El {
+    let mut strip =
+        row().key(key.to_owned()).center_y().padding(inset).gap(2.0).radius(17.0).fill(p.well).border_gradient(
+            1.0,
+            Color::BLACK.alpha(0.35),
+            p.well_rim,
+        );
     for (i, name) in options.iter().enumerate() {
         let on = i == selected;
         let pick = on_pick.clone();
@@ -823,10 +850,10 @@ pub fn segmented_help(
             .label(*name)
             .checked(on)
             .focusable(true)
-            .h(28.0)
+            .h(height)
             .px(14.0)
             .center()
-            .radius(14.0)
+            .radius(height / 2.0)
             .fill(if on { p.accent.alpha(0.22) } else { Color::TRANSPARENT })
             .border(1.0, if on { p.accent.alpha(0.5) } else { Color::TRANSPARENT })
             .hover(if on { p.accent.alpha(0.28) } else { p.glass_hover })
@@ -852,11 +879,12 @@ pub fn segmented_fill(
     enabled: bool,
     on_pick: impl Fn(&mut AppState, usize) + Clone + 'static,
 ) -> El {
-    let mut strip = row().key(key.to_owned()).w_full().padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
-        1.0,
-        Color::BLACK.alpha(0.35),
-        p.well_rim,
-    );
+    let mut strip =
+        row().key(key.to_owned()).w_full().center_y().padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
+            1.0,
+            Color::BLACK.alpha(0.35),
+            p.well_rim,
+        );
     for (i, name) in options.iter().enumerate() {
         let on = i == selected;
         let mut opt = row()
