@@ -1145,9 +1145,8 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
         ),
         _ => (el().size(10.0, 10.0).radius(5.0).border(1.0, p.text_faint), "Waiting to be read".into()),
     };
-    r = r.child(
-        el().key(format!("book-state{idx}")).size(28.0, 28.0).center().label(help.clone()).help(help).child(mark),
-    );
+    // The mark sits by ▶; read again comes before it, so no gap opens while the book is read.
+    r = r.child(el().size(28.0, 28.0));
     r = r.child(if c.status == "done" && !running && s.book.reread_req.is_none() {
         small_icon(p, format!("book-redo{idx}"), &icons::REFRESH, "Read this chapter again", move |s| {
             reread(s, None, Some(vec![idx]))
@@ -1155,7 +1154,9 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
     } else {
         el().size(28.0, 28.0)
     });
-    r = r.child(el().size(28.0, 28.0));
+    r = r.child(
+        el().key(format!("book-state{idx}")).size(28.0, 28.0).center().label(help.clone()).help(help).child(mark),
+    );
     r = r.child(if c.status == "done" {
         let playing = chapter_playing(s, idx);
         let btn = el()
