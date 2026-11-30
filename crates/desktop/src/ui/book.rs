@@ -1040,6 +1040,64 @@ fn book_row<'a>(s: &'a AppState, c: &DraftChapter) -> Option<(&'a BookSummary, &
     Some((b, b.chapter_list.iter().find(|r| r.index as usize == at)?))
 }
 
+/// A book read from the draft's file before: the draft goes on with it rather than making another.
+fn same_file_book(s: &AppState) -> Option<String> {
+    let d = s.book.draft.as_ref().filter(|d| d.book_id.is_none())?;
+    let path = d.file.path.to_str()?;
+    s.book
+        .recent
+        .iter()
+        .filter(|b| b.source.as_deref() == Some(path))
+        .max_by(|a, b| a.id.cmp(&b.id))
+        .map(|b| b.id.clone())
+}
+
+/// Draft, In progress or Finished: the book the draft sets up, as far as it is read.
+fn draft_status(s: &AppState) -> (&'static str, Tone, bool) {
+    let id = s.book.draft.as_ref().and_then(|d| d.book_id.as_deref());
+    let b = id.and_then(|id| s.book.project.iter().chain(&s.book.recent).find(|b| b.id == id));
+    match b {
+        Some(b) if b.status == "running" => ("In progress", Tone::Accent, true),
+        Some(b) if b.chapters_done == 0 => ("Draft", Tone::Neutral, false),
+        Some(b) => {
+            let all = s
+                .book
+                .draft
+                .iter()
+                .flat_map(|d| &d.chapters)
+                .filter(|c| c.include)
+                .all(|c| book_row(s, c).is_some_and(|(_, r)| r.status == "done"));
+            if all && b.status == "done" {
+                ("Finished", Tone::Success, false)
+            } else {
+                ("In progress", Tone::Warning, false)
+            }
+        }
+        None => ("Draft", Tone::Neutral, false),
+    }
+}
+
+/// Removes the draft and the book it reads into from the list; the audio files stay.
+fn drop_draft(s: &mut AppState) {
+    if let Some(id) = s.book.draft.as_ref().and_then(|d| d.book_id.clone()) {
+        forget_book(s, &id);
+    }
+    s.book.draft = None;
+    s.book.book_keys.clear();
+    s.book.show_project = false;
+}
+
+/// Takes a chapter out of the draft (the file is not changed).
+fn remove_chapter(s: &mut AppState, i: usize) {
+    commit_rename(s);
+    if let Some(d) = s.book.draft.as_mut()
+        && i < d.chapters.len()
+        && d.chapters.len() > 1
+    {
+        d.chapters.remove(i);
+    }
+}
+
 /// Asks the draft's book for its chapters' texts, to know which draft chapters it holds.
 fn link_book(s: &mut AppState) {
     let Some(id) = s.book.draft.as_ref().and_then(|d| d.book_id.clone()) else { return };
@@ -1076,6 +1134,7 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
     } else {
         el().size(28.0, 28.0)
     });
+    r = r.child(el().size(28.0, 28.0));
     r = r.child(if c.status == "done" {
         let playing = chapter_playing(s, idx);
         let btn = el()
@@ -1465,8 +1524,10 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                     b.project = Some(p);
                 }
             }
-            Err(_) => {
-                if let Some(d) = b.draft.as_mut() {
+            Err(e) => {
+                if e.code == "not_found"
+                    && let Some(d) = b.draft.as_mut()
+                {
                     d.book_id = None;
                 }
                 b.book_keys.clear();
@@ -1807,6 +1868,13 @@ pub fn settle(s: &mut AppState) -> bool {
     if s.book.relink && shell::engine_ready(s) {
         s.book.relink = false;
         link_book(s);
+    }
+    if let Some(id) = same_file_book(s) {
+        if let Some(d) = s.book.draft.as_mut() {
+            d.book_id = Some(id);
+        }
+        link_book(s);
+        changed = true;
     }
     if fetch_kept_cast(s) && s.book.importing.is_none() && shell::engine_ready(s) {
         find_speakers(s);
@@ -2442,6 +2510,13 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
             merge_next(s, i)
         })
     });
+    r = r.child(small_icon(
+        p,
+        format!("book-remove{i}"),
+        &icons::TRASH,
+        "Remove this chapter from the book",
+        move |s| remove_chapter(s, i),
+    ));
     if !c.include {
         r = r.opacity(0.7);
     }
@@ -2946,6 +3021,8 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
     let mut books: Vec<&BookSummary> =
         s.book.recent.iter().map(|b| s.book.project.as_ref().filter(|p| p.id == b.id).unwrap_or(b)).collect();
     books.sort_by_key(|b| !of_active_voice(s, b));
+    let draft_book = s.book.draft.as_ref().and_then(|d| d.book_id.clone());
+    books.retain(|b| Some(&b.id) != draft_book.as_ref());
     for b in books.iter().copied().take(12) {
         let id = b.id.clone();
         let id2 = b.id.clone();
@@ -2991,6 +3068,7 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
     }
     if let Some(d) = s.book.draft.as_ref() {
         let picked = d.chapters.iter().filter(|c| c.include).count();
+        let (word, tone, pulse) = draft_status(s);
         list = list.child(
             row()
                 .key("book-recent-draft")
@@ -3016,14 +3094,23 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
                         .gap(2.0)
                         .child(text(book_title(d)).font(ty::LABEL).color(p.text).truncate())
                         .child(
-                            row().gap(6.0).center_y().child(status_dot(p, Tone::Neutral, false)).child(
-                                text(format!("Draft · {picked} of {} chapters picked", d.chapters.len()))
+                            row().gap(6.0).center_y().child(status_dot(p, tone, pulse)).child(
+                                text(format!("{word} · {picked} of {} chapters picked", d.chapters.len()))
                                     .font(ty::CAPTION)
                                     .color(p.text_faint)
                                     .truncate(),
                             ),
                         ),
-                ),
+                )
+                .children((!pulse).then(|| {
+                    small_icon(
+                        p,
+                        "book-forget-draft".into(),
+                        &icons::TRASH,
+                        "Remove from the list (the audio files stay)",
+                        drop_draft,
+                    )
+                })),
         );
     }
     let books = if books.is_empty() && s.book.draft.is_none() {
@@ -3695,6 +3782,22 @@ mod cast_tests {
             c.include = c.text == "Chapter 1.";
         }
         assert_eq!(read_blocker(&s).as_deref(), Some("The ticked chapters are read: ↻ beside one reads it again."));
+    }
+
+    #[test]
+    fn a_file_read_before_goes_on_in_its_book() {
+        let mut s = state(1, Role::Men);
+        let path = s.book.draft.as_ref().unwrap().file.path.to_str().unwrap().to_owned();
+        s.book.recent[0].source = Some(path);
+        let id = s.book.recent[0].id.clone();
+        assert_eq!(same_file_book(&s), Some(id.clone()));
+        s.book.draft.as_mut().unwrap().book_id = Some(id);
+        assert_eq!(same_file_book(&s), None);
+        let before = s.book.draft.as_ref().unwrap().chapters.len();
+        remove_chapter(&mut s, 0);
+        assert_eq!(s.book.draft.as_ref().unwrap().chapters.len(), before - 1);
+        drop_draft(&mut s);
+        assert!(s.book.draft.is_none());
     }
 
     #[test]
