@@ -239,6 +239,56 @@
       }
     },
     {
+      "name": "book.cast_status",
+      "summary": "Which chapters need no new search",
+      "description": "One answer per chapter given: whether every speech line in it was searched before (in any grouping of the chapters), so book.cast and book.start use the result at once.",
+      "job": false,
+      "events": [],
+      "params": {
+        "type": "object",
+        "required": [
+          "chapters"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "language": {
+            "type": "string"
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ]
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "searched": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    {
       "name": "book.cast_cancel",
       "summary": "Stop finding who speaks",
       "description": "Stops a running book.cast; book.cast_error with code cancelled follows.",

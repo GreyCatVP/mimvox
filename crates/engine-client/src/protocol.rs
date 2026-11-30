@@ -1554,6 +1554,9 @@ pub struct CastVoices {
 pub struct BookCast {
     #[serde(default)]
     pub key: String,
+    /// `fast` | `careful`.
+    #[serde(default)]
+    pub mode: String,
     #[serde(default)]
     pub job: Option<String>,
     #[serde(default)]

@@ -247,6 +247,9 @@ def test_a_part_of_a_book_found_before_needs_no_new_search(data):
     assert book._unsearched(data, [one, three, "Cover"], "uk", "careful") == [three]
     later = {**found, "characters": [{"name": "Ruth", "gender": "f", "lines": 2}], "chapters": [{"roles": {"1": "f"}}]}
     book._save_cast(data, cast.key([three], "uk", "careful"), later, [three])
+    joined = book._cached_cast(data, [one + "\n\n" + two], "uk", "careful")
+    assert joined is not None, "chapters joined keep the speakers found"
+    assert joined["chapters"][0]["roles"] == {"1": "f", "3": "m"}
     whole = book._cached_cast(data, [one, two, three], "uk", "careful")
     assert whole is not None
     assert [c["roles"] for c in whole["chapters"]] == [{"1": "f"}, {"1": "m"}, {"1": "f"}]

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import gc
+import hashlib
 import json
 import logging
 import os
@@ -647,6 +648,21 @@ async def _cast_job(
     finally:
         _CASTING[0] = None
         tts.release_job(job)
+
+
+@method("book.cast_status")
+async def book_cast_status(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+    """``{"chapters": [{"title","text"}], "language", "cast"}`` -> ``{"searched": [bool, ...]}``: which chapters need no
+    new search, one per chapter given (an empty one or one without speech needs none)."""
+    data = config.data_dir(ctx)
+    raw = params.get("chapters")
+    if not isinstance(raw, list):
+        raise EngineError("bad_request", '\'chapters\' must be a list of {"title", "text"}')
+    lang, _ = tts.speech_language(params)
+    mode = _cast_mode(params)
+    texts = [str(c.get("text") or "").strip() if isinstance(c, dict) else "" for c in raw]
+    index = await aio.run_io(_load_index, data, lang, mode)
+    return {"searched": [_chapter_cast(index, t) is not None for t in texts]}
 
 
 @method("book.cast_cancel")
@@ -1316,30 +1332,78 @@ def _cast_path(data: config.DataDir, key: str) -> Path:
     return data.root / "cast" / f"{key}.json"
 
 
-def _chapter_cast_path(data: config.DataDir, text: str, language: str, mode: str) -> Path:
-    return data.root / "cast" / "chapters" / f"{cast.key([text], language, mode)}.json"
+def _index_path(data: config.DataDir, language: str, mode: str) -> Path:
+    return data.root / "cast" / f"lines-{language}-{mode}.json"
+
+
+def _line_keys(paras: list[str], i: int) -> list[str]:
+    """With both neighbours, with one, then alone: a line keeps its result when chapters are joined or split."""
+    prev = paras[i - 1] if i else ""
+    nxt = paras[i + 1] if i + 1 < len(paras) else ""
+
+    def h(*parts: str) -> str:
+        return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:20]
+
+    return [h("c", prev, paras[i], nxt), h("l", prev, paras[i]), h("r", paras[i], nxt), h("p", paras[i])]
+
+
+def _load_index(data: config.DataDir, language: str, mode: str) -> dict[str, Any]:
+    return _read_json(_index_path(data, language, mode)) or {"entries": [], "keys": {}}
 
 
 def _save_cast(data: config.DataDir, key: str, found: dict[str, Any], texts: list[str]) -> None:
-    """The book's result, and each chapter's on its own: a part of the book is read later without a new search."""
+    """The book's result, and each speech line's in an index by its text: any part of the book, joined or split
+    differently, is read later without a new search."""
     path = _cast_path(data, key)
-    (path.parent / "chapters").mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     _write_json(path, found)
     lang, mode = str(found.get("language")), str(found.get("mode"))
-    for text, chapter in zip(texts, found.get("chapters") or [], strict=False):
-        _write_json(_chapter_cast_path(data, text, lang, mode), {"book": key, "chapter": chapter})
+    index = _load_index(data, lang, mode)
+    entries, keys = index["entries"], index["keys"]
+    for text, ch in zip(texts, found.get("chapters") or [], strict=False):
+        paras = cast.paragraphs(text)
+        for i, par in enumerate(paras):
+            if not cast.has_speech(par):
+                continue
+            n = str(i)
+            entries.append(
+                {
+                    "r": (ch.get("roles") or {}).get(n),
+                    "s": (ch.get("speakers") or {}).get(n),
+                    "m": (ch.get("remarks") or {}).get(n),
+                    "b": key,
+                }
+            )
+            *exact, alone = _line_keys(paras, i)
+            for k in exact:
+                keys[k] = len(entries) - 1
+            keys[alone] = len(entries) - 1 if keys.get(alone, len(entries) - 1) == len(entries) - 1 else -1
+    _write_json(_index_path(data, lang, mode), index)
 
 
-def _chapter_cast(data: config.DataDir, text: str, language: str, mode: str) -> dict[str, Any] | None:
-    """A chapter's result from an earlier search; a chapter without speech needs none."""
-    part = _read_json(_chapter_cast_path(data, text, language, mode))
-    if part is None and not any(cast.has_speech(p) for p in cast.paragraphs(text)):
-        part = {"chapter": {"roles": {}, "speakers": {}, "remarks": {}}}
-    return part
+def _chapter_cast(index: dict[str, Any], text: str) -> dict[str, Any] | None:
+    """A chapter's result put together from its lines found before; None while one of them was never searched."""
+    entries, keys = index["entries"], index["keys"]
+    paras = cast.paragraphs(text)
+    chapter: dict[str, dict[str, Any]] = {"roles": {}, "speakers": {}, "remarks": {}}
+    books: Counter[str] = Counter()
+    for i, par in enumerate(paras):
+        if not cast.has_speech(par):
+            continue
+        at = next((keys[k] for k in _line_keys(paras, i) if keys.get(k, -1) >= 0), None)
+        if at is None:
+            return None
+        e = entries[at]
+        books[e["b"]] += 1
+        for field, name in (("r", "roles"), ("s", "speakers"), ("m", "remarks")):
+            if e.get(field) is not None:
+                chapter[name][str(i)] = e[field]
+    return {"book": books.most_common(1)[0][0] if books else None, "chapter": chapter}
 
 
 def _unsearched(data: config.DataDir, texts: list[str], language: str, mode: str) -> list[str]:
-    return [t for t in texts if _chapter_cast(data, t, language, mode) is None]
+    index = _load_index(data, language, mode)
+    return [t for t in texts if _chapter_cast(index, t) is None]
 
 
 def _merged_characters(books: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1358,7 +1422,8 @@ def _cached_cast(data: config.DataDir, texts: list[str], language: str, mode: st
     found = _read_json(_cast_path(data, key))
     if found is not None:
         return found
-    parts = [_chapter_cast(data, text, language, mode) for text in texts]
+    index = _load_index(data, language, mode)
+    parts = [_chapter_cast(index, text) for text in texts]
     if any(p is None for p in parts):
         return None
     keys = Counter(str(p["book"]) for p in parts if p.get("book"))
