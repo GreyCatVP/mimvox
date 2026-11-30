@@ -212,7 +212,11 @@ impl Default for ShellState {
             icon_cache: None,
             toasts: Vec::new(),
             audio_error: None,
-            data_dir: crate::engine::default_data_dir().unwrap_or_else(std::env::temp_dir),
+            data_dir: if cfg!(test) {
+                super::onboarding::data_dir()
+            } else {
+                crate::engine::default_data_dir().unwrap_or_else(std::env::temp_dir)
+            },
             preparing: None,
             warm_for: None,
             warm_req: None,

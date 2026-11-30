@@ -13,6 +13,12 @@ use crate::ui::theme::{self, Palette, radius, ty};
 use crate::ui::voices::kit::{self, BtnKind};
 
 pub fn data_dir() -> PathBuf {
+    // Tests write settings and drafts: never into the user's data folder.
+    if cfg!(test) {
+        return std::env::var_os("MIMVOX_DATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::temp_dir().join(format!("mimvox-test-{}", std::process::id())));
+    }
     crate::engine::default_data_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
