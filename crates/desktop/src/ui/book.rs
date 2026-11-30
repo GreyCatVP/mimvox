@@ -541,7 +541,7 @@ fn cast_voice(s: &AppState, role: Role) -> Option<&str> {
 }
 
 /// The language the book is read in: the active voice's choice, else the one found in the book.
-fn book_language(s: &AppState) -> String {
+pub fn book_language(s: &AppState) -> String {
     match s.book.draft.as_ref().filter(|d| !d.file.language.is_empty()) {
         Some(d) if shell::active_voice(s).is_none() => d.file.language.clone(),
         _ => super::speak::language(s),

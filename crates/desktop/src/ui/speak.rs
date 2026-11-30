@@ -1216,7 +1216,7 @@ fn pick_model(s: &mut AppState, id: &str) {
 }
 
 fn language_row(s: &AppState, p: Palette) -> El {
-    let code = language(s);
+    let code = if s.book.shown { super::book::book_language(s) } else { language(s) };
     let voice = shell::active_voice(s);
     let head = row()
         .key("speak-lang")
