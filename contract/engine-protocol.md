@@ -642,7 +642,8 @@ coverage:
   speech model speaks, remembered as `record_language` in `settings.json`); "Use my own text" offers "Detect" or one
   of them (`text.analyze` `language`). A new voice is made
   in the language that is read; an empty active voice in another language is switched to it (`voices.rename`
-  `language`); one with recordings in another language is kept and a new voice "<name> (<Language>)" is made.
+  `language`); one with recordings in another language is kept, "This is for" offers only a new voice, and that
+  voice gets the name typed or a plain one ("Voice 3").
 
 ### `presets.list`
 `{"language"?}` -> `{"language":"uk","languages":[{"code":"en","name":"English","native":"English"},

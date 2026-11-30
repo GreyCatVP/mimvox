@@ -48,7 +48,8 @@ fn own_language_strip(r: &RecordState, p: Pal) -> El {
 
 fn target_strip(s: &AppState, p: Pal) -> El {
     let r = &s.record;
-    let active = crate::ui::shell::active_voice(s);
+    let kept = super::kept_voice(s);
+    let active = crate::ui::shell::active_voice(s).filter(|_| kept.is_none());
     let new = r.for_new || active.is_none();
     // As tall as the name field, so the field appearing does not push the page down.
     let mut line = row().key("record-for").w_full().min_h(42.0).gap(12.0).center_y().flex_wrap().child(txt(
@@ -72,6 +73,14 @@ fn target_strip(s: &AppState, p: Pal) -> El {
             "Its name, for example \"My voice\"",
             |s: &mut AppState| &mut s.record.new_name,
         )));
+    }
+    if let Some(v) = kept {
+        line = line.child(txt(
+            format!("“{}” keeps its {} recordings.", v.name, crate::ui::lang::name(v.lang())),
+            13.0,
+            400.0,
+            p.text_dim,
+        ));
     }
     line
 }

@@ -1174,10 +1174,16 @@ pub fn set_language(s: &mut AppState, code: &str) {
     }
 }
 
+/// The active voice when it already has recordings in another language than the one read: those go to a new voice.
+pub fn kept_voice(s: &AppState) -> Option<&shell::VoiceInfo> {
+    shell::active_voice(s).filter(|v| v.lang() != s.record.lang() && v.parts > 0)
+}
+
 fn begin_in_language(s: &mut AppState, plan: Plan) {
     let lang = plan.language.clone();
     let active = shell::active_voice(s).cloned();
-    if s.record.for_new || active.is_none() {
+    let kept = active.as_ref().filter(|v| v.lang() != lang && v.parts > 0);
+    if s.record.for_new || active.is_none() || kept.is_some() {
         let typed = s.record.new_name.text.trim().to_owned();
         let name = if !typed.is_empty() {
             typed
@@ -1186,11 +1192,23 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
         } else {
             format!("Voice {}", s.shell.voices.len() + 1)
         };
+        let notice = kept.filter(|_| !s.record.for_new).map(|v| {
+            let text = format!(
+                "Recording into “{name}”, a new {} voice: “{}” keeps its {} recordings.",
+                super::lang::name(&lang),
+                v.name,
+                super::lang::name(v.lang())
+            );
+            (text, Tone::Neutral)
+        });
         s.record.voice_id = None;
         s.record.new_voice_name = Some(name);
         s.record.for_new = false;
         s.record.new_name = TextEdit::default();
         s.record.begin(plan);
+        if notice.is_some() {
+            s.record.notice = notice;
+        }
         return;
     }
     match active {
@@ -1200,20 +1218,6 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
                 info.language = lang.clone();
             }
             s.record.begin(plan);
-        }
-        Some(v) if v.lang() != lang => {
-            s.record.voice_id = None;
-            s.record.new_voice_name = Some(format!("{} ({})", v.name, super::lang::name(&lang)));
-            s.record.begin(plan);
-            s.record.notice = Some((
-                format!(
-                    "Recording into a new voice for {}: “{}” keeps its {} recordings.",
-                    super::lang::name(&lang),
-                    v.name,
-                    super::lang::name(v.lang())
-                ),
-                Tone::Neutral,
-            ));
         }
         _ => s.record.begin(plan),
     }
@@ -1327,4 +1331,58 @@ pub fn settle(s: &mut AppState) -> bool {
         shell::refresh_voices(s);
     }
     changed
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    fn state(parts: u32) -> AppState {
+        let mut s = AppState::default();
+        s.shell.active_voice = Some("huyang".into());
+        s.record.voice_id = Some("huyang".into());
+        s.shell.voices = vec![shell::VoiceInfo {
+            id: "huyang".into(),
+            name: "HUYANG".into(),
+            language: "en".into(),
+            parts,
+            ..Default::default()
+        }];
+        s.record.language = "es".into();
+        s
+    }
+
+    fn plan() -> Plan {
+        Plan {
+            id: "quick".into(),
+            language: "es".into(),
+            title: "Quick".into(),
+            target_minutes: 1.0,
+            trains_rvc: false,
+            parts: vec![PartText { index: 1, title: "Uno".into(), text: "Hola.".into(), est_seconds: 60.0 }],
+        }
+    }
+
+    #[test]
+    fn recordings_in_another_language_start_a_voice_with_a_plain_name() {
+        let mut s = state(3);
+        assert!(kept_voice(&s).is_some());
+        begin_in_language(&mut s, plan());
+        let (method, params, _) = s.record.outbox.last().expect("a voice is created");
+        assert_eq!(
+            (method.as_str(), &params["name"], &params["language"]),
+            ("voices.create", &json!("Voice 2"), &json!("es"))
+        );
+        assert_eq!(s.record.voice_id, None);
+        assert!(s.record.notice.as_ref().is_some_and(|(t, _)| t.contains("“HUYANG” keeps its English recordings")));
+    }
+
+    #[test]
+    fn an_empty_voice_takes_the_reading_language() {
+        let mut s = state(0);
+        assert!(kept_voice(&s).is_none());
+        begin_in_language(&mut s, plan());
+        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.create"));
+        assert_eq!(s.shell.voices[0].language, "es");
+    }
 }
