@@ -893,6 +893,11 @@ fn mid_sentence(label: &str) -> String {
 }
 
 pub fn install_line(s: &AppState, p: Palette, id: &str, what: &str) -> El {
+    install_line_says(s, p, id, what, None)
+}
+
+/// [`install_line`] with its own sentence in place of "<what> needs <component> (<size>)".
+pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: Option<String>) -> El {
     use super::components::Button;
     let Some(c) = component(id) else { return el() };
     let this = s.setup.adding.as_deref() == Some(id) && running(s);
@@ -923,7 +928,7 @@ pub fn install_line(s: &AppState, p: Palette, id: &str, what: &str) -> El {
     let line = if this {
         format!("Installing {}… {:.0}%", c.label, progress(s) * 100.0)
     } else {
-        format!("{what} needs {} ({:.1} GB).", mid_sentence(c.label), c.gb)
+        says.unwrap_or_else(|| format!("{what} needs {} ({:.1} GB).", mid_sentence(c.label), c.gb))
     };
     row()
         .key(format!("install-line-{id}"))

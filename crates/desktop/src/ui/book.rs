@@ -1488,16 +1488,27 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     let speed = s.speak.speed.max(0.5);
     let audio = inc.iter().map(|c| c.est_s).sum::<f32>() / speed;
     let make = audio * guess_rtf(s.speak.quality);
+    let stat = |value: String, what: &str| {
+        col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(2.0)
+            .child(text(value).font(ty::TITLE).color(p.text).truncate())
+            .child(text(what.to_owned()).font(ty::CAPTION).color(p.text_faint).truncate())
+    };
     let totals = row()
         .key("book-totals")
         .w_full()
-        .gap(8.0)
-        .center_y()
-        .flex_wrap()
-        .child(badge(p, &format!("{} of {} chapters", inc.len(), d.chapters.len()), Tone::Accent))
-        .child(badge(p, &format!("{} words", group(words)), Tone::Neutral))
-        .child(badge(p, &format!("about {} of audio", fmt_len(audio)), Tone::Neutral))
-        .child(badge(p, &format!("about {} to make", fmt_len(make)), Tone::Neutral));
+        .gap(16.0)
+        .px(18.0)
+        .py(12.0)
+        .radius(radius::CONTROL)
+        .fill(p.well)
+        .border(1.0, p.well_rim)
+        .child(stat(format!("{} of {}", inc.len(), d.chapters.len()), "chapters"))
+        .child(stat(group(words), "words"))
+        .child(stat(fmt_len(audio), "of audio, about"))
+        .child(stat(fmt_len(make), "to make, about"));
     let list = col()
         .w_full()
         .gap(2.0)
@@ -1572,7 +1583,10 @@ fn cast_view(s: &AppState, p: Palette) -> El {
         return c;
     }
     if !super::setuprun::has(s, "cast") {
-        return c.child(super::setuprun::install_line(s, p, "cast", "Character voices"));
+        let says = "Reading each speaker's lines in their own voice needs a language model that finds who speaks: \
+                    Gemma 4 12B (7.4 GB)."
+            .to_owned();
+        return c.child(super::setuprun::install_line_says(s, p, "cast", "Character voices", Some(says)));
     }
     let mut c = c;
     if b.voices == 2 {

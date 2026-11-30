@@ -366,3 +366,13 @@ def test_a_book_is_detected_among_every_language_the_speech_models_speak(tmp_pat
     got = textimport.text_import(None, {"path": str(book)})
     assert got["language"] == "ja"
     assert {"ja", "en", "uk"} <= seen["among"]
+
+
+def test_the_installed_component_is_reported_even_when_turned_off(tmp_path, monkeypatch):
+    cast.server_path(tmp_path).parent.mkdir(parents=True)
+    cast.server_path(tmp_path).write_bytes(b"x")
+    cast.model_path(tmp_path).parent.mkdir(parents=True)
+    cast.model_path(tmp_path).write_bytes(b"x")
+    monkeypatch.setattr(cast.components, "off", lambda name: name == "cast")
+    assert cast.installed(tmp_path, honour_off=False)
+    assert not cast.installed(tmp_path)
