@@ -1272,7 +1272,7 @@ anything needing ffmpeg answers `not_ready`.
   with `/dev/dri/renderD128`, CQP 23, frames uploaded with `hwupload`) that this ffmpeg has and that encodes a
   1-second 256x144 test (ffmpeg lists encoders the machine has no device for). Probed once per engine process and
   logged; none works: libx264. Quality 23 matched libx264 CRF 20 (SSIM 0.963 on noisy 1080p with NVENC). Redub's
-  burned subtitles and its Video with subtitles mode use the same encoder. A video source that is re-encoded is decoded with
+  burned subtitles and its Add subtitles mode use the same encoder. A video source that is re-encoded is decoded with
   `-hwaccel auto` (the frames come back to memory, so the filters work; without a usable device ffmpeg decodes in
   software).
 - **Video `path`** (`images` are ignored): the same container as `dest` and no subtitles: a plain file copy
@@ -1699,7 +1699,7 @@ importable format, also video) and convert it themselves: the app never has to.
 "voice_match":1.0,"expressiveness":0.8,"quality":"best","speed":1.0,"timing"?:"keep","output_format"?:"wav",
 "output"?:"audio","keep_background"?:false,"subtitles"?:false,"subtitle_position"?:"bottom","result_mode"?:"dub",
 "model"?:"auto"}` -> `{"job"}`
-- `subtitles` (Video with subtitles): `{"path","mode":"subtitles","segments":[{"start","end","text"}],"language"?,
+- `subtitles` (Add subtitles): `{"path","mode":"subtitles","segments":[{"start","end","text"}],"language"?,
   "subtitle_position"?:"bottom","images"?:[{"path","start"?}],"transitions"?:false,"picture"?:"own",
   "output_format"?:"wav"}` -> `{"job"}`. Nothing is spoken and no model is used, only
   ffmpeg: `voice_id` and the other voice, `output`, `keep_background` and `subtitles` parameters are ignored. `segments`
