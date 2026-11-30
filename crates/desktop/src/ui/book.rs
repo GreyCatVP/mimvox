@@ -2623,11 +2623,11 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         .gap(8.0)
         .center_y()
         .child(super::formats::output_chip(s, p, "book-outfmt"));
-    let m4b = kit::checkbox(&p, s.book.m4b, "Also make one M4B audiobook with chapter marks", |s| {
+    let m4b = kit::checkbox(&p, s.book.m4b, "Also make an M4B audiobook", |s| {
         s.book.m4b = !s.book.m4b;
         s.book.settings_dirty = true;
     });
-    let titles = kit::checkbox(&p, s.book.read_titles, "Read each chapter's title first", |s| {
+    let titles = kit::checkbox(&p, s.book.read_titles, "Read chapter titles", |s| {
         s.book.read_titles = !s.book.read_titles;
         s.book.settings_dirty = true;
     });
@@ -2637,19 +2637,19 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         .w_full()
         .pl(2.0)
         .gap(10.0)
-        .child(el().key("book-opt-m4b").w_full().child(m4b))
-        .child(el().key("book-opt-titles").w_full().child(titles));
+        .child(el().key("book-opt-m4b").w_full().help("One file with chapter marks, for audiobook players").child(m4b))
+        .child(
+            el().key("book-opt-titles").w_full().help("Each chapter starts with its title read aloud").child(titles),
+        );
     if super::speak::language(s) == "uk" && super::setuprun::has(s, "ukrainian") && s.speak.exact_stress {
-        let keep = kit::checkbox(&p, s.book.keep_voice, "Closer voice with exact stress (about 4× slower)", |s| {
+        let keep = kit::checkbox(&p, s.book.keep_voice, "Closer voice (4× slower)", |s| {
             s.book.keep_voice = !s.book.keep_voice;
             s.book.settings_dirty = true;
         });
-        opts = opts.child(col().key("book-opt-keep-voice").w_full().gap(4.0).child(keep)
-            .child(text(if s.book.keep_voice {
-                "Each part is passed through the voice converter, so it sounds more like the voice."
-            } else {
-                "Recommended for books: Ukrainian with exact stress at about 20× real time; the voice sounds less like the original."
-            }).font(ty::CAPTION).color(p.text_faint).wrap().pl(34.0)));
+        opts = opts.child(el().key("book-opt-keep-voice").w_full().help(
+            "Ukrainian with exact stress through the voice converter: more like the voice, about 4× slower. Off, a book \
+             is read at about 20× real time and sounds less like the original.",
+        ).child(keep));
     }
     let mut list = col().w_full().gap(6.0);
     let shown = s.book.project.as_ref().map(|b| b.id.as_str());
