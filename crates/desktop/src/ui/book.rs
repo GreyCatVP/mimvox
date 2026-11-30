@@ -763,13 +763,27 @@ fn sample_path(s: &AppState, role: Role) -> Option<PathBuf> {
     sample(s, role).and_then(|t| t.get("path")).and_then(Value::as_str).map(PathBuf::from)
 }
 
+/// What the role's ▶ plays: its generated sample, else the clip its voice speaks from in the book's language.
+fn role_audio(s: &AppState, role: Role) -> Option<PathBuf> {
+    if let Some(path) = sample_path(s, role) {
+        return Some(path);
+    }
+    let v = role_voice(s, role)?;
+    let lang = book_language(s);
+    let file = if v.references.contains(&lang) { format!("reference_{lang}.wav") } else { "reference.wav".into() };
+    Some(super::onboarding::data_dir().join("voices").join(&v.id).join(file))
+}
+
 fn take_playing(s: &AppState, path: &Path) -> bool {
     s.playbar.now.as_ref().is_some_and(|n| n.path == path && n.status == playbar::Status::Playing)
 }
 
 fn play_take(s: &mut AppState, role: Role) {
-    let Some(path) = sample_path(s, role) else { return };
-    let name = format!("New voice · {}", role.id());
+    let Some(path) = role_audio(s, role) else { return };
+    let name = match role_voice(s, role) {
+        Some(v) if sample(s, role).is_none() => v.name.clone(),
+        _ => format!("New voice · {}", role.id()),
+    };
     let what = format!("Book · {}", role.id());
     if let Err(e) = playbar::toggle(s, &path, name, what, playbar::Source::Speak) {
         shell::toast(s, Tone::Danger, e);
@@ -1873,7 +1887,7 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         .center_y()
         .child(text(role.name()).font(ty::LABEL).color(p.text_dim).w(80.0))
         .child(row().grow(1.0).min_w(0.0).child(picker));
-    if let Some(path) = sample_path(s, role) {
+    if let Some(path) = role_audio(s, role) {
         let playing = take_playing(s, &path);
         let btn = el()
             .key(format!("book-role-play-{}", role.id()))
@@ -3122,6 +3136,16 @@ mod cast_tests {
         assert!(!drop_stale_cast(&mut t), "the speakers found stay with the same chapters");
         let old = serde_json::to_vec(&s.book.draft).unwrap();
         assert!(serde_json::from_slice::<Saved>(&old).is_ok(), "a draft saved before still opens");
+    }
+
+    #[test]
+    fn every_role_with_a_voice_can_be_heard() {
+        let mut s = state(3, Role::Men);
+        assert_eq!(role_audio(&s, Role::Women), None);
+        s.book.cast.women = Some(s.shell.voices[0].id.clone());
+        assert!(role_audio(&s, Role::Women).is_some_and(|p| p.ends_with("reference.wav")));
+        s.book.cast.samples.push((Role::Women, json!({"path": "/t/a.wav", "reference": "/t/r.wav"})));
+        assert_eq!(role_audio(&s, Role::Women), Some(PathBuf::from("/t/a.wav")));
     }
 
     #[test]
