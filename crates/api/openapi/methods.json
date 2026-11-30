@@ -5421,6 +5421,10 @@
           "bundle": {
             "type": "string",
             "description": "Absolute path of a voice bundle (.mimvoice) to import instead of the paths"
+          },
+          "into": {
+            "type": "string",
+            "description": "A voice whose reference is replaced, keeping its id"
           }
         }
       },

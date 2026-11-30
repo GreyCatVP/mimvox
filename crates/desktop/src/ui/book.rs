@@ -140,8 +140,6 @@ struct Cast {
     imports: Vec<(u64, Role)>,
     /// `voices.import` requests that add a sample to Your voices as soon as Generate made it.
     adopting: Vec<(u64, Role)>,
-    /// Voices Generate made in this session: a new take for the role replaces its last one.
-    made: Vec<String>,
 }
 
 pub struct BookState {
@@ -922,11 +920,21 @@ fn import_params(title: &str, lang: &str, role: Role, take: &Value) -> Option<Va
     }))
 }
 
-/// Adds a sample Generate made to Your voices, named after the book and the role.
+/// Adds a sample Generate made to Your voices, named after the book and the role; the book's voice for the role, if it
+/// has one, is made anew instead.
 fn adopt_sample(s: &mut AppState, role: Role) {
     let Some(title) = s.book.draft.as_ref().map(book_title) else { return };
     let lang = book_language(s);
-    let Some(params) = sample(s, role).and_then(|t| import_params(&title, &lang, role, t)) else { return };
+    let Some(mut params) = sample(s, role).and_then(|t| import_params(&title, &lang, role, t)) else { return };
+    let old = s
+        .shell
+        .voices
+        .iter()
+        .rev()
+        .find(|v| v.book.as_deref() == Some(title.as_str()) && v.book_role.as_deref() == Some(role.id()));
+    if let Some(old) = old {
+        params["into"] = json!(old.id);
+    }
     if let Some(id) = shell::request(s, "voices.import", params) {
         s.book.cast.adopting.push((id, role));
     }
@@ -1739,21 +1747,11 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
         match result.as_ref().map(|v| v.get("voice").and_then(VoiceInfo::from_json)) {
             Ok(Some(info)) => {
                 let voice = info.id.clone();
-                let old = role_voice(s, role).map(|v| v.id.clone()).filter(|v| s.book.cast.made.contains(v));
-                s.shell.voices.retain(|v| v.id != voice);
-                s.shell.voices.push(info);
-                set_role_voice(s, role, &voice);
-                s.book.cast.made.push(voice);
-                let used = |v: &str| {
-                    [Role::Narrator, Role::Men, Role::Women]
-                        .iter()
-                        .any(|r| role_voice(s, *r).is_some_and(|x| x.id == v))
-                };
-                if let Some(old) = old.filter(|o| !used(o)) {
-                    s.book.cast.made.retain(|v| *v != old);
-                    s.shell.voices.retain(|v| v.id != old);
-                    let _ = shell::request(s, "voices.delete", json!({ "id": old }));
+                match s.shell.voices.iter_mut().find(|v| v.id == voice) {
+                    Some(v) => *v = info,
+                    None => s.shell.voices.push(info),
                 }
+                set_role_voice(s, role, &voice);
                 shell::refresh_voices(s);
             }
             Ok(None) => shell::toast(s, Tone::Danger, "The engine did not return the new voice."),

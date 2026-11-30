@@ -398,6 +398,19 @@ def _atomic_copy(src: Path, dst: Path) -> None:
     tmp.replace(dst)
 
 
+def _replace_reference(data: config.DataDir, vid: str, ref_src: Path | None) -> dict[str, Any]:
+    """A voice made anew from another clip keeps its id, so the books that read with it keep it too."""
+    if ref_src is None:
+        raise EngineError("bad_request", "'into' needs a 'reference_path'")
+    with _LOCK:
+        read_meta(data, vid)
+        y, sr = media.read_audio(ref_src)
+        sf.write(data.reference(vid), y, sr, subtype="PCM_16", format="WAV")
+        for cached in data.voice(vid).glob("reference.*.json"):
+            cached.unlink(missing_ok=True)
+    return {"voice": describe(data, vid)}
+
+
 def import_voice(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     """A failure removes the half-made voice again."""
     data = config.data_dir(ctx)
@@ -422,6 +435,8 @@ def import_voice(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
             raise EngineError("bad_request", "dataset_dir has no part<N> audio files (wav, mp3, m4a, flac, ...)")
     if not (ref_src or parts):
         raise EngineError("bad_request", "give a 'reference_path' and/or a 'dataset_dir' with part<N>.wav files")
+    if params.get("into") not in (None, ""):
+        return _replace_reference(data, str(params["into"]), ref_src)
 
     created = voices_create(
         ctx, {"name": params.get("name"), "preset": params.get("preset"), "language": params.get("language")}

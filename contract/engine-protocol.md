@@ -334,7 +334,8 @@ language, e.g. when the first texts read into a still empty voice are in another
 `not_found` for an unknown id.
 
 ### `voices.import` (existing recordings and model; no retraining)
-`{"name","reference_path"?,"dataset_dir"?,"rvc_model"?,"rvc_index"?,"preset"?,"language"?,"book"?,"book_role"?}` ->
+`{"name","reference_path"?,"dataset_dir"?,"rvc_model"?,"rvc_index"?,"preset"?,"language"?,"book"?,"book_role"?,"into"?}` (`into`: the id
+of a voice whose reference is replaced by `reference_path`, keeping its id) ->
 `{"voice":{...as in list...}}`
 - `book` and `book_role` (`narrator`, `men`, `women`) mark a voice Book made for a book; they are stored in
   `voice.json` and returned by `voices.list` (`null` for other voices), so the app lists such voices apart.

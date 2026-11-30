@@ -374,6 +374,27 @@ def test_a_voice_can_be_made_in_any_language_a_speech_model_speaks(tmp_path, mon
         voices.voices_create(Ctx(), {"name": "Nobody", "language": "xx"})
 
 
+def test_a_voice_made_anew_keeps_its_id(tmp_path):
+    import numpy as np
+    import soundfile as sf
+    from mimvox_engine import voices
+
+    class Ctx:
+        data_dir = str(tmp_path)
+
+    clip = tmp_path / "a.wav"
+    sf.write(clip, np.zeros(16000, dtype=np.float32), 16000)
+    made = voices.import_voice(Ctx(), {"name": "Book · men", "reference_path": str(clip)})["voice"]
+    data = voices.config.data_dir(Ctx())
+    (data.voice(made["id"]) / "reference.omnivoice.json").write_text("{}")
+    sf.write(clip, np.ones(8000, dtype=np.float32) * 0.1, 16000)
+    again = voices.import_voice(Ctx(), {"name": "Book · men", "reference_path": str(clip), "into": made["id"]})["voice"]
+    assert again["id"] == made["id"]
+    assert len(sf.read(data.reference(made["id"]))[0]) == 8000
+    assert not (data.voice(made["id"]) / "reference.omnivoice.json").exists()
+    assert len(list((tmp_path / "voices").iterdir())) == 1
+
+
 def test_a_voice_made_for_a_book_remembers_the_book_and_role(tmp_path):
     from mimvox_engine import voices
 
