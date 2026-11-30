@@ -2159,7 +2159,7 @@ impl Mimvox {
         Ok(self.export_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
     }
 
-    #[tool(description = "Burn subtitles into a video with its own sound (Redub's Add subtitles): \
+    #[tool(description = "Burn subtitles into a video with its own sound (Redub's Subtitle video): \
                           transcribes it (redub.transcribe) unless segments are given, then redub.render mode \
                           subtitles; images put pictures over the sound (fading with transitions). Returns the video's path, a \
                           mimvox://file/ link and the lines used; the video and its sound are saved as a Redub \

@@ -325,7 +325,7 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 | --- | --- |
 | ![Making a new voice from gender, age, pitch and accent](docs/screenshots/design.png) | ![Takes of new voices, one being kept as a voice](docs/screenshots/design-takes.png) |
 
-| Add subtitles | Export as video |
+| Subtitle video | Export as video |
 | --- | --- |
 | ![Subtitles over your photos, each starting at its own time](docs/screenshots/redub-subtitles.png) | ![Export as: a video with subtitles over photos](docs/screenshots/usage-export-video.png) |
 
