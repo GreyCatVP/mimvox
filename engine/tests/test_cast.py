@@ -282,6 +282,13 @@ def test_more_chapters_join_the_book_in_their_place(data):
     assert st["voices"] == {"men": "a", "women": "w"} and st["m4b"] is True
 
 
+def test_settings_change_while_a_book_waits(data):
+    settings = {"voice_id": "v", "language": "uk", "read_titles": True, "output_format": "wav", "m4b": False}
+    b = book._create(data, "Book", None, None, [{"title": "One", "text": "Text.", "words": 1}], settings)
+    book._set_settings(data, b["id"], {"m4b": True})
+    assert book._load(data, b["id"])[0]["settings"]["m4b"] is True
+
+
 @pytest.mark.parametrize(
     ("par", "remarks", "want"),
     [

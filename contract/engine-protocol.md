@@ -1456,7 +1456,8 @@ as in `book.start`; `book.resume` reads the new chapters into its folder (the sp
 when it is read with several voices). `busy` while it is read.
 
 ### `book.resume` / `book.pause` / `book.cancel`
-`book.resume`, `book.reread` and `book.add` take the settings to read on with: `voice_id`, `voices` (the roles given),
+`book.resume`, `book.reread`, `book.add` and `book.settings {"id", ...}` (also while the book is read; an M4B ticked
+then is made when the reading ends) take the settings to read on with: `voice_id`, `voices` (the roles given),
 `cast`, `m4b`, `read_titles` and `exact_stress` replace the book's for the chapters read from then on.
 - `book.resume {"id", ...}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
   with the settings it was started with, from the next unfinished segment (see Resume); a chapter whose segments were

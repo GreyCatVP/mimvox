@@ -771,6 +771,18 @@ async def book_add(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     return {**summary(data, book, state), "settings": book.get("settings"), "chapter_list": _chapter_rows(book, state)}
 
 
+@method("book.settings")
+async def book_settings(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+    """``{"id", ...}`` -> ``{}``: the settings of ``book.add`` for what the book reads from now on, also while it is
+    read (an M4B ticked then is made when the reading ends)."""
+    data = config.data_dir(ctx)
+    bid = str(params.get("id") or "")
+    overrides = await _overrides(data, params)
+    if overrides:
+        await aio.run_io(_set_settings, data, bid, overrides)
+    return {}
+
+
 @method("book.resume")
 async def book_resume(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     data = config.data_dir(ctx)
@@ -1865,7 +1877,8 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[
                 todo = asyncio.Queue(maxsize=2)
                 last_at[0] = time.time()
         m4b = None
-        if book["settings"].get("m4b"):
+        latest = await aio.run_io(_read_json, book_dir(data, bid) / "book.json")  # M4B may be ticked while it reads
+        if (latest or book)["settings"].get("m4b"):
             last_k = len(book["chapters"]) - 1
             ctx.emit("book.progress", {**_progress(book, state, last_k), "stage": "m4b", "stage_pct": 0.0}, job=job)
 

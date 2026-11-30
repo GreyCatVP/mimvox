@@ -1484,6 +1484,59 @@
       }
     },
     {
+      "name": "book.settings",
+      "summary": "Change a book's settings",
+      "description": "Sets voice_id, voices, cast, m4b, read_titles or exact_stress for what the book reads from now on, also while it is read; an M4B ticked then is made when the reading ends.",
+      "job": false,
+      "events": [],
+      "params": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "voice_id": {
+            "type": "string"
+          },
+          "voices": {
+            "type": "object",
+            "properties": {
+              "men": {
+                "type": "string"
+              },
+              "women": {
+                "type": "string"
+              }
+            }
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ]
+          },
+          "m4b": {
+            "type": "boolean"
+          },
+          "read_titles": {
+            "type": "boolean"
+          },
+          "exact_stress": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "book.resume",
       "summary": "Resume a paused, failed or cancelled book",
       "description": "Continues a paused, error, cancelled or new book with its original settings from the next unfinished segment. bad_request for a finished book, busy while a generation runs.",

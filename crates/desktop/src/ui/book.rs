@@ -1175,6 +1175,13 @@ fn settings_now(s: &AppState, params: &mut Value) {
     }
 }
 
+/// Hands the Output choices to the draft's book at once: one being read makes its M4B by the box ticked last.
+fn send_settings(s: &mut AppState) {
+    let Some(id) = linked(s).map(|b| b.id.clone()) else { return };
+    let params = json!({ "id": id, "m4b": s.book.m4b, "read_titles": s.book.read_titles });
+    let _ = shell::request(s, "book.settings", params);
+}
+
 /// A chapter of the draft's book is read and its file is there.
 fn has_files(s: &AppState) -> bool {
     linked(s).is_some_and(|b| b.chapter_list.iter().any(|c| c.path.as_ref().is_some_and(|p| p.is_file())))
@@ -3062,6 +3069,7 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
     let m4b = kit::checkbox(&p, s.book.m4b, "Also make an M4B audiobook", |s| {
         s.book.m4b = !s.book.m4b;
         s.book.settings_dirty = true;
+        send_settings(s);
     });
     let titles = kit::checkbox(&p, s.book.read_titles, "Read chapter titles", |s| {
         s.book.read_titles = !s.book.read_titles;
