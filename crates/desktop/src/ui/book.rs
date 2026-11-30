@@ -383,6 +383,7 @@ fn split_how(how: &str) -> &'static str {
     }
 }
 
+/// The split's note and its button, shown under the totals.
 fn split_line(p: Palette, d: &Draft) -> Option<El> {
     let (how, parts) = d.auto.as_ref()?;
     let (msg, button) = if d.before_split.is_some() {
@@ -416,11 +417,8 @@ fn split_line(p: Palette, d: &Draft) -> Option<El> {
             .w_full()
             .gap(10.0)
             .center_y()
-            .px(10.0)
-            .py(8.0)
-            .radius(super::theme::radius::CONTROL)
-            .fill(p.accent.alpha(0.07))
-            .border(1.0, p.accent.alpha(0.2))
+            .pt(8.0)
+            .border_sides([1.0, 0.0, 0.0, 0.0], p.well_rim)
             .child(text(msg).font(ty::CAPTION).color(p.text_dim).wrap().grow(1.0).min_w(0.0))
             .child(button.build(p)),
     )
@@ -1742,15 +1740,9 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
             .child(text(value).font(ty::TITLE).color(p.text).truncate())
             .child(text(what.to_owned()).font(ty::CAPTION).color(p.text_faint).truncate())
     };
-    let totals = row()
-        .key("book-totals")
+    let stats = row()
         .w_full()
         .gap(16.0)
-        .px(18.0)
-        .py(12.0)
-        .radius(radius::CONTROL)
-        .fill(p.well)
-        .border(1.0, p.well_rim)
         .child(stat(format!("{} of {}", inc.len(), d.chapters.len()), "chapters"))
         .child(stat(group(words), "words"))
         .child(stat(format!("~{}", fmt_len(audio)), "of audio"))
@@ -1758,6 +1750,17 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
             Some(m) => stat(format!("~{}", fmt_len(m)), "to make"),
             None => stat("After chapter 1".to_owned(), "time to make"),
         });
+    let totals = col()
+        .key("book-totals")
+        .w_full()
+        .gap(10.0)
+        .px(18.0)
+        .py(12.0)
+        .radius(radius::CONTROL)
+        .fill(p.well)
+        .border(1.0, p.well_rim)
+        .child(stats)
+        .children(split_line(p, d));
     let list = col()
         .w_full()
         .gap(2.0)
@@ -1803,9 +1806,6 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .child(totals);
     if let Some(w) = f.warnings.first() {
         c = c.child(text(w.clone()).font(ty::CAPTION).color(p.warn).wrap());
-    }
-    if let Some(split) = split_line(p, d) {
-        c = c.child(split);
     }
     c.child(chapter_scroller(p, Some(select_all_row(p, d)), list)).child(cast_view(s, p)).child(bar)
 }
