@@ -681,13 +681,19 @@ fn setup_view(s: &AppState, p: &Palette) -> El {
         Some("cpu") => "Expect many hours without a GPU.".to_string(),
         _ => format!("About {} on an RTX 4070-class GPU.", fmt_dur(epochs as f32 * SECONDS_PER_EPOCH_CUDA)),
     };
+    let book = s.book.running() || super::book::finding_speakers(s);
     out.child(
         col()
             .w_full()
             .items_center()
             .gap(10.0)
             .pt(6.0)
-            .child(kit::big_button(p, "Start training", can_train, start))
+            .child(kit::big_button(p, "Start training", can_train && !book, start))
+            .children(book.then(|| {
+                text("A book is being read and holds the GPU: pause it (Speak, Book) to train.")
+                    .font(ty::CAPTION)
+                    .color(p.warn)
+            }))
             .child(text(est).font(ty::CAPTION).color(p.text_dim))
             .child(text("You can keep using the other screens while it trains.").font(ty::CAPTION).color(p.text_faint)),
     )

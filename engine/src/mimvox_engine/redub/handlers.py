@@ -64,8 +64,11 @@ def _models_not_loading() -> None:
         raise EngineError("not_ready", "the models are loading, or the GPU is in use by a training; try again soon")
 
 
-def _reg_job(ctx: Context, fn: Any, error_event: str = "redub.error", speech_job: bool = False) -> str:
-    """A job that does not use the speech worker (``speech_job=False``) first has it hand its GPU memory back."""
+def _reg_job(
+    ctx: Context, fn: Any, error_event: str = "redub.error", speech_job: bool = False, exclusive: bool = True
+) -> str:
+    """A job that does not use the speech worker (``speech_job=False``) first has it hand its GPU memory back; one that
+    is not ``exclusive`` runs beside a book or a generation (ffmpeg only)."""
 
     async def run(job: str) -> None:
         def finish(event: str, payload: dict[str, Any]) -> None:
@@ -89,7 +92,7 @@ def _reg_job(ctx: Context, fn: Any, error_event: str = "redub.error", speech_job
         finally:
             tts.release_job(job)
 
-    return tts.start_exclusive(ctx, run)
+    return tts.start_exclusive(ctx, run) if exclusive else ctx.start_job(run)
 
 
 @method("redub.probe")
@@ -967,5 +970,5 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
         finally:
             await aio.run_io(shutil.rmtree, workdir, ignore_errors=True)
 
-    # ffmpeg only: the speech worker keeps its GPU memory.
-    return {"job": _reg_job(ctx, work, speech_job=True)}
+    # ffmpeg only: the speech worker keeps its GPU memory, and a book being read goes on.
+    return {"job": _reg_job(ctx, work, speech_job=True, exclusive=False)}
