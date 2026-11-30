@@ -467,6 +467,19 @@ def test_recorded_segments_win_and_custom_starts(tmp_path, clip):
 
 
 @needs_x264
+def test_a_tall_picture_keeps_square_pixels(tmp_path, clip):
+    dest = tmp_path / "tall.mp4"
+    images = [{"path": str(tmp_path / "tall.jpg")}]
+    event, data = export(Ctx(tmp_path), path=str(clip), dest=str(dest), format="mp4", images=images)
+    assert event == "video.done", data
+    shape = ["-select_streams", "v:0", "-show_entries", "stream=width,height,sample_aspect_ratio", "-of", "csv=p=0"]
+    probed = subprocess.run(
+        [str(media.ffprobe_path()), "-v", "error", *shape, str(dest)], capture_output=True, text=True, check=True
+    )
+    assert probed.stdout.strip() == f"{videoexport.WIDTH},{videoexport.HEIGHT},1:1"
+
+
+@needs_x264
 def test_photos_fade_in_and_into_each_other(tmp_path, clip):
     ff("-f", "lavfi", "-i", "color=c=white:s=64x48", "-frames:v", "1", tmp_path / "white.png")
     ff("-f", "lavfi", "-i", "color=c=0x404040:s=64x48", "-frames:v", "1", tmp_path / "gray.png")
