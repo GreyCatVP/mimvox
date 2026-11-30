@@ -969,10 +969,11 @@ async def _warm(
         await aio.run_io(shutil.rmtree, warm_dir, ignore_errors=True)
 
 
-async def release_gpu(ctx: Context) -> None:
-    """Unload the speech models and stop the worker processes for training. Raises ``busy`` during a generation; until
-    :func:`reacquire_gpu` finishes, the models report ``paused`` and ``tts.generate`` answers ``not_ready``."""
-    if _ACTIVE[0] is not None:
+async def release_gpu(ctx: Context, holder: str | None = None) -> None:
+    """Unload the speech models and stop the worker processes for training. Raises ``busy`` during a generation other
+    than ``holder``'s; until :func:`reacquire_gpu` finishes, the models report ``paused`` and ``tts.generate`` answers
+    ``not_ready``."""
+    if _ACTIVE[0] is not None and _ACTIVE[0] != holder:
         raise EngineError("busy", busy_message("a generation is running; wait for it or cancel it before training"))
     _set_status(ctx, tts="paused", rvc="paused")
     for b in backends.all_backends():

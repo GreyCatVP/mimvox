@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from . import accent, aio, backends, config, media, narration, paths, reflang, rvc, speech, tts, voices, zsvc
+from . import accent, aio, backends, cast, config, media, narration, paths, reflang, rvc, speech, tts, voices, zsvc
 from . import audio_util as au
 from .backends import SynthParams
 from .registry import Context, EngineError, method
@@ -38,6 +38,10 @@ M4B_BITRATE = "96k"
 MAX_CHARS = 20_000_000
 WAV_LIMIT = 0xFFFFFFFF - 1024  # a RIFF WAV cannot pass 4 GB: RF64 above that
 HOLDER = "a book is being read; pause it (Speak, Book) to use speech, Redub or training"
+CAST_HOLDER = "the speakers of a book are being found; wait for it or cancel it"
+ROLES = ("men", "women")
+CAST_LIST = 30
+_CASTING: list[str | None] = [None]  # loop thread only: the job of a running book.cast
 MEMORY_RETRY_WAIT_S = (20.0, 60.0, 180.0, 300.0)
 
 _RUNNING: dict[str, str] = {}  # loop thread only
@@ -329,6 +333,15 @@ def _settings(params: dict[str, Any]) -> dict[str, Any]:
     keep_voice = params.get("keep_voice", False)
     if not isinstance(m4b, bool) or not isinstance(titles, bool) or not isinstance(keep_voice, bool):
         raise EngineError("bad_request", "'m4b', 'read_titles' and 'keep_voice' must be true or false")
+    chosen = params.get("voices") or {}
+    if (
+        not isinstance(chosen, dict)
+        or any(k not in ROLES for k in chosen)
+        or any(v is not None and (not isinstance(v, str) or not v) for v in chosen.values())
+    ):
+        raise EngineError("bad_request", '\'voices\' must be {"men"?: voice id, "women"?: voice id}')
+    mode = _cast_mode(params)
+    roles = {r: chosen.get(r) for r in ROLES}
     return {
         "voice_id": voice_id,
         "language": lang,
@@ -344,13 +357,31 @@ def _settings(params: dict[str, Any]) -> dict[str, Any]:
         "m4b": m4b,
         "read_titles": titles,
         "keep_voice": keep_voice,
+        "voices": roles,
+        "cast": mode if any(roles.values()) else None,
     }
 
 
-async def _voice(ctx: Context, data: config.DataDir, st: dict[str, Any]) -> _Voice:
+def _cast_mode(params: dict[str, Any]) -> str:
+    mode = params.get("cast") or "fast"
+    if mode not in cast.MODES:
+        raise EngineError("bad_request", f"'cast' must be one of {', '.join(cast.MODES)}")
+    return str(mode)
+
+
+async def _voices(ctx: Context, data: config.DataDir, st: dict[str, Any]) -> dict[str, _Voice]:
+    """The narrator (the book's voice) and the character voices its settings name."""
+    out = {"narrator": await _voice(ctx, data, st)}
+    for role, vid in (st.get("voices") or {}).items():
+        if vid:
+            out[role] = await _voice(ctx, data, st, vid)
+    return out
+
+
+async def _voice(ctx: Context, data: config.DataDir, st: dict[str, Any], voice_id: str | None = None) -> _Voice:
     lang, backend = tts.speech_language(st)
     tts.check_backend_ready(backend)
-    voice_id = st["voice_id"]
+    voice_id = voice_id or st["voice_id"]
     meta = await aio.run_io(voices.read_meta, data, voice_id)
     out_fmt = await aio.run_io(media.output_format, st)
     voice_match = float(st["voice_match"])
@@ -525,7 +556,10 @@ async def _start_new(ctx: Context, data: config.DataDir, params: dict[str, Any],
     settings = _settings(params)
     chapters = _clean_chapters(params.get("chapters"))
     title = re.sub(r"\s+", " ", str(params.get("title") or "")).strip() or "Book"
-    v = await _voice(ctx, data, settings)
+    if settings["cast"] and not cast.installed(data.root):
+        raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
+    vs = await _voices(ctx, data, settings)
+    v = vs["narrator"]
     if tts.is_busy():
         raise EngineError("busy", tts.busy_message("another generation is running"))
     settings["output_format"] = v.out_fmt
@@ -533,7 +567,7 @@ async def _start_new(ctx: Context, data: config.DataDir, params: dict[str, Any],
     fmt = params.get("format") if isinstance(params.get("format"), str) else None
     book = await aio.run_io(_create, data, title, source, fmt, chapters, settings, ref)
     try:
-        job = _start(ctx, data, book["id"], v)
+        job = _start(ctx, data, book["id"], vs)
     except EngineError:  # another job took the slot while the project was written
         await aio.run_io(shutil.rmtree, book_dir(data, book["id"]), ignore_errors=True)
         raise
@@ -549,6 +583,76 @@ async def _start_new(ctx: Context, data: config.DataDir, params: dict[str, Any],
         **v.choice.fields(),
         **v.ref_fields,
     }
+
+
+def _cast_summary(found: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "mode": found.get("mode"),
+        "narrator": found.get("narrator"),
+        "characters": (found.get("characters") or [])[:CAST_LIST],
+        "lines": found.get("lines"),
+        "voices": found.get("voices"),
+    }
+
+
+@method("book.cast")
+async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+    """Finds who speaks in a book before it is read: the result is kept, and book.start of the same chapters, language
+    and mode uses it."""
+    data = config.data_dir(ctx)
+    chapters = _clean_chapters(params.get("chapters"))
+    lang, _ = tts.speech_language(params)
+    mode = _cast_mode(params)
+    texts = [c["text"] for c in chapters]
+    key = cast.key(texts, lang, mode)
+    found = await aio.run_io(_read_json, _cast_path(data, key))
+    if found is not None:
+        return {"key": key, "job": None, **_cast_summary(found)}
+    if not cast.installed(data.root):
+        raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
+    book = {"settings": {"language": lang, "cast": mode}}
+    job = tts.start_exclusive(
+        ctx, lambda j: _cast_job(ctx, j, data, texts, book, key), "another generation is running", CAST_HOLDER
+    )
+    _CASTING[0] = job
+    return {"key": key, "job": job}
+
+
+async def _cast_job(
+    ctx: Context, job: str, data: config.DataDir, texts: list[str], book: dict[str, Any], key: str
+) -> None:
+    def progress(pct: float) -> None:
+        ctx.emit("book.cast_progress", {"key": key, "pct": round(pct * 100, 1)}, job=job)
+
+    def end(event: str, payload: dict[str, Any]) -> None:
+        _CASTING[0] = None
+        tts.release_job(job)
+        ctx.emit(event, {"key": key, **payload}, job=job)
+
+    try:
+        progress(0.0)
+        found = await _analyze(ctx, data, texts, book, progress, job)
+        await aio.run_io(_save_cast, data, key, found)
+        end("book.cast_done", _cast_summary(found))
+    except asyncio.CancelledError:
+        end("book.cast_error", {"code": "cancelled", "message": "finding the speakers was cancelled"})
+    except EngineError as exc:
+        end("book.cast_error", {"code": exc.code, "message": exc.message})
+    except Exception as exc:
+        log.exception("finding the speakers failed")
+        end("book.cast_error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"})
+    finally:
+        _CASTING[0] = None
+        tts.release_job(job)
+
+
+@method("book.cast_cancel")
+async def book_cast_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+    job = _CASTING[0]
+    if job is None:
+        return {"cancelled": False}
+    ctx.cancel(job)
+    return {"cancelled": True}
 
 
 @method("book.resume")
@@ -569,17 +673,18 @@ async def book_resume(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _resume(ctx: Context, data: config.DataDir, bid: str, book: dict[str, Any]) -> dict[str, Any]:
-    v = await _voice(ctx, data, book["settings"])
-    return {"job": _start(ctx, data, bid, v), **v.choice.fields(), **v.ref_fields}
+    vs = await _voices(ctx, data, book["settings"])
+    v = vs["narrator"]
+    return {"job": _start(ctx, data, bid, vs), **v.choice.fields(), **v.ref_fields}
 
 
-def _start(ctx: Context, data: config.DataDir, bid: str, v: _Voice) -> str:
+def _start(ctx: Context, data: config.DataDir, bid: str, vs: dict[str, _Voice]) -> str:
     """Loop thread, with no await since the busy checks."""
     if bid in _RUNNING:
         raise EngineError("busy", "this book is being read already")
     if bid in _REREADING:
         raise EngineError("busy", "this book is being reread")
-    job = tts.start_exclusive(ctx, lambda j: _run(ctx, j, data, bid, v), "another generation is running", HOLDER)
+    job = tts.start_exclusive(ctx, lambda j: _run(ctx, j, data, bid, vs), "another generation is running", HOLDER)
     _RUNNING[bid] = job
     _STOP.pop(bid, None)
     return job
@@ -780,31 +885,50 @@ def _pcm(x: np.ndarray) -> bytes:
     return (np.clip(x, -1.0, 1.0) * 32767.0).round().astype("<i2").tobytes()
 
 
+Seg = tuple[str, int, str, str]
+
+
 def _prepare_chapter(
-    data: config.DataDir, bid: str, k: int, book: dict[str, Any], state: dict[str, Any], count: Any
-) -> list[tuple[str, int, str]]:
+    data: config.DataDir,
+    bid: str,
+    k: int,
+    book: dict[str, Any],
+    state: dict[str, Any],
+    count: Any,
+    roles: dict[str, str] | None = None,
+) -> list[Seg]:
     with _LOCK:
-        return _prepare_chapter_locked(data, bid, k, book, state, count)
+        return _prepare_chapter_locked(data, bid, k, book, state, count, roles)
 
 
 def _prepare_chapter_locked(
-    data: config.DataDir, bid: str, k: int, book: dict[str, Any], state: dict[str, Any], count: Any
-) -> list[tuple[str, int, str]]:
+    data: config.DataDir,
+    bid: str,
+    k: int,
+    book: dict[str, Any],
+    state: dict[str, Any],
+    count: Any,
+    roles: dict[str, str] | None,
+) -> list[Seg]:
     path = _segs_path(data, bid, k)
     cs = state["chapters"][k]
     saved = _read_json(path)
-    segs: list[tuple[str, int, str]] | None = None
+    segs: list[Seg] | None = None
     if saved and cs.get("status") == "partial":
-        segs = [(str(t), int(p), str(kind)) for t, p, kind in saved.get("segments") or []]
+        segs = [
+            (str(s[0]), int(s[1]), str(s[2]), str(s[3]) if len(s) > 3 else "narrator")
+            for s in saved.get("segments") or []
+        ]
     if not segs:
         ch = book["chapters"][k]
         text = str(ch.get("text") or "")
         title = ch.get("title") if book["settings"].get("read_titles", True) else None
         if title and heading_in_text(str(title), text):
             title = None
-        segs = narration.segments(title, text, count)
+        split = None if roles is None else (lambda j, par: cast.pieces(par, roles.get(str(j), "n")))
+        segs = narration.voiced_segments(title, text, count, split)
         if not segs:
-            segs = [(".", narration.PAUSES["end"], "end")]
+            segs = [(".", narration.PAUSES["end"], "end", "narrator")]
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_json(path, {"segments": [list(s) for s in segs]})
         cs.clear()
@@ -1152,7 +1276,87 @@ def _progress_locked(book: dict[str, Any], state: dict[str, Any], k: int) -> dic
     }
 
 
-async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, v: _Voice) -> None:
+@dataclass
+class _Live:
+    """A voice as a running book uses it: the reference it is spoken from and how it is converted."""
+
+    v: _Voice
+    choice: accent.Choice
+    zs: zsvc.Bound | None
+    index_rate: float
+    synth_ref: str | Path
+    ref_text: str | None
+    pitch: int
+
+
+async def _live(v: _Voice) -> _Live:
+    choice, zs, index_rate = v.choice, v.zs, v.rvc_rate
+    native = await aio.run_io(accent.prepare, choice, v.ref, v.voice_match) if choice.accent == "native-us" else None
+    if choice.accent == "native-us" and native is None:
+        choice = accent.Choice("own", choice.native_voice, "unavailable")
+    if native is None and choice.converter == "zero-shot":
+        zs = None
+    if native is not None:
+        return _Live(v, choice, zs, native.index_rate, native.ref.path, native.ref.text, native.pitch)
+    return _Live(v, choice, zs, index_rate, v.ref, None, 0)
+
+
+def _cast_path(data: config.DataDir, key: str) -> Path:
+    return data.root / "cast" / f"{key}.json"
+
+
+def _save_cast(data: config.DataDir, key: str, found: dict[str, Any]) -> None:
+    path = _cast_path(data, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_json(path, found)
+
+
+def _cast_key(book: dict[str, Any]) -> str:
+    st = book["settings"]
+    return cast.key([str(c.get("text") or "") for c in book["chapters"]], str(st.get("language")), str(st["cast"]))
+
+
+async def _cast_stage(
+    ctx: Context, job: str, data: config.DataDir, bid: str, book: dict[str, Any], state: dict[str, Any]
+) -> list[dict[str, str]]:
+    """Each chapter's speech paragraphs and their roles, found once per book (and kept from book.cast)."""
+    key = _cast_key(book)
+    found = await aio.run_io(_read_json, _cast_path(data, key))
+    if found is None:
+        k = next((k for k, cs in enumerate(state["chapters"]) if cs.get("status") != "done"), 0)
+
+        def progress(pct: float) -> None:
+            ctx.emit(
+                "book.progress",
+                {**_progress(book, state, k), "stage": "cast", "stage_pct": round(pct * 100, 1)},
+                job=job,
+            )
+
+        progress(0.0)
+        found = await _analyze(ctx, data, [str(c.get("text") or "") for c in book["chapters"]], book, progress, job)
+        await aio.run_io(_save_cast, data, key, found)
+    return [dict(ch.get("roles") or {}) for ch in found.get("chapters") or []]
+
+
+async def _analyze(
+    ctx: Context,
+    data: config.DataDir,
+    texts: list[str],
+    book: dict[str, Any],
+    progress: cast.Progress,
+    job: str,
+) -> dict[str, Any]:
+    """The analysis with the speech models out of the GPU's way, loaded again after."""
+    st = book["settings"]
+    await tts.release_gpu(ctx, job)
+    try:
+        return await cast.analyze(data.root, texts, str(st.get("language")), str(st["cast"]), progress)
+    finally:
+        await tts.load_models(ctx)
+
+
+async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[str, _Voice]) -> None:
+    v = vs["narrator"]
     t_start = time.time()
     jobdir = data.tmp / job
     book: dict[str, Any] | None = None
@@ -1168,93 +1372,105 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, v: _Voice
         state["status"], state["error"] = "running", None
         await aio.run_io(_save_state, data, bid, state)
         await aio.run_io(jobdir.mkdir, parents=True, exist_ok=True)
-        choice, zs, index_rate, worker = v.choice, v.zs, v.rvc_rate, v.worker
-        native = (
-            await aio.run_io(accent.prepare, choice, v.ref, v.voice_match) if choice.accent == "native-us" else None
-        )
-        if choice.accent == "native-us" and native is None:
-            choice = accent.Choice("own", choice.native_voice, "unavailable")
-        if native is None and choice.converter == "zero-shot":
-            zs = None
-        synth_ref, ref_text, pitch = (native.ref.path, native.ref.text, native.pitch) if native else (v.ref, None, 0)
-        if native is not None:
-            index_rate = native.index_rate
+        roles = await _cast_stage(ctx, job, data, bid, book, state) if book["settings"].get("cast") else None
+        lives = {name: await _live(vv) for name, vv in vs.items()}
+        choice = lives["narrator"].choice
         await speech.yield_gpu()
         todo_ch = [k for k, cs in enumerate(state["chapters"]) if cs.get("status") != "done"]
         log.info(
-            "book %s (%s): %d of %d chapter(s) to read, %s, accent %s",
+            "book %s (%s): %d of %d chapter(s) to read, %s, accent %s, voices %s",
             bid,
             job,
             len(todo_ch),
             len(book["chapters"]),
             v.lang,
             choice.accent,
+            ", ".join(lives),
         )
-        turn = zs.turn if zs is not None else None
-        todo: asyncio.Queue[tuple[int, int, int, str | None, str, int, str] | None] = asyncio.Queue(maxsize=2)
+        todo: asyncio.Queue[tuple[int, int, int, str | None, str, int, str, str] | None] = asyncio.Queue(maxsize=2)
         last_at = [time.time()]
         session = {"audio_s": 0.0, "elapsed_s": 0.0, "retries": 0}
-        judge = narration.Judge()
+        judges: dict[str, narration.Judge] = {}
         for cs in state["chapters"]:
             for m in cs.get("stats") or []:
                 if m.get("spc") is not None and m.get("kind") != "title":
-                    judge.accept(m)
+                    judges.setdefault(str(m.get("voice") or "narrator"), narration.Judge()).accept(m)
 
-        async def synth(k: int, i: int, seg: str, tag: str = "tts") -> str:
-            async with zsvc.gpu_turn(turn):
+        def who(voice: str) -> tuple[_Live, float, str]:
+            """The voice that reads a segment, its expressiveness, and the judge it is measured against."""
+            if voice in lives:
+                return lives[voice], max(v.temperature, narration.CHARACTER_EXPRESSIVENESS), voice
+            if voice == "expressive":
+                return lives["narrator"], narration.EXPRESSIVE_NARRATOR, voice
+            return lives["narrator"], v.temperature, "narrator"
+
+        async def synth(k: int, i: int, seg: str, voice: str, tag: str = "tts") -> str:
+            lv, temperature, _ = who(voice)
+            async with zsvc.gpu_turn(lv.zs.turn if lv.zs is not None else None):
                 return await v.backend.synthesize(
                     seg,
                     v.lang,
-                    synth_ref,
+                    lv.synth_ref,
                     SynthParams(
                         out_path=jobdir / f"c{k}_s{i}_{tag}.wav",
-                        temperature=v.temperature,
+                        temperature=temperature,
                         quality=v.quality,
                         duration_factor=v.duration_factor,
-                        reference_text=ref_text,
+                        reference_text=lv.ref_text,
                     ),
                 )
 
-        async def convert(k: int, i: int, path: str, tag: str = "") -> str | Path:
-            if zs is not None:
+        async def convert(k: int, i: int, path: str, voice: str, tag: str = "") -> str | Path:
+            lv = who(voice)[0]
+            if lv.zs is not None:
                 dst = jobdir / f"c{k}_s{i}_vc{tag}.wav"
-                await zs.convert(path, dst)
+                await lv.zs.convert(path, dst)
                 return dst
-            if worker is not None:
+            if lv.v.worker is not None:
                 dst = jobdir / f"c{k}_s{i}_rvc{tag}.wav"
-                await worker.convert(path, dst, v.pth, v.idx, index_rate, pitch=pitch)
+                await lv.v.worker.convert(path, dst, lv.v.pth, lv.v.idx, lv.index_rate, pitch=lv.pitch)
                 return dst
             return path
 
         async def produce() -> None:
             for k in todo_ch:
-                segs = await aio.run_io(_prepare_chapter, data, bid, k, book, state, v.backend.count_tokens)
+                parts = None if roles is None else roles[k]
+                segs = await aio.run_io(_prepare_chapter, data, bid, k, book, state, v.backend.count_tokens, parts)
                 start = int(state["chapters"][k].get("segment") or 0)
                 ctx.emit("book.progress", _progress(book, state, k), job=job)
                 for i in range(start, len(segs)):
-                    seg, pause, kind = segs[i]
+                    seg, pause, kind, voice = segs[i]
                     t0 = time.time()
-                    path = await synth(k, i, seg)
+                    path = await synth(k, i, seg, voice)
                     log.info(
-                        "book %s ch %d seg %d/%d (%s): %.2fs", bid, k + 1, i + 1, len(segs), kind, time.time() - t0
+                        "book %s ch %d seg %d/%d (%s, %s): %.2fs",
+                        bid,
+                        k + 1,
+                        i + 1,
+                        len(segs),
+                        kind,
+                        voice,
+                        time.time() - t0,
                     )
-                    await todo.put((k, i, len(segs), path, seg, pause, kind))
+                    await todo.put((k, i, len(segs), path, seg, pause, kind, voice))
                 if start >= len(segs):  # every segment was committed before a stop: only the chapter file is missing
-                    await todo.put((k, len(segs) - 1, len(segs), None, "", 0, ""))
+                    await todo.put((k, len(segs) - 1, len(segs), None, "", 0, "", "narrator"))
             await todo.put(None)
 
-        async def add_segment(k: int, i: int, path: str, seg: str, pause: int, kind: str) -> None:
+        async def add_segment(k: int, i: int, path: str, seg: str, pause: int, kind: str, voice: str) -> None:
             files = [path]
-            src = await convert(k, i, path)
+            src = await convert(k, i, path, voice)
             files.append(src)
             x, m = await aio.run_io(_segment_audio, src, len(seg))
+            judged_by = who(voice)[2]
+            judge = judges.setdefault(judged_by, narration.Judge())
             # a title is read differently on purpose: it neither judges nor is judged
             score, why = judge.deviation(m) if QUALITY_CHECKS and kind != "title" else (0.0, [])
             retried = None
             if score > 1.0:
                 session["retries"] += 1
-                p2 = await synth(k, i, seg, "tts2")
-                s2 = await convert(k, i, p2, "2")
+                p2 = await synth(k, i, seg, voice, "tts2")
+                s2 = await convert(k, i, p2, voice, "2")
                 files += [p2, s2]
                 x2, m2 = await aio.run_io(_segment_audio, s2, len(seg))
                 score2, _why2 = judge.deviation(m2)
@@ -1284,6 +1500,7 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, v: _Voice
             stat = {
                 "i": i,
                 "kind": kind,
+                "voice": judged_by,
                 "pause_ms": pause,
                 "chars": len(seg),
                 "dur": m["dur"],
@@ -1315,9 +1532,9 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, v: _Voice
             )
 
         async def consume() -> None:
-            async for k, i, n, path, seg, pause, kind in aio.queue_items(todo):
+            async for k, i, n, path, seg, pause, kind, voice in aio.queue_items(todo):
                 if path is not None:
-                    await add_segment(k, i, path, seg, pause, kind)
+                    await add_segment(k, i, path, seg, pause, kind, voice)
                 if i == n - 1:
                     # Shielded like the commit; a stop meanwhile takes effect once the chapter is reported.
                     fut = asyncio.ensure_future(aio.run_io(_finish_chapter, data, bid, book, state, k, v.out_fmt))
