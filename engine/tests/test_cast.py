@@ -277,8 +277,9 @@ def test_more_chapters_join_the_book_in_their_place(data):
     assert [c["file"] for c in b2["chapters"]] == ["02 - Two", "01 - One"]
     assert st2["status"] == "paused" and len(st2["chapters"]) == 2
     assert book._add_chapters(data, b["id"], book._clean_chapters(more)) == 0
-    book._reread(data, b["id"], b2, st2, None, [], {"women": "w"})
-    assert book._load(data, b["id"])[0]["settings"]["voices"] == {"men": "a", "women": "w"}
+    book._reread(data, b["id"], b2, st2, {"voices": {"women": "w"}, "keep_voice": True}, [])
+    st = book._load(data, b["id"])[0]["settings"]
+    assert st["voices"] == {"men": "a", "women": "w"} and st["keep_voice"] is True
 
 
 @pytest.mark.parametrize(

@@ -970,7 +970,8 @@ fn resume(s: &mut AppState) {
         shell::toast(s, Tone::Warning, "Wait for Design to finish making a voice.");
         return;
     }
-    let (m, p) = protocol::book_id_request("book.resume", &id);
+    let (m, mut p) = protocol::book_id_request("book.resume", &id);
+    settings_now(s, &mut p);
     match shell::request(s, m, p) {
         Some(r) => s.book.resume_req = Some(r),
         None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
@@ -985,7 +986,10 @@ fn reread(s: &mut AppState, voice: Option<String>, chapters: Option<Vec<u32>>) {
         if book_roles(b).contains(&s.book.voice_role) { s.book.voice_role } else { Role::Narrator }
     });
     let role = role.id();
-    let (m, p) = protocol::book_reread(&id, voice.as_deref().map(|v| (role, v)), chapters.as_deref());
+    let (m, mut p) = protocol::book_reread(&id, voice.as_deref().map(|v| (role, v)), chapters.as_deref());
+    if voice.is_none() {
+        settings_now(s, &mut p);
+    }
     match shell::request(s, m, p) {
         Some(r) => s.book.reread_req = Some(r),
         None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
@@ -1153,6 +1157,26 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
     if !include { r.opacity(0.7) } else { r }
 }
 
+/// The draft's voices and Output choices, for the chapters its book reads from now on (resumed, read again).
+fn settings_now(s: &AppState, params: &mut Value) {
+    if linked(s).is_none() {
+        return;
+    }
+    params["voice_id"] = json!(role_voice(s, Role::Narrator).map(|v| v.id.clone()));
+    if s.book.voices > 1 {
+        params["voices"] = json!({ "men": cast_voice(s, Role::Men), "women": cast_voice(s, Role::Women) });
+        params["cast"] = json!(s.book.cast_mode.as_str());
+    }
+    for (key, on) in [
+        ("keep_voice", s.book.keep_voice),
+        ("m4b", s.book.m4b),
+        ("read_titles", s.book.read_titles),
+        ("exact_stress", s.speak.exact_stress),
+    ] {
+        params[key] = json!(on);
+    }
+}
+
 /// A chapter of the draft's book is read and its file is there.
 fn has_files(s: &AppState) -> bool {
     linked(s).is_some_and(|b| b.chapter_list.iter().any(|c| c.path.as_ref().is_some_and(|p| p.is_file())))
@@ -1203,22 +1227,8 @@ fn read_book(s: &mut AppState) {
         return;
     }
     let voice = role_voice(s, Role::Narrator).map(|v| v.id.clone());
-    let mut params = json!({
-        "id": id,
-        "chapters": chapters,
-        "voice_id": voice,
-        "keep_voice": s.book.keep_voice,
-        "m4b": s.book.m4b,
-        "read_titles": s.book.read_titles,
-        "exact_stress": s.speak.exact_stress,
-    });
-    if s.book.voices > 1 {
-        params["voices"] = json!({
-            "men": cast_voice(s, Role::Men),
-            "women": cast_voice(s, Role::Women),
-        });
-        params["cast"] = json!(s.book.cast_mode.as_str());
-    }
+    let mut params = json!({ "id": id, "chapters": chapters, "voice_id": voice });
+    settings_now(s, &mut params);
     match shell::request(s, "book.add", params) {
         Some(r) => s.book.add_req = Some(r),
         None => shell::toast(s, Tone::Danger, "Could not reach the engine."),

@@ -1461,7 +1461,9 @@ as in `book.start`; `book.resume` reads the new chapters into its folder (the sp
 when it is read with several voices). `busy` while it is read.
 
 ### `book.resume` / `book.pause` / `book.cancel`
-- `book.resume {"id"}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
+`book.resume`, `book.reread` and `book.add` take the settings to read on with: `voice_id`, `voices` (the roles given),
+`cast`, `keep_voice`, `m4b`, `read_titles` and `exact_stress` replace the book's for the chapters read from then on.
+- `book.resume {"id", ...}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
   with the settings it was started with, from the next unfinished segment (see Resume); a chapter whose segments were
   all made before the stop but whose file was not written is finished first (`book.chapter`). `bad_request` for a
   finished book, `busy` as above.
@@ -1484,8 +1486,8 @@ when it is read with several voices). `busy` while it is read.
   and for chapters finished before the engine wrote one).
 - `book.delete {"id"}` -> `{}`: forgets the project (its texts, progress and segment timing); the files in
   `outputs/books` stay. `busy` while it is being read.
-- `book.reread {"id","voice_id"?,"voices"?:{"men"?,"women"?},"chapters"?:[index, ...]}` -> like `book.get` (`voices`
-  changes the voice of men's or women's lines as `voice_id` changes the narrator): reads the listed chapters again (all of
+- `book.reread {"id","voice_id"?,"voices"?:{"men"?,"women"?},"chapters"?:[index, ...], ...}` -> like `book.get`
+  (`voices` changes the voice of men's or women's lines as `voice_id` changes the narrator): reads the listed chapters again (all of
   them when `chapters` is left out; `[]` for none), with `voice_id` from now on when given (`not_found` for a voice
   without a reference). Each listed chapter's file, segment timing, progress and audio are dropped, and so is the M4B.
   The book is then `paused` (`new` when nothing is made), or stays `done` when every chapter is still made;
