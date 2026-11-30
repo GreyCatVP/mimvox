@@ -85,6 +85,10 @@ impl Role {
         }
     }
 
+    fn from_id(id: &str) -> Option<Role> {
+        [Role::Narrator, Role::Men, Role::Women].into_iter().find(|r| r.id() == id)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Role::Narrator => "Narrator",
@@ -1358,6 +1362,54 @@ fn request_list(s: &mut AppState) {
     s.book.listed = true;
 }
 
+/// What `book-draft.json` holds: the draft, and the speakers found and voices picked for it.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Saved {
+    #[serde(flatten)]
+    draft: Draft,
+    #[serde(default)]
+    cast: SavedCast,
+    #[serde(default)]
+    shown: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct SavedCast {
+    asked: u64,
+    found: Option<BookCast>,
+    men: Option<String>,
+    women: Option<String>,
+    samples: Vec<(String, Value)>,
+}
+
+fn saved_cast(c: &Cast) -> SavedCast {
+    SavedCast {
+        asked: c.asked,
+        found: c.found.clone(),
+        men: c.men.clone(),
+        women: c.women.clone(),
+        samples: c.samples.iter().map(|(r, v)| (r.id().to_string(), v.clone())).collect(),
+    }
+}
+
+fn restore_cast(c: &mut Cast, saved: SavedCast) {
+    c.asked = saved.asked;
+    c.found = saved.found;
+    c.men = saved.men;
+    c.women = saved.women;
+    c.samples = saved.samples.into_iter().filter_map(|(r, v)| Some((Role::from_id(&r)?, v))).collect();
+}
+
+fn saved_fingerprint(s: &AppState) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let d = s.book.draft.as_ref()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    fingerprint(d).hash(&mut h);
+    serde_json::to_string(&saved_cast(&s.book.cast)).unwrap_or_default().hash(&mut h);
+    s.book.shown.hash(&mut h);
+    Some(h.finish())
+}
+
 fn draft_path() -> std::path::PathBuf {
     super::onboarding::data_dir().join("book-draft.json")
 }
@@ -1377,23 +1429,25 @@ fn keep_draft(s: &mut AppState) -> bool {
     if !s.book.draft_restored {
         s.book.draft_restored = true;
         if s.book.draft.is_none() {
-            let restored = std::fs::read(draft_path()).ok().and_then(|b| serde_json::from_slice::<Draft>(&b).ok());
-            if let Some(d) = restored {
-                s.book.draft_saved = Some(fingerprint(&d));
-                s.book.draft = Some(d);
+            let restored = std::fs::read(draft_path()).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok());
+            if let Some(saved) = restored {
+                s.book.draft = Some(saved.draft);
+                restore_cast(&mut s.book.cast, saved.cast);
+                s.book.shown = saved.shown;
+                s.book.draft_saved = saved_fingerprint(s);
                 return true;
             }
         }
     }
-    let now = s.book.draft.as_ref().map(fingerprint);
+    let now = saved_fingerprint(s);
     if now == s.book.draft_saved {
         return false;
     }
     s.book.draft_saved = now;
-    let draft = s.book.draft.clone();
+    let saved = s.book.draft.clone().map(|draft| Saved { draft, cast: saved_cast(&s.book.cast), shown: s.book.shown });
     std::thread::spawn(move || {
         let path = draft_path();
-        match draft {
+        match saved {
             Some(d) => {
                 let tmp = path.with_extension("json.tmp");
                 let ok = serde_json::to_vec(&d).ok().is_some_and(|b| std::fs::write(&tmp, b).is_ok());
@@ -3049,6 +3103,25 @@ mod cast_tests {
         on_response(&mut s, 9, &Ok(made));
         assert_eq!(s.book.cast.men.as_deref(), Some("book-men"));
         assert!(s.book.cast.samples.is_empty() && s.book.cast.imports.is_empty());
+    }
+
+    #[test]
+    fn the_speakers_and_picked_voices_come_back_after_a_restart() {
+        let mut s = state(3, Role::Men);
+        take_found(&mut s);
+        s.book.cast.women = Some("pro".into());
+        s.book.cast.samples.push((Role::Men, json!({"path": "/t/a.wav", "reference": "/t/r.wav"})));
+        s.book.shown = true;
+        let saved = Saved { draft: s.book.draft.clone().unwrap(), cast: saved_cast(&s.book.cast), shown: true };
+        let bytes = serde_json::to_vec(&saved).unwrap();
+        let back: Saved = serde_json::from_slice(&bytes).unwrap();
+        let mut t = state(3, Role::Men);
+        restore_cast(&mut t.book.cast, back.cast);
+        assert!(back.shown);
+        assert_eq!(saved_cast(&t.book.cast), saved_cast(&s.book.cast));
+        assert!(!drop_stale_cast(&mut t), "the speakers found stay with the same chapters");
+        let old = serde_json::to_vec(&s.book.draft).unwrap();
+        assert!(serde_json::from_slice::<Saved>(&old).is_ok(), "a draft saved before still opens");
     }
 
     #[test]
