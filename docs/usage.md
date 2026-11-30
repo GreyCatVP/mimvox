@@ -966,7 +966,7 @@ after closing the app.
    book takes to make, which shows once this computer has read its first chapter.
 
    **No chapters, or very long ones?** Many files have no chapter marks Mimvox can see, and a whole novella comes in
-   as one chapter of two hours. Then a line above the list offers **Split automatically**, and **Undo split** puts the
+   as one chapter of two hours. Then the bottom of the totals panel offers **Split automatically**, and **Undo split** puts the
    chapters of the file back (with any renaming or joining done since). It looks at the shape of the text, so it works
    in every language, and splits each chapter longer than about half an hour by the first of these it finds:
    - **chapter titles that are not marked as headings**: lines such as *Chapter 4*, *Розділ IV*, a bare *XII* or *12*,
