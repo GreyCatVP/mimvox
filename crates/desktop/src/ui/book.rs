@@ -125,6 +125,8 @@ struct Cast {
     status_for: u64,
     found: Option<BookCast>,
     error: Option<String>,
+    /// The book's narrator; the voice picked at the top when none is set.
+    narrator: Option<String>,
     men: Option<String>,
     women: Option<String>,
     design: Option<(u64, Role)>,
@@ -554,7 +556,7 @@ fn character_roles(voices: u8, second: Role) -> &'static [Role] {
 
 fn role_voice(s: &AppState, role: Role) -> Option<&VoiceInfo> {
     let id = match role {
-        Role::Narrator => s.shell.active_voice.as_deref(),
+        Role::Narrator => s.book.cast.narrator.as_deref().or(s.shell.active_voice.as_deref()),
         Role::Men => s.book.cast.men.as_deref(),
         Role::Women => s.book.cast.women.as_deref(),
     }?;
@@ -578,10 +580,11 @@ fn used_roles(s: &AppState) -> Vec<Role> {
 /// A book voice made earlier for this book and role (opened again), for a role nobody picked yet.
 fn reuse_book_voices(s: &mut AppState) {
     let Some(title) = s.book.draft.as_ref().map(book_title) else { return };
-    for role in [Role::Men, Role::Women] {
+    for role in [Role::Narrator, Role::Men, Role::Women] {
         let empty = match role {
+            Role::Narrator => s.book.cast.narrator.is_none(),
             Role::Men => s.book.cast.men.is_none(),
-            _ => s.book.cast.women.is_none(),
+            Role::Women => s.book.cast.women.is_none(),
         };
         let found = s
             .shell
@@ -603,24 +606,18 @@ fn cast_voice(s: &AppState, role: Role) -> Option<&str> {
     role_voice(s, role).map(|v| v.id.as_str())
 }
 
-/// The language the book is read in: the active voice's choice, else the one found in the book.
+/// The language the book is read in: its own (found in the file, or picked in Style while Book is shown).
 pub fn book_language(s: &AppState) -> String {
     match s.book.draft.as_ref().filter(|d| !d.file.language.is_empty()) {
-        Some(d) if shell::active_voice(s).is_none() => d.file.language.clone(),
-        _ => super::speak::language(s),
+        Some(d) => d.file.language.clone(),
+        None => super::speak::language(s),
     }
 }
 
 fn set_role_voice(s: &mut AppState, role: Role, id: &str) {
     s.book.cast.samples.retain(|(r, _)| *r != role);
     match role {
-        Role::Narrator => {
-            super::voices::select(s, id);
-            let found = s.book.draft.as_ref().map(|d| d.file.language.clone()).unwrap_or_default();
-            if s.shell.languages.iter().any(|l| l.code == found) {
-                super::speak::set_language(s, &found);
-            }
-        }
+        Role::Narrator => s.book.cast.narrator = Some(id.to_owned()),
         Role::Men => s.book.cast.men = Some(id.to_owned()),
         Role::Women => s.book.cast.women = Some(id.to_owned()),
     }
@@ -930,7 +927,7 @@ fn start(s: &mut AppState) {
     if import_samples(s) {
         return;
     }
-    let (Some(d), Some(voice)) = (s.book.draft.as_ref(), shell::active_voice(s)) else { return };
+    let (Some(d), Some(voice)) = (s.book.draft.as_ref(), role_voice(s, Role::Narrator)) else { return };
     let lang = book_language(s);
     let out = super::formats::output_format(s);
     let title = book_title(d);
@@ -1205,7 +1202,7 @@ fn read_book(s: &mut AppState) {
         resume(s);
         return;
     }
-    let voice = shell::active_voice(s).map(|v| v.id.clone());
+    let voice = role_voice(s, Role::Narrator).map(|v| v.id.clone());
     let mut params = json!({ "id": id, "chapters": chapters, "voice_id": voice });
     if s.book.voices > 1 {
         params["voices"] = json!({
@@ -1781,6 +1778,8 @@ struct Saved {
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SavedCast {
+    #[serde(default)]
+    narrator: Option<String>,
     found: Option<BookCast>,
     men: Option<String>,
     women: Option<String>,
@@ -1789,6 +1788,7 @@ struct SavedCast {
 
 fn saved_cast(c: &Cast) -> SavedCast {
     SavedCast {
+        narrator: c.narrator.clone(),
         found: c.found.clone(),
         men: c.men.clone(),
         women: c.women.clone(),
@@ -1797,6 +1797,7 @@ fn saved_cast(c: &Cast) -> SavedCast {
 }
 
 fn restore_cast(c: &mut Cast, saved: SavedCast) {
+    c.narrator = saved.narrator;
     c.found = saved.found;
     c.men = saved.men;
     c.women = saved.women;
@@ -1873,6 +1874,9 @@ pub fn settle(s: &mut AppState) -> bool {
     if s.book.relink && shell::engine_ready(s) {
         s.book.relink = false;
         link_book(s);
+    }
+    if s.book.cast.narrator.is_none() && s.book.cast.found.is_some() && !s.shell.voices.is_empty() {
+        reuse_book_voices(s);
     }
     if let Some(id) = same_file_book(s) {
         if let Some(d) = s.book.draft.as_mut() {
@@ -2094,7 +2098,7 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .children(d.chapters.iter().enumerate().map(|(i, c)| draft_row(s, p, i, c, i + 1 == d.chapters.len())));
     let linked = linked(s);
     let block = read_blocker(s);
-    let voice = shell::active_voice(s).map(|v| v.name.clone()).unwrap_or_else(|| "no voice".into());
+    let voice = role_voice(s, Role::Narrator).map(|v| v.name.clone()).unwrap_or_else(|| "no voice".into());
     let hint = block.clone().unwrap_or_else(|| {
         if linked.is_some() {
             return "The ticked chapters not read yet are read into the same book and folder".to_owned();
@@ -3824,7 +3828,7 @@ mod cast_tests {
     }
 
     #[test]
-    fn the_book_language_is_used_until_the_narrator_takes_it() {
+    fn the_book_keeps_its_language_and_narrator() {
         let mut s = state(3, Role::Men);
         let first = s.shell.voices[0].id.clone();
         s.shell.active_voice = None;
@@ -3839,8 +3843,10 @@ mod cast_tests {
                 common: true,
             })
             .collect();
+        let active = s.shell.active_voice.clone();
         set_role_voice(&mut s, Role::Narrator, &first);
-        assert_eq!(crate::ui::speak::language(&s), "uk");
+        assert_eq!(s.shell.active_voice, active, "the book's narrator leaves the voice at the top alone");
+        assert_eq!(role_voice(&s, Role::Narrator).map(|v| v.id.as_str()), Some(first.as_str()));
         assert_eq!(book_language(&s), "uk");
     }
 

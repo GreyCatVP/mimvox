@@ -241,6 +241,12 @@ pub fn language(s: &AppState) -> String {
 
 /// The voice's own language is stored as "no choice".
 pub fn set_language(s: &mut AppState, code: &str) {
+    if s.book.shown
+        && let Some(d) = s.book.draft.as_mut()
+    {
+        d.file.language = code.to_owned();
+        return;
+    }
     let Some(v) = shell::active_voice(s).cloned() else { return };
     if code == v.lang() {
         s.speak.languages.remove(&v.id);
