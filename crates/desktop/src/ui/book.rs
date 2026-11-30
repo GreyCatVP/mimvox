@@ -2629,7 +2629,7 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         .gap(10.0)
         .center_y()
         .child(text(role.name()).font(ty::LABEL).color(p.text_dim).w(80.0))
-        .child(row().grow(1.0).min_w(0.0).child(picker));
+        .child(row().grow(1.0).min_w(0.0).gap(10.0).center_y().child(picker).child(role_mismatch(p, role, voice)));
     if let Some(path) = role_audio(s, role) {
         let playing = take_playing(s, &path);
         let btn = el()
@@ -2656,6 +2656,20 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
             .on_press(move |s| generate_role(s, role))
             .build(p),
     )
+}
+
+/// A book voice made for another role than the one it is picked for.
+fn role_mismatch(p: Palette, role: Role, voice: Option<&VoiceInfo>) -> El {
+    let Some(made) = voice.and_then(|v| v.book_role.as_deref()).filter(|r| *r != role.id()) else { return el() };
+    let why = format!("Expected {}, got {made}", role.id());
+    row()
+        .key(format!("book-role-mismatch-{}", role.id()))
+        .gap(6.0)
+        .center_y()
+        .label(why.clone())
+        .help(format!("{why}: this voice was made for the {made} of its book"))
+        .child(icon_el(&icons::ALERT, 14.0, p.warn))
+        .child(text(why).font(ty::CAPTION).color(p.warn))
 }
 
 fn role_menu(s: &AppState, p: Palette, role: Role) -> El {
