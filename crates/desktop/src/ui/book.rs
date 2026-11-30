@@ -1145,15 +1145,12 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
         ),
         _ => (el().size(10.0, 10.0).radius(5.0).border(1.0, p.text_faint), "Waiting to be read".into()),
     };
-    // The mark sits by ▶; read again comes before it, so no gap opens while the book is read.
-    r = r.child(el().size(28.0, 28.0));
-    r = r.child(if c.status == "done" && !running && s.book.reread_req.is_none() {
-        small_icon(p, format!("book-redo{idx}"), &icons::REFRESH, "Read this chapter again", move |s| {
+    // Only what applies is shown: read again once the chapter is read and the book is not being read.
+    if c.status == "done" && !running && s.book.reread_req.is_none() {
+        r = r.child(small_icon(p, format!("book-redo{idx}"), &icons::REFRESH, "Read this chapter again", move |s| {
             reread(s, None, Some(vec![idx]))
-        })
-    } else {
-        el().size(28.0, 28.0)
-    });
+        }));
+    }
     r = r.child(
         el().key(format!("book-state{idx}")).size(28.0, 28.0).center().label(help.clone()).help(help).child(mark),
     );
@@ -1173,7 +1170,7 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
             .child(icon_el(if playing { &icons::PAUSE } else { &icons::PLAY }, 12.0, p.on_accent));
         accent_glass(p, btn)
     } else {
-        el().size(28.0, 28.0)
+        el()
     });
     if !include { r.opacity(0.7) } else { r }
 }
@@ -2756,21 +2753,18 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
                 .help("Speakers found: Gemma has read this chapter, so it needs no new search")
                 .child(icon_el(&icons::BRAIN, 15.0, p.accent))
         } else {
-            el().size(28.0, 28.0)
+            el()
         });
     }
     if let Some((b, row)) = book_row(s, c) {
         return read_cells(s, p, r, b, row, c.include);
     }
-    r = r.child(el().size(28.0, 28.0));
     r = r.child(small_icon(p, format!("book-split{i}"), &SPLIT, "Split this chapter in two", move |s| split(s, i)));
-    r = r.child(if last {
-        el().size(28.0, 28.0)
-    } else {
-        small_icon(p, format!("book-merge{i}"), &MERGE, "Join the next chapter into this one", move |s| {
+    if !last {
+        r = r.child(small_icon(p, format!("book-merge{i}"), &MERGE, "Join the next chapter into this one", move |s| {
             merge_next(s, i)
-        })
-    });
+        }));
+    }
     r = r.child(small_icon(
         p,
         format!("book-remove{i}"),
