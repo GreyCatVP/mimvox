@@ -326,7 +326,25 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
         meta = meta.child(text(format!("{} epochs", info.trained_epochs)).font(ty::CAPTION).color(p.text_dim));
     }
 
-    let info_col = col().grow(1.0).min_w(0.0).gap(6.0).child(title).child(meta);
+    let mut info_col = col().grow(1.0).min_w(0.0).gap(6.0).child(title).child(meta);
+    if info.book.is_some() {
+        // Which lines of its book this voice reads; Book fills its roles by it.
+        const ROLES: [&str; 3] = ["narrator", "men", "women"];
+        let at = ROLES.iter().position(|r| Some(*r) == info.book_role.as_deref()).unwrap_or(0);
+        let rid = id.clone();
+        info_col =
+            info_col.child(row().gap(8.0).center_y().child(text("Reads").font(ty::CAPTION).color(p.text_dim)).child(
+                crate::ui::components::segmented(
+                    *p,
+                    &format!("voice-role-{}", info.id),
+                    &["Narrator", "Men", "Women"],
+                    at,
+                    move |s, i| {
+                        send(s, Tag::Rename, "voices.rename", json!({ "id": rid, "book_role": ROLES[i] }));
+                    },
+                ),
+            ));
+    }
 
     let mut actions = row().key(format!("voice-actions-{}", info.id)).gap(8.0).center_y().instant_changes();
     if renaming.is_some() {

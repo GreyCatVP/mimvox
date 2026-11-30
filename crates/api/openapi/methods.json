@@ -6336,6 +6336,15 @@
           "language": {
             "type": "string",
             "description": "New recording language (ISO 639-1)"
+          },
+          "book_role": {
+            "type": "string",
+            "enum": [
+              "narrator",
+              "men",
+              "women"
+            ],
+            "description": "The role a book voice reads"
           }
         },
         "required": [

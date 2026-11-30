@@ -365,6 +365,11 @@ def test_a_voice_can_be_made_in_any_language_a_speech_model_speaks(tmp_path, mon
     assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "it"
     voices.voices_rename(Ctx(), {"id": made["id"], "language": "en"})
     assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "en"
+    voices.voices_rename(Ctx(), {"id": made["id"], "book_role": "men"})
+    meta = voices.read_meta(voices.config.data_dir(Ctx()), made["id"])
+    assert meta["book_role"] == "men" and meta["name"] == "Narratore"
+    with pytest.raises(EngineError):
+        voices.voices_rename(Ctx(), {"id": made["id"], "book_role": "children"})
     with pytest.raises(EngineError):
         voices.voices_create(Ctx(), {"name": "Nobody", "language": "xx"})
 

@@ -328,7 +328,7 @@ continues (see [Pause and resume](#pause-and-resume)).
 `{"name","preset"?,"language"?}` -> `{"voice":{...as in list...}}` (a new voice has no dataset and no reference;
 `language` defaults to `"en"`, `"auto"` also means `"en"`, an unsupported code is `bad_request`; a voice made from
 media files may get another language the speech model speaks from `media.combine`) ·
-`voices.rename {"id","name"?,"language"?}` -> `{"voice":{...}}` (`name` renames; `language` changes the recording
+`voices.rename {"id","name"?,"language"?,"book_role"?}` (`book_role`: `narrator`, `men` or `women`, the lines a book voice reads) -> `{"voice":{...}}` (`name` renames; `language` changes the recording
 language, e.g. when the first texts read into a still empty voice are in another language; at least one of the two) ·
 `{"id"}` -> `{}` (removes the whole folder). Names are trimmed to 80 characters.
 `not_found` for an unknown id.

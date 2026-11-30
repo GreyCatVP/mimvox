@@ -333,10 +333,15 @@ def voices_create(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
 
 @method("voices.rename")
 def voices_rename(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
-    """``{"id", "name"}`` renames; ``{"id", "language"}`` (name optional) changes the recording language."""
+    """``{"id", "name"}`` renames; ``{"id", "language"}`` (name optional) changes the recording language;
+    ``{"id", "book_role"}`` changes the role a book voice reads (``narrator``, ``men``, ``women``)."""
     data = config.data_dir(ctx)
     vid = params.get("id")
-    name = _clean_name(params) if "name" in params or "language" not in params else None
+    role = params.get("book_role")
+    if role is not None and role not in ("narrator", "men", "women"):
+        raise EngineError("bad_request", "'book_role' must be narrator, men or women")
+    other = "language" in params or role is not None
+    name = _clean_name(params) if "name" in params or not other else None
     language = _clean_language(params) if params.get("language") not in (None, "") else None
     with _LOCK:
         meta = read_meta(data, str(vid))
@@ -344,6 +349,8 @@ def voices_rename(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
             meta["name"] = name
         if language is not None:
             meta["language"] = language
+        if role is not None:
+            meta["book_role"] = role
         _write_json(data.voice(meta["id"]) / "voice.json", meta)
     return {"voice": describe(data, meta["id"])}
 
