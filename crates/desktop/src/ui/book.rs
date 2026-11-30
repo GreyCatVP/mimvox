@@ -473,46 +473,49 @@ fn split(s: &mut AppState, i: usize) {
     d.chapters.splice(i..=i, [first, second]);
 }
 
-fn start_blocker(s: &AppState) -> Option<&'static str> {
+fn start_blocker(s: &AppState) -> Option<String> {
     match &s.shell.engine {
         EngineStatus::Ready { .. } => {}
-        EngineStatus::Idle | EngineStatus::Starting { .. } => return Some("Waiting for the engine to start…"),
-        _ => return Some("The engine is not running. Press Retry above."),
+        EngineStatus::Idle | EngineStatus::Starting { .. } => return Some("Waiting for the engine to start…".into()),
+        _ => return Some("The engine is not running. Press Retry above.".into()),
     }
     if !role_ready(s, Role::Narrator) {
-        return Some("Pick or generate a voice for the narrator.");
+        return Some("Pick or generate a voice for the narrator.".into());
     }
     if s.speak.is_generating() {
-        return Some("Wait for the text being spoken to finish.");
+        return Some("Wait for the text being spoken to finish.".into());
     }
     if super::design::generating(s) {
-        return Some("Wait for Design to finish making a voice.");
+        return Some("Wait for Design to finish making a voice.".into());
     }
     if s.book.running() {
-        return Some("Another book is being read: pause it first.");
+        return Some("Another book is being read: pause it first.".into());
     }
     if s.book.draft.as_ref().is_some_and(|d| !d.chapters.iter().any(|c| c.include)) {
-        return Some("Tick at least one chapter.");
+        return Some("Tick at least one chapter.".into());
     }
     if s.book.cast.design.is_some() || !s.book.cast.imports.is_empty() {
-        return Some("Wait for the voice being made.");
+        return Some("Wait for the voice being made.".into());
     }
     if cast_running(s) {
-        return Some("Wait for finding who speaks to finish, or cancel it.");
+        return Some("Wait for finding who speaks to finish, or cancel it.".into());
     }
     if s.book.voices > 1 {
         if !super::setuprun::has(s, "cast") {
-            return Some("Install Character voices first.");
+            return Some("Install Character voices first.".into());
         }
         if s.book.cast.found.is_none() {
-            return Some("Find who speaks first.");
+            return Some("Find who speaks first.".into());
+        }
+        if let Some(why) = unsearched_note(s) {
+            return Some(why);
         }
         for role in character_roles(s.book.voices, s.book.second) {
             if !role_ready(s, *role) {
                 return Some(if *role == Role::Men {
-                    "Pick a voice for the men's lines."
+                    "Pick a voice for the men's lines.".into()
                 } else {
-                    "Pick a voice for the women's lines."
+                    "Pick a voice for the women's lines.".into()
                 });
             }
         }
@@ -624,12 +627,14 @@ fn included_fingerprints(d: &Draft) -> Vec<u64> {
     d.chapters.iter().filter(|c| c.include).map(chapter_fingerprint).collect()
 }
 
-/// The speakers found cover the chapters picked now: a part of the book found before needs no new search. Not the
-/// language: it settles only after the voices load, and a passing value dropped the speakers found.
-fn cast_covers(s: &AppState) -> bool {
-    let c = &s.book.cast;
-    c.asked_mode == s.book.cast_mode
-        && s.book.draft.as_ref().is_some_and(|d| included_fingerprints(d).iter().all(|f| c.asked.contains(f)))
+/// "10 of 40 chapters…" when chapters picked after the last search have no speakers found.
+fn unsearched_note(s: &AppState) -> Option<String> {
+    let d = s.book.draft.as_ref()?;
+    let picked: Vec<&DraftChapter> = d.chapters.iter().filter(|c| c.include).collect();
+    let todo = picked.iter().filter(|c| !chapter_searched(s, c)).count();
+    (todo > 0).then(|| {
+        format!("{todo} of {} chapters are not analysed yet: press Find who speaks to analyse only them.", picked.len())
+    })
 }
 
 /// The engine keeps each chapter's result: the chapters searched before stay searched.
@@ -653,12 +658,14 @@ pub fn finding_speakers(s: &AppState) -> bool {
     cast_running(s)
 }
 
+/// Only another mode drops the speakers found: chapters not searched yet are searched on their own, and the language
+/// settles only after the voices load (a passing value dropped them).
 fn drop_stale_cast(s: &mut AppState) -> bool {
     let c = &s.book.cast;
     if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
         return false;
     }
-    if cast_covers(s) {
+    if s.book.cast.asked_mode == s.book.cast_mode {
         return false;
     }
     s.book.cast.found = None;
@@ -694,17 +701,19 @@ fn cancel_cast(s: &mut AppState) {
     }
 }
 
-fn generate_blocker(s: &AppState) -> Option<&'static str> {
+fn generate_blocker(s: &AppState) -> Option<String> {
     if s.speak.is_generating() {
-        Some("Generate when the text being spoken is done.")
+        Some("Generate when the text being spoken is done.".into())
     } else if super::design::generating(s) {
-        Some("Generate when Design has made its voice.")
+        Some("Generate when Design has made its voice.".into())
     } else if s.book.running() {
-        Some("A book is being read: pause it to make a voice.")
+        Some("A book is being read: pause it to make a voice.".into())
     } else if super::train::is_training(s) {
-        Some("A voice is training and is using the GPU. Generate when it finishes.")
+        Some("A voice is training and is using the GPU. Generate when it finishes.".into())
     } else if cast_running(s) {
-        Some("Generate when the speakers are found.")
+        Some("Generate when the speakers are found.".into())
+    } else if s.book.voices > 1 {
+        unsearched_note(s)
     } else {
         None
     }
@@ -1718,7 +1727,7 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .children(d.chapters.iter().enumerate().map(|(i, c)| draft_row(s, p, i, c, i + 1 == d.chapters.len())));
     let block = start_blocker(s);
     let voice = shell::active_voice(s).map(|v| v.name.clone()).unwrap_or_else(|| "no voice".into());
-    let hint = block.map(str::to_owned).unwrap_or_else(|| {
+    let hint = block.clone().unwrap_or_else(|| {
         format!(
             "Read by {voice} in {} · saved as {} files, one per chapter",
             super::lang::name(&super::speak::language(s)),
@@ -1852,7 +1861,7 @@ fn find_action(s: &AppState, p: Palette) -> Option<El> {
                 .build(p),
         );
     }
-    if c.found.is_some() {
+    if c.found.is_some() && unsearched_note(s).is_none() {
         return None;
     }
     let none = s.book.draft.as_ref().is_none_or(|d| !d.chapters.iter().any(|c| c.include));
@@ -3274,17 +3283,17 @@ mod cast_tests {
     fn character_voices_need_the_component() {
         let mut s = state(3, Role::Men);
         s.shell.components = Some(vec!["speech".into()]);
-        assert_eq!(start_blocker(&s), Some("Install Character voices first."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Install Character voices first."));
     }
 
     #[test]
     fn two_voices_need_the_speakers_and_the_second_voice() {
         let mut s = state(2, Role::Women);
-        assert_eq!(start_blocker(&s), Some("Find who speaks first."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Find who speaks first."));
         take_found(&mut s);
-        assert_eq!(start_blocker(&s), Some("Pick a voice for the women's lines."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Pick a voice for the women's lines."));
         s.book.cast.men = Some("pro".into());
-        assert_eq!(start_blocker(&s), Some("Pick a voice for the women's lines."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Pick a voice for the women's lines."));
         s.book.cast.women = Some("pro".into());
         assert_eq!(start_blocker(&s), None);
         assert_eq!((cast_voice(&s, Role::Men), cast_voice(&s, Role::Women)), (None, Some("pro")));
@@ -3295,13 +3304,13 @@ mod cast_tests {
         let mut s = state(3, Role::Women);
         take_found(&mut s);
         s.book.cast.women = Some("pro".into());
-        assert_eq!(start_blocker(&s), Some("Pick a voice for the men's lines."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Pick a voice for the men's lines."));
         s.book.cast.men = Some("deleted".into());
-        assert_eq!(start_blocker(&s), Some("Pick a voice for the men's lines."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Pick a voice for the men's lines."));
         s.book.cast.men = Some("me".into());
         assert_eq!(start_blocker(&s), None);
         s.book.cast.job = Some("k".into());
-        assert_eq!(start_blocker(&s), Some("Wait for finding who speaks to finish, or cancel it."));
+        assert_eq!(start_blocker(&s).as_deref(), Some("Wait for finding who speaks to finish, or cancel it."));
     }
 
     #[test]
@@ -3324,8 +3333,13 @@ mod cast_tests {
         toggle_include(&mut s, 0);
         assert!(!drop_stale_cast(&mut s), "nor does picking a chapter again");
         s.book.draft.as_mut().unwrap().chapters[1].text.push_str(" More.");
-        assert!(drop_stale_cast(&mut s));
-        assert!(s.book.cast.found.is_none());
+        assert!(!drop_stale_cast(&mut s), "a chapter not searched yet keeps what was found");
+        let picked = s.book.draft.as_ref().unwrap().chapters.iter().filter(|c| c.include).count();
+        assert_eq!(
+            start_blocker(&s),
+            Some(format!("1 of {picked} chapters are not analysed yet: press Find who speaks to analyse only them."))
+        );
+        assert_eq!(generate_blocker(&s), start_blocker(&s));
         let text = &mut s.book.draft.as_mut().unwrap().chapters[1].text;
         text.truncate(text.len() - 6);
 
