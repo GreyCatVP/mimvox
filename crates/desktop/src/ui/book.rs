@@ -2047,6 +2047,9 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
                 .on_press(|s| choose_file(s, true))
                 .build(p),
         )
+        .children(linked(s).and_then(|b| b.folder.as_ref()).map(|_| {
+            icon_button(p, "book-folder", &icons::FOLDER, "Open the folder with the chapters read", open_folder)
+        }))
         .child(icon_button(p, "book-close", &icons::CLOSE, "Close this file", close));
     let inc: Vec<&DraftChapter> = d.chapters.iter().filter(|c| c.include).collect();
     let words: u32 = inc.iter().map(|c| c.words).sum();
@@ -3409,6 +3412,7 @@ pub fn scene_linked(s: &mut AppState) {
         id: "moby".into(),
         title: "Moby-Dick".into(),
         status: "running".into(),
+        folder: Some(PathBuf::from("/tmp/books/Moby-Dick")),
         chapters: 3,
         chapters_done: 1,
         chapter_list: vec![row(0, "done"), row(1, "partial"), row(2, "waiting")],
