@@ -719,6 +719,8 @@ fn request_design(s: &mut AppState, role: Role) {
         "language": lang,
         "text": sample_text(&lang, d),
         "description": role.description(voices),
+        // HolosTTS's reading goes through the zero-shot converter, which gave the sample a foreign accent.
+        "exact_stress": false,
     });
     match shell::request(s, "voices.design", params) {
         Some(id) => s.book.cast.design = Some((id, role)),
