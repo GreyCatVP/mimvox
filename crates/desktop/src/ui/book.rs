@@ -859,7 +859,14 @@ fn generate_role(s: &mut AppState, role: Role) {
 }
 
 fn request_design(s: &mut AppState, role: Role) {
-    let Some(voices) = s.book.cast.found.as_ref().and_then(|c| c.voices.as_ref()) else { return };
+    // Chapters without dialogue bring no suggested voices: plain ones for each role then.
+    let plain = CastVoices {
+        narrator: "male, middle-aged, low pitch".into(),
+        men: "male, young adult, moderate pitch".into(),
+        women: "female, young adult, moderate pitch".into(),
+    };
+    let found = s.book.cast.found.as_ref().and_then(|c| c.voices.clone());
+    let voices = &found.unwrap_or(plain);
     let Some(d) = s.book.draft.as_ref() else { return };
     let lang = book_language(s);
     let params = json!({
