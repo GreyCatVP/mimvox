@@ -6,7 +6,7 @@
   and the other languages without reading texts, or switching a voice to one, no longer fails with "Unsupported
   language". Opening a book detects its language among all of them too, so a Japanese or Arabic book is no longer
   taken for English.
-* **Redub's fourth mode is called Add subtitles,** so its card fits the narrowest window.
+* **Redub's fourth mode is called Subtitle video,** so its card fits the narrowest window.
 
 ## 0.8.0
 
