@@ -140,6 +140,8 @@ struct Cast {
     imports: Vec<(u64, Role)>,
     /// `voices.import` requests that add a sample to Your voices as soon as Generate made it.
     adopting: Vec<(u64, Role)>,
+    /// The gender picked for a role's Generate ("male" or "female"); a role not listed takes Gemma's or the default.
+    genders: Vec<(Role, String)>,
 }
 
 pub struct BookState {
@@ -864,6 +866,13 @@ fn generate_role(s: &mut AppState, role: Role) {
     request_design(s, role);
 }
 
+/// The design terms with the gender the user picked in place of Gemma's or the default one.
+fn with_gender(description: &str, gender: Option<&str>) -> String {
+    let Some(gender) = gender else { return description.to_owned() };
+    let rest: Vec<&str> = description.split(", ").filter(|t| !matches!(t.trim(), "male" | "female")).collect();
+    std::iter::once(gender).chain(rest).collect::<Vec<_>>().join(", ")
+}
+
 fn request_design(s: &mut AppState, role: Role) {
     // Chapters without dialogue bring no suggested voices: plain ones for each role then.
     let plain = CastVoices {
@@ -879,7 +888,7 @@ fn request_design(s: &mut AppState, role: Role) {
         "model": "omnivoice",
         "language": lang,
         "text": sample_text(&lang, d),
-        "description": role.description(voices),
+        "description": with_gender(role.description(voices), s.book.cast.genders.iter().find(|(r, _)| *r == role).map(|(_, g)| g.as_str())),
         // HolosTTS's reading goes through the zero-shot converter, which gave the sample a foreign accent.
         "exact_stress": false,
     });
@@ -2056,6 +2065,8 @@ struct SavedCast {
     men: Option<String>,
     women: Option<String>,
     samples: Vec<(String, Value)>,
+    #[serde(default)]
+    genders: Vec<(String, String)>,
 }
 
 fn saved_now(s: &AppState) -> SavedCast {
@@ -2070,6 +2081,7 @@ fn saved_cast(c: &Cast, file: Option<&Path>) -> SavedCast {
         men: c.men.clone(),
         women: c.women.clone(),
         samples: c.samples.iter().map(|(r, v)| (r.id().to_string(), v.clone())).collect(),
+        genders: c.genders.iter().map(|(r, g)| (r.id().to_string(), g.clone())).collect(),
     }
 }
 
@@ -2079,6 +2091,7 @@ fn restore_cast(c: &mut Cast, saved: SavedCast) {
     c.men = saved.men;
     c.women = saved.women;
     c.samples = saved.samples.into_iter().filter_map(|(r, v)| Some((Role::from_id(&r)?, v))).collect();
+    c.genders = saved.genders.into_iter().filter_map(|(r, g)| Some((Role::from_id(&r)?, g))).collect();
 }
 
 fn saved_fingerprint(s: &AppState) -> Option<u64> {
@@ -2621,7 +2634,7 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         !reading_locked(s),
         move |s| s.book.role_menu = Some(role),
     );
-    let making = c.design.is_some_and(|(_, r)| r == role) || c.imports.iter().any(|(_, r)| *r == role);
+    let making = role_making(s, role);
     let busy = c.design.is_some() || !c.imports.is_empty() || !c.adopting.is_empty();
     let mut r = row()
         .key(format!("book-role-row-{}", role.id()))
@@ -2629,6 +2642,7 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         .gap(10.0)
         .center_y()
         .child(text(role.name()).font(ty::LABEL).color(p.text_dim).w(80.0))
+        .child(gender_pick(s, p, role))
         .child(row().grow(1.0).min_w(0.0).gap(10.0).center_y().child(picker).child(role_mismatch(p, role, voice)));
     if let Some(path) = role_audio(s, role) {
         let playing = take_playing(s, &path);
@@ -2642,9 +2656,14 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
             .hover(rune::Color::WHITE.alpha(0.1))
             .focusable(true)
             .motion(motion::UI)
-            .on_press(move |s: &mut AppState| play_take(s, role))
+            .on_press(move |s: &mut AppState| {
+                if !role_making(s, role) {
+                    play_take(s, role)
+                }
+            })
             .child(icon_el(if playing { &icons::PAUSE } else { &icons::PLAY }, 12.0, p.on_accent));
-        r = r.child(accent_glass(p, btn));
+        let btn = accent_glass(p, btn);
+        r = r.child(if making { btn.disabled(true).opacity(0.42) } else { btn });
     }
     r.child(
         Button::new(if making { "Generating…" } else { "Generate" })
@@ -2656,6 +2675,37 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
             .on_press(move |s| generate_role(s, role))
             .build(p),
     )
+}
+
+fn role_making(s: &AppState, role: Role) -> bool {
+    let c = &s.book.cast;
+    c.design.is_some_and(|(_, r)| r == role)
+        || c.imports.iter().any(|(_, r)| *r == role)
+        || c.adopting.iter().any(|(_, r)| *r == role)
+}
+
+/// Who Generate makes for the role: Auto is Gemma's choice, or else the role's default.
+fn gender_pick(s: &AppState, p: Palette, role: Role) -> El {
+    const GENDERS: [&str; 2] = ["male", "female"];
+    let at = s
+        .book
+        .cast
+        .genders
+        .iter()
+        .find(|(r, _)| *r == role)
+        .and_then(|(_, g)| GENDERS.iter().position(|x| x == g))
+        .map_or(0, |i| i + 1);
+    let pick =
+        segmented(p, &format!("book-role-gender-{}", role.id()), &["Auto", "Male", "Female"], at, move |s, i| {
+            if reading_locked(s) {
+                return;
+            }
+            s.book.cast.genders.retain(|(r, _)| *r != role);
+            if i > 0 {
+                s.book.cast.genders.push((role, GENDERS[i - 1].to_owned()));
+            }
+        });
+    if reading_locked(s) { pick.disabled(true).opacity(0.42) } else { pick }
 }
 
 /// A book voice made for another role than the one it is picked for.
@@ -4091,5 +4141,15 @@ mod cast_tests {
         s.book.cast.job = Some("k".into());
         s.book.cast_mode = CastMode::Fast;
         assert!(!drop_stale_cast(&mut s), "a search still running keeps what it shows");
+    }
+
+    #[test]
+    fn a_picked_gender_replaces_gemmas() {
+        assert_eq!(
+            with_gender("female, elderly, low pitch, american accent", Some("male")),
+            "male, elderly, low pitch, american accent"
+        );
+        assert_eq!(with_gender("male, young adult", None), "male, young adult");
+        assert_eq!(with_gender("young adult, moderate pitch", Some("female")), "female, young adult, moderate pitch");
     }
 }
