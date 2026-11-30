@@ -1543,6 +1543,7 @@ def _cached_cast(data: config.DataDir, texts: list[str], language: str, mode: st
         "lines": {"men": counts["m"], "women": counts["f"], "narrator": counts["n"] + counts["e"]},
         "chapters": chapters,
     }
+    _cast_path(data, key).parent.mkdir(parents=True, exist_ok=True)
     _write_json(_cast_path(data, key), found)  # its chapters keep pointing at the search that found them
     return found
 
