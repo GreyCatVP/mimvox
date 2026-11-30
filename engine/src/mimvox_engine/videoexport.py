@@ -299,7 +299,7 @@ def composite_command(exe: str | Path, src: str | Path, dst: str | Path) -> list
     graph = (
         f"[0:v]split[a][b];[a]scale=384:216,gblur=sigma=10,scale={WIDTH}:{HEIGHT}[bg];"
         f"[b]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease:force_divisible_by=2[fg];"
-        "[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]"
+        "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,format=yuv420p[v]"
     )
     out = ["-map", "[v]", "-frames:v", "1", *_STILL, dst]
     return [exe, "-nostdin", "-v", "error", "-y", "-i", src, "-filter_complex", graph, *out]
