@@ -937,8 +937,18 @@ fn hint_line(s: &AppState, p: Palette, block: Option<&'static str>) -> El {
     text("Ctrl+Enter to generate").font(ty::CAPTION).color(p.text_faint)
 }
 
+/// The language the Style panel is for: the book's in Book mode, else the text's.
+fn style_language(s: &AppState) -> String {
+    if s.screen == Screen::Speak && s.book.shown { super::book::book_language(s) } else { language(s) }
+}
+
+/// HolosTTS reads: Ukrainian with exact stress, and a model that hands it over (Auto or OmniVoice).
 fn exact_ukrainian(s: &AppState) -> bool {
-    language(s) == "uk" && super::setuprun::has(s, "ukrainian") && s.speak.exact_stress
+    let lang = style_language(s);
+    lang == "uk"
+        && super::setuprun::has(s, "ukrainian")
+        && s.speak.exact_stress
+        && matches!(model_for(s, &lang).as_str(), "auto" | "omnivoice")
 }
 
 fn toggle_exact_stress(s: &mut AppState) {
@@ -978,14 +988,11 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
         }
     })
     .build(p);
-    let mut m = Slider::new("match", "Voice match", s.speak.voice_match, 0.3, 1.0)
+    let m = Slider::new("match", "Voice match", s.speak.voice_match, 0.3, 1.0)
         .step(0.05)
         .ends("Natural", "Closest to me")
         .on_change(|s, v| s.speak.voice_match = v)
         .build(p);
-    if !trained {
-        m = m.opacity(0.5);
-    }
     let quality = row()
         .key("quality")
         .w_full()
@@ -1022,22 +1029,25 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     if let Some(row) = model_row(s, p) {
         c = c.child(row);
     }
-    if s.screen == Screen::Speak && accent_applies(s, &language(s)) {
+    if s.screen == Screen::Speak && accent_applies(s, &style_language(s)) {
         c = c.child(accent_block(s, p, "speak-accent"));
     }
-    // Ukrainian with exact stress (HolosTTS) reads like a narrator: no sampling to make livelier, no decoding steps.
+    // HolosTTS reads like a narrator (no sampling, no decoding steps); Voice match needs a trained voice: what does not
+    // apply is not shown.
     let narrator = s.screen == Screen::Speak && exact_ukrainian(s);
-    let (expr, quality) = if narrator { (expr.opacity(0.5), quality.opacity(0.5)) } else { (expr, quality) };
-    c = if super::redub::converting(s) { c.child(m) } else { c.child(speed).child(expr).child(m).child(quality) };
-    if narrator {
-        c = c.child(text("Ukrainian with exact stress reads evenly, like a narrator: Expressiveness and Quality do not change it.")
-            .font(ty::CAPTION).color(p.text_faint).wrap());
+    if !super::redub::converting(s) {
+        c = c.child(speed);
+        if !narrator {
+            c = c.child(expr);
+        }
     }
-    if !trained && shell::active_voice(s).is_some() {
-        c = c.child(
-            text("Voice match applies once this voice is trained.").font(ty::CAPTION).color(p.text_faint).wrap(),
-        );
-    } else if trained && !super::setuprun::has(s, "training") {
+    if trained {
+        c = c.child(m);
+    }
+    if !super::redub::converting(s) && !narrator {
+        c = c.child(quality);
+    }
+    if trained && !super::setuprun::has(s, "training") {
         c = c.child(super::setuprun::install_line(s, p, "training", "Voice match"));
     }
     c
@@ -1241,7 +1251,10 @@ fn language_row(s: &AppState, p: Palette) -> El {
     let mut c = col().w_full().gap(8.0).child(head);
     // With HolosTTS the engine reads Ukrainian with dictionary stress; without it OmniVoice guesses, and a "+"
     // before a vowel is a hint it often follows.
-    if code == "uk" && super::setuprun::has(s, "ukrainian") {
+    if code == "uk"
+        && super::setuprun::has(s, "ukrainian")
+        && matches!(model_for(s, &code).as_str(), "auto" | "omnivoice")
+    {
         c = c.child(el().key("speak-exact-stress").w_full().child(super::voices::kit::checkbox(
             &p,
             s.speak.exact_stress,
@@ -1250,8 +1263,9 @@ fn language_row(s: &AppState, p: Palette) -> El {
         )));
     }
     if exact_ukrainian(s) {
-        c = c.child(text("Every word as the dictionary and the sentence say. A + before a vowel changes one: співак+ом. The voice can sound less like the original: turn it off to compare.")
-            .font(ty::CAPTION).color(p.text_faint).wrap());
+        c = c.child(
+            text("A + before a vowel changes a word's stress: співак+ом.").font(ty::CAPTION).color(p.text_faint).wrap(),
+        );
     } else if code == "uk" {
         c = c.child(
             text("Wrong stress? Type + before the stressed vowel: співак+ом.")
