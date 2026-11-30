@@ -3461,13 +3461,24 @@
             "type": "integer",
             "description": "Word count"
           },
+          "unit": {
+            "type": "string",
+            "description": "What words counts: letters in a language written without spaces",
+            "enum": [
+              "words",
+              "characters"
+            ]
+          },
           "est_minutes": {
             "type": "number",
             "description": "Estimated reading minutes"
           },
           "phoneme_coverage": {
-            "type": "number",
-            "description": "Share of the inventory the text contains",
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Share of the inventory the text contains; null for a language without one",
             "minimum": 0,
             "maximum": 1
           },

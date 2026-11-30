@@ -26,7 +26,7 @@ from xml.etree import ElementTree as ET
 
 from . import autoparts, config
 from .dataset import lang
-from .dataset.text import WPM, count_words, est_seconds
+from .dataset.text import WPM, count_units, count_words, est_seconds
 from .registry import EngineError, method
 
 log = logging.getLogger("mimvox.textimport")
@@ -2531,7 +2531,7 @@ def text_import(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "text": ch["text"],
                 "words": words,
                 "chars": len(ch["text"]),
-                "est_s": est_seconds(words, wpm),
+                "est_s": est_seconds(count_units(ch["text"], code), wpm),
             }
         )
     # only a suggestion unless split is "auto": the app applies it on request
@@ -2544,9 +2544,9 @@ def text_import(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 {
                     "title": c["title"],
                     "text": c["text"],
-                    "words": (w := count_words(c["text"])),
+                    "words": count_words(c["text"]),
                     "chars": len(c["text"]),
-                    "est_s": est_seconds(w, wpm),
+                    "est_s": est_seconds(count_units(c["text"], code), wpm),
                 }
                 for c in suggested["chapters"]
             ],

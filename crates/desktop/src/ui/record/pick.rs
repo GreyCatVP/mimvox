@@ -1,7 +1,7 @@
 //! Preset picker and the "use my own text" analysis screen.
 
 use super::widgets::*;
-use super::{Analysis, Level, Load, Phase, Preset, RecLang, RecordState};
+use super::{Analysis, Level, Load, Phase, Preset, RecordState};
 use crate::state::AppState;
 use crate::ui::components::{TextArea, segmented};
 use crate::ui::lang;
@@ -24,58 +24,26 @@ fn page_scroll(content: El) -> El {
         .child(content)
 }
 
-fn rec_languages(r: &RecordState) -> Vec<RecLang> {
-    if !r.languages.is_empty() {
-        return r.languages.clone();
-    }
-    ["en", "uk", "de", "fr", "es", "pl", "ro"]
-        .iter()
-        .map(|c| RecLang { code: (*c).into(), name: lang::name(c), native: lang::label(c) })
-        .collect()
-}
-
 fn language_strip(r: &RecordState, p: Pal) -> El {
-    let langs = rec_languages(r);
-    let labels: Vec<String> =
-        langs.iter().map(|l| if l.native.is_empty() { l.name.clone() } else { l.native.clone() }).collect();
-    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let sel = langs.iter().position(|l| l.code == r.lang()).unwrap_or(0);
-    let codes: Vec<String> = langs.iter().map(|l| l.code.clone()).collect();
+    let code = r.lang();
     row()
         .key("record-lang")
         .w_full()
         .gap(12.0)
         .center_y()
-        .flex_wrap()
         .child(txt("Reading language", 13.0, 600.0, p.text_dim))
-        .child(segmented(p, "record-lang-pick", &refs, sel, move |s: &mut AppState, i| {
-            if let Some(c) = codes.get(i) {
-                super::set_language(s, c);
-            }
-        }))
+        .child(lang::chip(&p, "record-lang-pick", &lang::label(code), lang::Target::Record, !r.recording()))
 }
 
 fn own_language_strip(r: &RecordState, p: Pal) -> El {
-    let langs = rec_languages(r);
-    let mut labels = vec!["Detect".to_owned()];
-    labels.extend(langs.iter().map(|l| if l.native.is_empty() { l.name.clone() } else { l.native.clone() }));
-    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let sel = r.own_language.as_ref().and_then(|c| langs.iter().position(|l| &l.code == c)).map_or(0, |i| i + 1);
-    let codes: Vec<String> = langs.iter().map(|l| l.code.clone()).collect();
+    let label = r.own_language.as_deref().map_or_else(|| "Detect".to_owned(), lang::label);
     row()
         .key("own-lang")
         .w_full()
         .gap(12.0)
         .center_y()
-        .flex_wrap()
         .child(txt("Language", 13.0, 600.0, p.text_dim))
-        .child(segmented(p, "own-lang-pick", &refs, sel, move |s: &mut AppState, i| {
-            let pick = if i == 0 { None } else { codes.get(i - 1).cloned() };
-            if s.record.own_language != pick {
-                s.record.own_language = pick;
-                s.record.analysis = None;
-            }
-        }))
+        .child(lang::chip(&p, "own-lang-pick", &label, lang::Target::RecordText, true))
 }
 
 fn target_strip(s: &AppState, p: Pal) -> El {
@@ -288,12 +256,10 @@ pub fn level_tone(l: Level) -> Tone {
 
 fn analysis_card(p: Pal, a: &Analysis) -> El {
     let tone = level_tone(a.level);
-    let cov_tone = if a.coverage >= 0.9 {
-        p.ok
-    } else if a.coverage >= 0.7 {
-        p.warn
-    } else {
-        p.bad
+    let cov_tone = match a.coverage {
+        Some(c) if c >= 0.9 => p.ok,
+        Some(c) if c >= 0.7 => p.warn,
+        _ => p.bad,
     };
     let stat = |label: &str, value: String| {
         col().gap(2.0).child(txt(value, 24.0, 700.0, p.text)).child(txt(label.to_string(), 12.0, 500.0, p.text_faint))
@@ -311,7 +277,7 @@ fn analysis_card(p: Pal, a: &Analysis) -> El {
                 .w_full()
                 .center_y()
                 .gap(28.0)
-                .child(stat("words", a.words.to_string()))
+                .child(stat(&a.unit, a.words.to_string()))
                 .child(stat("estimated reading", fmt_min(a.est_minutes)))
                 .child(stat("parts", a.parts.len().to_string()))
                 .child(stat(
@@ -321,7 +287,7 @@ fn analysis_card(p: Pal, a: &Analysis) -> El {
                 .child(el().grow(1.0))
                 .child(chip(p, a.level.label(), tone)),
         )
-        .child(
+        .children(a.coverage.map(|c| {
             col()
                 .gap(6.0)
                 .child(
@@ -329,10 +295,10 @@ fn analysis_card(p: Pal, a: &Analysis) -> El {
                         .w_full()
                         .justify_between()
                         .child(txt("Speech sound coverage", 13.0, 600.0, p.text_dim))
-                        .child(txt(format!("{}%", (a.coverage * 100.0).round() as u32), 13.0, 700.0, p.text)),
+                        .child(txt(format!("{}%", (c * 100.0).round() as u32), 13.0, 700.0, p.text)),
                 )
-                .child(progress(p, a.coverage, cov_tone, 10.0)),
-        );
+                .child(progress(p, c, cov_tone, 10.0))
+        }));
     if !a.missing.is_empty() {
         card = card.child(col().gap(6.0).child(txt("Missing sounds", 13.0, 600.0, p.text_dim)).child(missing));
     }

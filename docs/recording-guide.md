@@ -30,8 +30,8 @@ about halfway and never touch the top.
 
 ## Presets and how much data you need
 
-The presets exist in English, Ukrainian, German, French, Spanish, Polish and Romanian. Each language has its own
-texts, written for that language (not translated), with the same parts and reading times.
+The presets exist in every language the speech models speak, 67 in all. Each language has its own texts, written for
+that language (not translated), with the same parts and reading times.
 
 Reading is not the only way: recordings you already have of the same person (voice memos, a podcast, a video) can be
 dropped on **Record** instead, and the amounts below apply to them too (see
@@ -60,11 +60,11 @@ Notes:
 You can paste your own reading text instead of the presets. The app analyses it and tells you:
 
 - **Length**: too short (less than about a minute of speech), enough for zero-shot, enough to train, or great.
-- **Language**: detected from the text (or the one you pick): English, Ukrainian, German, French, Spanish, Polish or Romanian.
-- **Phoneme coverage**: how many of the sounds of that language your text contains, and which are missing (for
-  example `ZH`, the sound in English "measure", or `dzʲ`, the sound in Ukrainian "дзьоб"). The more of them the text
-  contains, the more complete the voice. If sounds are missing, add sentences that use them (the message shows an
-  example word for each).
+- **Language**: detected from the text (or the one you pick), any of the preset languages.
+- **Phoneme coverage** (English, Ukrainian, German, French, Spanish, Polish and Romanian): how many of the sounds of
+  that language your text contains, and which are missing (for example `ZH`, the sound in English "measure", or
+  `dzʲ`, the sound in Ukrainian "дзьоб"). The more of them the text contains, the more complete the voice. If sounds
+  are missing, add sentences that use them (the message shows an example word for each).
 - The text is split into parts of about 60-90 seconds, so you can read it one part at a time.
 
 Write in one language per text. A text with names, numbers and abbreviations written out as they are said is read better

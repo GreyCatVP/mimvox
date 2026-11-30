@@ -52,6 +52,7 @@ pub const SCENES: &[Scene] = &[
     ("record_files_done", record::scene_files_done),
     ("record_own_text", record::scene_own_text),
     ("record_language_uk", record::scene_language_uk),
+    ("record_language_menu", record::scene_language_menu),
     ("record_session_uk", record::scene_session_uk),
     ("record_own_text_uk", record::scene_own_text_uk),
     ("record_recording", record::scene_recording),

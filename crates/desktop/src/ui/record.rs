@@ -20,10 +20,10 @@ use widgets::Tone;
 
 pub use fixtures::{
     scene_files_ask, scene_files_done, scene_files_hover, scene_files_working, scene_import_checking,
-    scene_import_drop, scene_import_saved, scene_language_uk, scene_mic_open, scene_mic_picker, scene_mic_warning,
-    scene_new_voice, scene_notice_saved, scene_own_text, scene_own_text_uk, scene_picker, scene_quick_ready,
-    scene_recording, scene_recording_loud, scene_rejected, scene_saved_with_issues, scene_session_uk,
-    scene_summary_ready,
+    scene_import_drop, scene_import_saved, scene_language_menu, scene_language_uk, scene_mic_open, scene_mic_picker,
+    scene_mic_warning, scene_new_voice, scene_notice_saved, scene_own_text, scene_own_text_uk, scene_picker,
+    scene_quick_ready, scene_recording, scene_recording_loud, scene_rejected, scene_saved_with_issues,
+    scene_session_uk, scene_summary_ready,
 };
 
 #[allow(dead_code)]
@@ -113,8 +113,11 @@ pub struct Analysis {
     pub language: String,
     pub detected: bool,
     pub words: u32,
+    /// "words", or "characters" in a language written without spaces.
+    pub unit: String,
     pub est_minutes: f32,
-    pub coverage: f32,
+    /// None for a language without a phoneme inventory.
+    pub coverage: Option<f32>,
     pub missing: Vec<String>,
     pub level: Level,
     pub message: String,
@@ -848,8 +851,9 @@ impl RecordState {
                     language: st(v, "language").to_string(),
                     detected: v.get("language_detected").and_then(Value::as_bool).unwrap_or(false),
                     words: f(v, "words") as u32,
+                    unit: v.get("unit").and_then(Value::as_str).unwrap_or("words").to_owned(),
                     est_minutes: f(v, "est_minutes"),
-                    coverage: f(v, "phoneme_coverage"),
+                    coverage: v.get("phoneme_coverage").and_then(Value::as_f64).map(|c| c as f32),
                     missing: str_list(v, "missing_phonemes"),
                     level: Level::parse(st(v, "level")),
                     message: st(v, "message").to_string(),
@@ -1148,6 +1152,14 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+pub fn set_text_language(s: &mut AppState, code: &str) {
+    let pick = (code != "auto").then(|| code.to_owned());
+    if s.record.own_language != pick {
+        s.record.own_language = pick;
+        s.record.analysis = None;
     }
 }
 

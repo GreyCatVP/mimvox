@@ -609,7 +609,11 @@ stay. Errors: `not_found` (voice), `busy` (a media job runs for this voice).
   combined media". The pool's windows appear in the "Choose..." list under "From your media".
 
 ### Languages
-Reading texts (presets, `text.analyze`) and voices carry a language as an **ISO 639-1 code**. Supported today:
+Reading texts (presets, `text.analyze`) and voices carry a language as an **ISO 639-1 code** (`yue` for Cantonese).
+Every language a speech model speaks has reading presets, 67 in all: `ar as ba be bg bn bs ca cs cy da de el en es et eu
+fa fi fr gl he hi hr hu id is it ja ka kk km kn ko lo lt lv ml mn mr ms mt my ne nl no pa pl pt ro ru sk sl sr sv sw ta te
+th tl tr uk ur uz vi yue zh`. Seven of them also have a phoneme inventory, so `text.analyze` reports their sound
+coverage:
 
 | Code | Language | Native name | Reading pace (words/min) | Phoneme inventory | Analysis |
 | --- | --- | --- | --- | --- | --- |
@@ -622,19 +626,21 @@ Reading texts (presets, `text.analyze`) and voices carry a language as an **ISO 
 | `ro` | Romanian | Română | 135 | 32 IPA: 7 vowels incl. `ə ɨ`, `j w`, the semivowels `e̯ o̯`, final `ʲ`, `ʃ ʒ h ts tʃ dʒ` | rule-based G2P (ce/ci/ge/gi, che/ghi, ea/oa, glide and final i) |
 
 - Parameters named `language` accept the code in any case and with a region (`"uk-UA"`, `"en_US"` -> `uk`, `en`).
-  Anything else is `bad_request` (the message lists the supported codes). More codes (e.g. `it`, `pt`, `cs`) follow
-  the same scheme when presets and an inventory are added.
+  Anything else is `bad_request` (the message lists the supported codes).
 - The reading pace turns word counts into `est_seconds` / `est_minutes`. It differs per language because words differ
   in length (in the presets a Ukrainian or Polish word has about 2.0 syllables, a Romanian one 1.8, a German one 1.6, an
   English one 1.4);
-  the figures are estimates that keep the syllable rate of every language at about 3.3-4.2 per second.
+  the figures are estimates that keep the syllable rate of every language at about 3.3-4.2 per second. Languages
+  written without spaces (`zh yue ja th lo km my`) count letters instead of words, at a pace in letters per minute.
+  A word keeps its combining marks (Indic vowel signs, Hebrew and Arabic vowel points).
 - Phoneme symbols in `missing_phonemes` are those of the language's inventory (ARPAbet for English, IPA otherwise).
 - The language of a voice (`voices.create` / `voices.import` `language`) does not change how the voice is trained; it
   records which presets it was read from, and it is the language where the RVC index is used at full strength (other
   languages are capped, see [Speech model and languages](#speech-model-and-languages-omnivoice)). What the voice can
   speak is the speech model's list (`hello` `languages`).
-- **App side.** Record has a "Reading language" choice (the `presets.list` `languages`, remembered as `record_language`
-  in `settings.json`); "Use my own text" offers "Detect" or one of them (`text.analyze` `language`). A new voice is made
+- **App side.** Record has a "Reading language" menu with search (the `presets.list` `languages` that an installed
+  speech model speaks, remembered as `record_language` in `settings.json`); "Use my own text" offers "Detect" or one
+  of them (`text.analyze` `language`). A new voice is made
   in the language that is read; an empty active voice in another language is switched to it (`voices.rename`
   `language`); one with recordings in another language is kept and a new voice "<name> (<Language>)" is made.
 
@@ -654,21 +660,23 @@ in the order quick, standard, pro.
 - `pro`: about 15-20 minutes, best similarity.
 
 ### `text.analyze` (user's own reading text)
-`{"text","language"?}` -> `{"language":"uk","language_detected":true,"phonemes_total":38,"words","est_minutes",
-"phoneme_coverage":0.0-1.0,"missing_phonemes":["dzʲ",...],"level":"too_short|zero_shot|trainable|great","message",
+`{"text","language"?}` -> `{"language":"uk","language_detected":true,"phonemes_total":38,"words","unit":"words",
+"est_minutes","phoneme_coverage":0.0-1.0|null,"missing_phonemes":["dzʲ",...],"level":"too_short|zero_shot|trainable|great","message",
 "parts":[{"index","title","text","est_seconds"}]}`
 - `language`: the language the text is read in. Omitted, `null` or `"auto"`: detected from the text among the
-  recording languages (the language of the text's script with the most common short words plus language-specific
+  preset languages (the language of the text's script with the most common short words plus language-specific
   letters such as ї є ґ, ä ö ü ß, ą ę ł ś ż, ñ ¿ ¡, è ç œ; `en` when nothing points elsewhere, also for an empty text);
   `language_detected` tells whether it was detected. Unsupported code: `bad_request`.
 - Words of another script than the language's (e.g. Latin words in a Ukrainian text) count as words but add no
   phonemes; digits are read one by one in the text's language.
-- Parts are split at paragraph/sentence boundaries to about 60-90 s each. Reading time is estimated from the word count
-  at the language's reading pace.
+- Parts are split at paragraph/sentence boundaries (also `。！？`) to about 60-90 s each. Reading time is estimated from
+  the word count at the language's reading pace. `unit` is `"characters"` for a language written without spaces:
+  `words` then counts letters.
 - `phoneme_coverage` is the share of the language's inventory (`phonemes_total` phonemes) the text contains;
   `missing_phonemes` are in the inventory's order. Coverage under the language's threshold (0.80 for every language
   today) lowers `trainable`/`great` by one level; under 0.95 the `message` names up to four missing sounds with a
-  native example word each. Every standard and pro preset covers its whole inventory (1.0).
+  native example word each. Every standard and pro preset covers its whole inventory (1.0). A language without an
+  inventory has `phonemes_total` 0, `phoneme_coverage` `null` and no `missing_phonemes`; its level follows the length.
 
 ### `recording.check`
 `path` may be any audio or video file the shared decoder reads (see [Audio formats](#audio-formats-import-and-export)).

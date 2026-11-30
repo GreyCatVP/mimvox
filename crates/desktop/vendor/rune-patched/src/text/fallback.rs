@@ -52,6 +52,15 @@ const ARABIC: &[(u32, u32)] = &[(0x0600, 0x06FF), (0x0750, 0x077F), (0x0870, 0x0
 const DEVANAGARI: &[(u32, u32)] = &[(0x0900, 0x097F), (0xA8E0, 0xA8FF)];
 const BENGALI: &[(u32, u32)] = &[(0x0980, 0x09FF)];
 const THAI: &[(u32, u32)] = &[(0x0E00, 0x0E7F)];
+const GURMUKHI: &[(u32, u32)] = &[(0x0A00, 0x0A7F)];
+const TAMIL: &[(u32, u32)] = &[(0x0B80, 0x0BFF), (0x11FC0, 0x11FFF)];
+const TELUGU: &[(u32, u32)] = &[(0x0C00, 0x0C7F)];
+const KANNADA: &[(u32, u32)] = &[(0x0C80, 0x0CFF)];
+const MALAYALAM: &[(u32, u32)] = &[(0x0D00, 0x0D7F)];
+const GEORGIAN: &[(u32, u32)] = &[(0x10A0, 0x10FF), (0x1C90, 0x1CBF), (0x2D00, 0x2D2F)];
+const LAO: &[(u32, u32)] = &[(0x0E80, 0x0EFF)];
+const KHMER: &[(u32, u32)] = &[(0x1780, 0x17FF), (0x19E0, 0x19FF)];
+const MYANMAR: &[(u32, u32)] = &[(0x1000, 0x109F), (0xA9E0, 0xA9FF), (0xAA60, 0xAA7F)];
 
 #[cfg(target_os = "macos")]
 pub(super) const SCRIPT_FONTS: &[ScriptFonts] = &[
@@ -60,6 +69,15 @@ pub(super) const SCRIPT_FONTS: &[ScriptFonts] = &[
     ScriptFonts { script: b"Deva", blocks: DEVANAGARI, files: &["kohinoorttc", "itfdevanagari"] },
     ScriptFonts { script: b"Beng", blocks: BENGALI, files: &["kohinoorbangla", "banglamn"] },
     ScriptFonts { script: b"Thai", blocks: THAI, files: &["thonburi"] },
+    ScriptFonts { script: b"Guru", blocks: GURMUKHI, files: &["kohinoorgurmukhi", "gurmukhimn", "gurmukhisangammn"] },
+    ScriptFonts { script: b"Taml", blocks: TAMIL, files: &["tamilmn", "tamilsangammn"] },
+    ScriptFonts { script: b"Telu", blocks: TELUGU, files: &["kohinoortelugu", "telugumn", "telugusangammn"] },
+    ScriptFonts { script: b"Knda", blocks: KANNADA, files: &["kannadamn", "kannadasangammn"] },
+    ScriptFonts { script: b"Mlym", blocks: MALAYALAM, files: &["malayalammn", "malayalamsangammn"] },
+    ScriptFonts { script: b"Geor", blocks: GEORGIAN, files: &["arialunicode"] },
+    ScriptFonts { script: b"Laoo", blocks: LAO, files: &["laomn", "laosangammn"] },
+    ScriptFonts { script: b"Khmr", blocks: KHMER, files: &["khmermn", "khmersangammn"] },
+    ScriptFonts { script: b"Mymr", blocks: MYANMAR, files: &["myanmarmn", "myanmarsangammn"] },
 ];
 #[cfg(windows)]
 pub(super) const SCRIPT_FONTS: &[ScriptFonts] = &[
@@ -68,6 +86,15 @@ pub(super) const SCRIPT_FONTS: &[ScriptFonts] = &[
     ScriptFonts { script: b"Deva", blocks: DEVANAGARI, files: &["nirmala"] },
     ScriptFonts { script: b"Beng", blocks: BENGALI, files: &["nirmala"] },
     ScriptFonts { script: b"Thai", blocks: THAI, files: &["leelawui", "tahomattf"] },
+    ScriptFonts { script: b"Guru", blocks: GURMUKHI, files: &["nirmala", "raavi"] },
+    ScriptFonts { script: b"Taml", blocks: TAMIL, files: &["nirmala", "latha"] },
+    ScriptFonts { script: b"Telu", blocks: TELUGU, files: &["nirmala", "gautami"] },
+    ScriptFonts { script: b"Knda", blocks: KANNADA, files: &["nirmala", "tunga"] },
+    ScriptFonts { script: b"Mlym", blocks: MALAYALAM, files: &["nirmala", "kartika"] },
+    ScriptFonts { script: b"Geor", blocks: GEORGIAN, files: &["sylfaen"] },
+    ScriptFonts { script: b"Laoo", blocks: LAO, files: &["leelawui", "laoui"] },
+    ScriptFonts { script: b"Khmr", blocks: KHMER, files: &["leelawui", "khmerui"] },
+    ScriptFonts { script: b"Mymr", blocks: MYANMAR, files: &["mmrtext"] },
 ];
 #[cfg(not(any(target_os = "macos", windows)))]
 pub(super) const SCRIPT_FONTS: &[ScriptFonts] = &[
@@ -76,6 +103,15 @@ pub(super) const SCRIPT_FONTS: &[ScriptFonts] = &[
     ScriptFonts { script: b"Deva", blocks: DEVANAGARI, files: &["notosansdevanagari", "lohitdevanagari", "freesans"] },
     ScriptFonts { script: b"Beng", blocks: BENGALI, files: &["notosansbengali", "lohitbengali", "freesans"] },
     ScriptFonts { script: b"Thai", blocks: THAI, files: &["notosansthai", "tlwg", "freesans"] },
+    ScriptFonts { script: b"Guru", blocks: GURMUKHI, files: &["notosansgurmukhi", "lohitgurmukhi", "freesans"] },
+    ScriptFonts { script: b"Taml", blocks: TAMIL, files: &["notosanstamil", "lohittamil", "freesans"] },
+    ScriptFonts { script: b"Telu", blocks: TELUGU, files: &["notosanstelugu", "lohittelugu", "freesans"] },
+    ScriptFonts { script: b"Knda", blocks: KANNADA, files: &["notosanskannada", "lohitkannada", "freesans"] },
+    ScriptFonts { script: b"Mlym", blocks: MALAYALAM, files: &["notosansmalayalam", "lohitmalayalam", "freesans"] },
+    ScriptFonts { script: b"Geor", blocks: GEORGIAN, files: &["notosansgeorgian", "dejavusans", "freesans"] },
+    ScriptFonts { script: b"Laoo", blocks: LAO, files: &["notosanslao", "phetsarath"] },
+    ScriptFonts { script: b"Khmr", blocks: KHMER, files: &["notosanskhmer", "khmeros"] },
+    ScriptFonts { script: b"Mymr", blocks: MYANMAR, files: &["notosansmyanmar", "padauk"] },
 ];
 
 /// Whether `ch` is in a symbol block the eager symbol fallbacks often miss. General punctuation

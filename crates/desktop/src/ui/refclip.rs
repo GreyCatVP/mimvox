@@ -230,81 +230,14 @@ fn use_clip(s: &mut AppState, i: usize) {
     }
 }
 
-/// Languages without reading presets; Latin and Cyrillic only, the app font draws them.
-const SAMPLES: &[(&str, &str)] = &[
-    (
-        "it",
-        "Stamattina sono uscito presto per una passeggiata lungo il fiume. L'aria era fresca e il cielo limpido, e ho pensato che fosse il momento giusto per registrare la mia voce.",
-    ),
-    (
-        "pt",
-        "Esta manhã saí cedo para caminhar junto ao rio. O ar estava fresco e o céu limpo, e pensei que era o momento certo para gravar a minha voz.",
-    ),
-    (
-        "cs",
-        "Dnes ráno jsem vyšel brzy na procházku podél řeky. Vzduch byl svěží a nebe jasné, a napadlo mě, že je to ta pravá chvíle nahrát svůj hlas.",
-    ),
-    (
-        "ru",
-        "Сегодня утром я рано вышел прогуляться вдоль реки. Воздух был свежий, небо ясное, и я подумал, что это подходящий момент записать свой голос.",
-    ),
-    (
-        "nl",
-        "Vanochtend ging ik vroeg wandelen langs de rivier. De lucht was fris en helder, en ik dacht dat het het juiste moment was om mijn stem op te nemen.",
-    ),
-    (
-        "sk",
-        "Dnes ráno som vyšiel skoro na prechádzku popri rieke. Vzduch bol svieži a obloha jasná, a napadlo mi, že je to vhodná chvíľa nahrať svoj hlas.",
-    ),
-    (
-        "sv",
-        "I morse gick jag ut tidigt på en promenad längs ån. Luften var frisk och himlen klar, och jag tänkte att det var rätt tillfälle att spela in min röst.",
-    ),
-    (
-        "be",
-        "Сёння раніцай я рана выйшаў пагуляць уздоўж ракі. Паветра было свежае, неба яснае, і я падумаў, што гэта добры момант запісаць свой голас.",
-    ),
-    (
-        "bg",
-        "Тази сутрин излязох рано на разходка покрай реката. Въздухът беше свеж, небето ясно, и си помислих, че е подходящ момент да запиша гласа си.",
-    ),
-    (
-        "hr",
-        "Jutros sam rano izašao u šetnju uz rijeku. Zrak je bio svjež, a nebo vedro, i pomislio sam da je pravi trenutak da snimim svoj glas.",
-    ),
-    (
-        "tr",
-        "Bu sabah erkenden nehir kıyısında yürüyüşe çıktım. Hava serin ve gökyüzü açıktı, sesimi kaydetmek için doğru an olduğunu düşündüm.",
-    ),
-    (
-        "da",
-        "I morges gik jeg tidligt en tur langs åen. Luften var frisk og himlen klar, og jeg tænkte, at det var det rette tidspunkt at optage min stemme.",
-    ),
-    (
-        "fi",
-        "Tänä aamuna lähdin aikaisin kävelylle joen rantaan. Ilma oli raikas ja taivas kirkas, ja ajattelin, että nyt on oikea hetki äänittää ääneni.",
-    ),
-    (
-        "ro",
-        "Azi-dimineață am ieșit devreme la o plimbare pe malul râului. Aerul era proaspăt și cerul senin, și m-am gândit că este momentul potrivit să îmi înregistrez vocea.",
-    ),
-    (
-        "hu",
-        "Ma reggel korán elindultam sétálni a folyó mentén. A levegő friss volt, az ég tiszta, és arra gondoltam, hogy most van itt a jó pillanat felvenni a hangomat.",
-    ),
-];
-
-/// Languages with reading presets (`presets.list`).
-const PRESET_LANGS: [&str; 7] = ["en", "uk", "de", "fr", "es", "pl", "ro"];
-
 /// The first sentences of a reading text, about `secs` seconds of it (`est_s` is the whole text's reading time).
 fn first_sentences(text: &str, est_s: f32, secs: f32) -> String {
-    let words = text.split_whitespace().count().max(1) as f32;
-    let per_word = if est_s > 0.0 { est_s / words } else { 0.4 };
+    let chars = text.chars().count().max(1) as f32;
+    let per_char = if est_s > 0.0 { est_s / chars } else { 0.07 };
     let mut out = String::new();
-    for sentence in text.split_inclusive(['.', '!', '?']) {
+    for sentence in text.split_inclusive(['.', '!', '?', '。', '！', '？', '।', '။', '។', '؟']) {
         out.push_str(sentence);
-        if out.split_whitespace().count() as f32 * per_word >= secs {
+        if out.chars().count() as f32 * per_char >= secs {
             break;
         }
     }
@@ -316,13 +249,10 @@ pub fn start_language(s: &mut AppState, code: &str) {
     cancel_adding(s);
     s.voices.refclip.more = Some(More::Languages);
     let code = lang::base(code);
-    let sample = SAMPLES.iter().find(|(c, _)| *c == code).map(|(_, t)| (*t).to_owned());
     let voice = s.shell.active_voice.clone().unwrap_or_default();
-    s.voices.refclip.adding = Some(LangRef { voice, lang: code.clone(), sample, ..Default::default() });
+    s.voices.refclip.adding = Some(LangRef { voice, lang: code.clone(), ..Default::default() });
     s.voices.refclip.error = None;
-    if PRESET_LANGS.contains(&code.as_str())
-        && let Some(req) = shell::request(s, "presets.list", json!({ "language": code }))
-    {
+    if let Some(req) = shell::request(s, "presets.list", json!({ "language": code })) {
         s.voices.refclip.pending.insert(req, Kind::Sample(code));
     }
 }

@@ -11,7 +11,7 @@ from typing import Any
 
 from ..registry import EngineError, method
 from . import lang
-from .text import count_words, est_seconds
+from .text import count_units, est_seconds
 
 PRESET_ORDER = ["quick", "standard", "pro"]
 
@@ -59,7 +59,7 @@ def parse_preset(raw: str, fallback_id: str, language: str = lang.DEFAULT) -> di
                     "index": len(parts) + 1,
                     "title": title,
                     "text": text,
-                    "est_seconds": est_seconds(count_words(text), wpm),
+                    "est_seconds": est_seconds(count_units(text, language), wpm),
                 }
             )
 

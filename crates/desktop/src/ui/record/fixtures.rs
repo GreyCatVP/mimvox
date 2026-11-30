@@ -110,6 +110,13 @@ pub fn scene_picker(s: &mut AppState) {
     base(s);
 }
 
+pub fn scene_language_menu(s: &mut AppState) {
+    base(s);
+    s.record.languages =
+        crate::ui::lang::all(s).into_iter().map(|l| RecLang { code: l.code, name: l.name, native: l.native }).collect();
+    s.langpick.open = Some((crate::ui::lang::Target::Record, "record-lang-pick".into()));
+}
+
 pub fn scene_new_voice(s: &mut AppState) {
     base(s);
     s.record.for_new = true;
@@ -155,8 +162,9 @@ pub fn scene_own_text(s: &mut AppState) {
         language: "en".into(),
         detected: true,
         words: 842,
+        unit: "words".into(),
         est_minutes: 5.6,
-        coverage: 0.86,
+        coverage: Some(0.86),
         missing: vec!["ZH".into(), "OY".into(), "UH".into()],
         level: Level::Trainable,
         message: "Good length. A few sounds are rare in your text, so add a sentence with \"vision\", \"toy\" and \"book\" for a better result.".into(),
@@ -216,8 +224,9 @@ pub fn scene_own_text_uk(s: &mut AppState) {
         language: "uk".into(),
         detected: true,
         words: 46,
+        unit: "words".into(),
         est_minutes: 0.4,
-        coverage: 0.84,
+        coverage: Some(0.84),
         missing: vec!["dzʲ".into(), "ɡ".into()],
         level: Level::ZeroShot,
         message: "Enough for a quick clone. For training, read a few minutes more.".into(),

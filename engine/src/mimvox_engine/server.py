@@ -451,7 +451,7 @@ def main(argv: list[str] | None = None) -> int:
     ip.add_argument(
         "--language",
         default=None,
-        help="language the recordings are in (ISO 639-1: en, uk, de, fr, es, pl; default en)",
+        help="language the recordings are in (ISO 639-1 code such as en or uk; default en)",
     )
     args = ap.parse_args(argv)
     if args.cmd == "import":

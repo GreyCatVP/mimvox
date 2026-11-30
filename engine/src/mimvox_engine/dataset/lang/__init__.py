@@ -20,6 +20,7 @@ class Language:
     wpm: float  # English 145 wpm scaled by syllables per word: an estimate, not measured
     low_coverage: float = 0.80  # one 60-90 s preset part reaches 0.84-1.0 in every language
     hint_coverage: float = 0.95
+    chars: bool = False  # written without spaces: ``wpm`` counts letters, not words
 
 
 LANGUAGES: dict[str, Language] = {
@@ -30,7 +31,69 @@ LANGUAGES: dict[str, Language] = {
     "es": Language("es", "Spanish", "Español", 140.0),
     "pl": Language("pl", "Polish", "Polski", 110.0),
     "ro": Language("ro", "Romanian", "Română", 135.0),
+    "ar": Language("ar", "Arabic", "العربية", 115.0),
+    "as": Language("as", "Assamese", "অসমীয়া", 115.0),
+    "ba": Language("ba", "Bashkir", "Башҡортса", 100.0),
+    "be": Language("be", "Belarusian", "Беларуская", 110.0),
+    "bg": Language("bg", "Bulgarian", "Български", 120.0),
+    "bn": Language("bn", "Bengali", "বাংলা", 120.0),
+    "bs": Language("bs", "Bosnian", "Bosanski", 120.0),
+    "ca": Language("ca", "Catalan", "Català", 145.0),
+    "cs": Language("cs", "Czech", "Čeština", 120.0),
+    "cy": Language("cy", "Welsh", "Cymraeg", 140.0),
+    "da": Language("da", "Danish", "Dansk", 135.0),
+    "el": Language("el", "Greek", "Ελληνικά", 125.0),
+    "et": Language("et", "Estonian", "Eesti", 110.0),
+    "eu": Language("eu", "Basque", "Euskara", 110.0),
+    "fa": Language("fa", "Persian", "فارسی", 135.0),
+    "fi": Language("fi", "Finnish", "Suomi", 100.0),
+    "gl": Language("gl", "Galician", "Galego", 140.0),
+    "he": Language("he", "Hebrew", "עברית", 125.0),
+    "hi": Language("hi", "Hindi", "हिन्दी", 140.0),
+    "hr": Language("hr", "Croatian", "Hrvatski", 120.0),
+    "hu": Language("hu", "Hungarian", "Magyar", 105.0),
+    "id": Language("id", "Indonesian", "Bahasa Indonesia", 115.0),
+    "is": Language("is", "Icelandic", "Íslenska", 115.0),
+    "it": Language("it", "Italian", "Italiano", 135.0),
+    "ja": Language("ja", "Japanese", "日本語", 340.0, chars=True),
+    "ka": Language("ka", "Georgian", "ქართული", 95.0),
+    "kk": Language("kk", "Kazakh", "Қазақ тілі", 100.0),
+    "km": Language("km", "Khmer", "ខ្មែរ", 430.0, chars=True),
+    "kn": Language("kn", "Kannada", "ಕನ್ನಡ", 90.0),
+    "ko": Language("ko", "Korean", "한국어", 120.0),
+    "lo": Language("lo", "Lao", "ລາວ", 500.0, chars=True),
+    "lt": Language("lt", "Lithuanian", "Lietuvių", 110.0),
+    "lv": Language("lv", "Latvian", "Latviešu", 115.0),
+    "ml": Language("ml", "Malayalam", "മലയാളം", 90.0),
+    "mn": Language("mn", "Mongolian", "Монгол", 105.0),
+    "mr": Language("mr", "Marathi", "मराठी", 110.0),
+    "ms": Language("ms", "Malay", "Bahasa Melayu", 115.0),
+    "mt": Language("mt", "Maltese", "Malti", 125.0),
+    "my": Language("my", "Burmese", "မြန်မာ", 380.0, chars=True),
+    "ne": Language("ne", "Nepali", "नेपाली", 115.0),
+    "nl": Language("nl", "Dutch", "Nederlands", 135.0),
+    "no": Language("no", "Norwegian", "Norsk", 135.0),
+    "pa": Language("pa", "Punjabi", "ਪੰਜਾਬੀ", 140.0),
+    "pt": Language("pt", "Portuguese", "Português", 135.0),
+    "ru": Language("ru", "Russian", "Русский", 115.0),
+    "sk": Language("sk", "Slovak", "Slovenčina", 120.0),
+    "sl": Language("sl", "Slovenian", "Slovenščina", 120.0),
+    "sr": Language("sr", "Serbian", "Српски", 120.0),
+    "sv": Language("sv", "Swedish", "Svenska", 130.0),
+    "sw": Language("sw", "Swahili", "Kiswahili", 115.0),
+    "ta": Language("ta", "Tamil", "தமிழ்", 90.0),
+    "te": Language("te", "Telugu", "తెలుగు", 95.0),
+    "th": Language("th", "Thai", "ไทย", 520.0, chars=True),
+    "tl": Language("tl", "Tagalog", "Tagalog", 125.0),
+    "tr": Language("tr", "Turkish", "Türkçe", 115.0),
+    "ur": Language("ur", "Urdu", "اردو", 145.0),
+    "uz": Language("uz", "Uzbek", "Oʻzbek", 105.0),
+    "vi": Language("vi", "Vietnamese", "Tiếng Việt", 180.0),
+    "yue": Language("yue", "Cantonese", "粵語", 240.0, chars=True),
+    "zh": Language("zh", "Chinese", "中文", 240.0, chars=True),
 }
+# Languages with a phoneme inventory (``lang/<code>.py``); the others get no sound coverage.
+PHONEMIZED = frozenset({"en", "uk", "de", "fr", "es", "pl", "ro"})
 
 
 def normalize_code(value: Any) -> str | None:

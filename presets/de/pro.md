@@ -18,7 +18,7 @@ So ein Tag verlangt nicht viel. Er schenkt einem nur Zeit.
 ## Zahlen, Daten und Uhrzeiten
 Jetzt lese ich ein paar Zahlen so, wie man sie im Alltag wirklich sagt. Meine Wohnung liegt im vierzehnten Stock, Hausnummer zweihundertsieben. Die Besprechung beginnt um Viertel nach neun und endet um zehn Uhr fünfundvierzig. Der Zug fährt um sechs Uhr fünfzig, hat aber meistens acht Minuten Verspätung.
 
-Ich bin am dritten März neunzehnhundertvierundneunzig geboren. Meine Oma kam neunzehnhunderteinundsechzig zur Welt, und mein kleiner Cousin wird am neunundzwanzigsten August zwölf. Das nächste Schaltjahr ist zweitausendachtundzwanzig.
+Ich bin am dritten März neunzehnhundertvierundneunzig geboren. Meine Oma kam neunzehnhunderteinundvierzig zur Welt, und mein kleiner Cousin wird am neunundzwanzigsten August zwölf. Das nächste Schaltjahr ist zweitausendachtundzwanzig.
 
 Ein Cappuccino kostet drei Euro fünfzig. Diese Jacke hat neunundneunzig Euro gekostet, jetzt gibt es dreißig Prozent Rabatt. Der Flug nach Oslo dauert zwei Stunden und fünfzehn Minuten, das Ticket kostete vierhundertsechsundachtzig Euro.
 

@@ -459,9 +459,9 @@ empty active voice set its language the same way; a voice that already has recor
 Reading aloud goes into the voice chosen under **This is for**: the active voice, or **A new voice** (type its name;
 left empty it is "My voice", then "Voice 2", ...). If you have no voice yet, a new one is made.
 
-At the top, choose the **Reading language**: English, Ukrainian, German, French, Spanish, Polish or Romanian. Each language has
-its own texts, written for that language, in `presets/<lang>/` (`quick.md`, `standard.md`, `pro.md`). Then pick a
-preset:
+At the top, choose the **Reading language** (the menu has a search field): every language an installed speech model
+speaks, 67 in all. Each language has its own texts, written for that language, in `presets/<lang>/` (`quick.md`,
+`standard.md`, `pro.md`). Then pick a preset:
 
 | Preset | Reading | Parts | What you get |
 | --- | --- | --- | --- |

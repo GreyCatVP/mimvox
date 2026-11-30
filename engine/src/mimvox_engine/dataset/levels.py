@@ -37,11 +37,11 @@ def fmt_minutes(minutes: float) -> str:
     return f"{minutes:.1f} min"
 
 
-def message_for(minutes: float, level: str, extra: str = "", wpm: float = 145.0) -> str:
+def message_for(minutes: float, level: str, extra: str = "", wpm: float = 145.0, unit: str = "words") -> str:
     t = fmt_minutes(minutes)
     if level == "too_short":
         per_min = int(wpm / 10.0 + 0.5) * 10
-        text = f"Only about {t} so far. Record at least a minute (about {per_min} words) for an instant voice."
+        text = f"Only about {t} so far. Record at least a minute (about {per_min} {unit}) for an instant voice."
     elif level == "zero_shot":
         text = (
             f"About {t}: enough to clone your voice instantly, but too little to train a custom model. "
