@@ -404,7 +404,7 @@ The tools:
 | `design_voice`, `list_design_takes`, `keep_design_take`, `delete_design_take` | a new voice from a description, as the Design tab makes it |
 | `import_text`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook |
 | `transcribe` | the speech of a file as timed lines, optionally translated |
-| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Video with subtitles (photos over the sound, optionally fading), each in one call |
+| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Add subtitles (photos over the sound, optionally fading), each in one call |
 | `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |
 | `list_results`, `export_audio`, `delete_result` | your saved results: list them, save one in another format, delete one |
 | `job_status`, `wait_job` | long jobs (books, training), with progress |
@@ -1041,10 +1041,10 @@ There are four modes.
 | **Translate & dub** (default) | Transcribes the speech, translates it to the language you choose and speaks it in your voice, each sentence at its original time. | Any voice, trained or not. |
 | **Convert voice** | Keeps the original recording, its timing and delivery, and swaps in your trained voice. | A trained voice. |
 | **Re-speak** | Transcribes the speech, lets you edit (or translate) the words, then speaks them again in your voice. | Any voice. |
-| **Video with subtitles** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles, over your photos for an audio file. Nothing is spoken again. | No voice. |
+| **Add subtitles** | Transcribes the speech, lets you fix the words, then makes a video with the original sound and your text drawn in as subtitles, over your photos for an audio file. Nothing is spoken again. | No voice. |
 
 The Style panel on the right (Speed, Expressiveness, Voice match, Quality) is the same as on Speak. Speed and
-Expressiveness do not apply to Convert voice, which keeps the original pace. Video with subtitles hides the panel:
+Expressiveness do not apply to Convert voice, which keeps the original pace. Add subtitles hides the panel:
 none of it applies there.
 
 The options of a mode appear once a file is chosen. Choices that are set once and rarely touched are one line each,
@@ -1192,11 +1192,11 @@ When the text is English (spoken or translated) and the voice has no English cli
 **Accent** choice as Speak (see [Native accent](#native-accent-english-with-an-american-accent)), and the render uses
 it.
 
-### Video with subtitles
+### Add subtitles
 
-![Video with subtitles over photos at their own times](screenshots/redub-subtitles.png)
+![Add subtitles over photos at their own times](screenshots/redub-subtitles.png)
 
-1. Choose an audio or video file and select **Video with subtitles**. No voice is needed, and the Style panel is hidden.
+1. Choose an audio or video file and select **Add subtitles**. No voice is needed, and the Style panel is hidden.
 2. Set **Spoken language** (or Auto-detect) and press **Transcribe**.
 3. Fix the words and delete lines you do not want, as in Re-speak. Each line's start and end are fields too (seconds or
    m:ss, to a tenth: `0:29.4`): type new ones to move the subtitle; its words are spread over the new time. Times

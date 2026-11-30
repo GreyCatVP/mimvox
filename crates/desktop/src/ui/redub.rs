@@ -72,7 +72,7 @@ struct Seg {
     edit: TextEdit,
     /// Whisper's word times, for subtitles that follow the speech; none for a translation.
     words: Vec<(f32, f32, String)>,
-    /// Start and end as typed, in Video with subtitles.
+    /// Start and end as typed, in Add subtitles.
     times: [TextEdit; 2],
     /// The times and word times as transcribed, kept once the times are typed over.
     heard: Option<Box<Transcribed>>,
@@ -161,7 +161,7 @@ impl Run {
     }
 }
 
-/// The language Redub's speech is in, for the Model choice (none in Convert voice and Video with subtitles).
+/// The language Redub's speech is in, for the Model choice (none in Convert voice and Add subtitles).
 pub fn speech_language(s: &AppState) -> Option<String> {
     match s.redub.mode {
         RedubMode::Dub => {
@@ -2056,7 +2056,7 @@ fn mode_block(s: &AppState, p: Palette) -> El {
                 .child(mode_card(
                     p,
                     "mode-subtitles",
-                    "Video with subtitles",
+                    "Add subtitles",
                     "Same sound, words and pictures on screen",
                     m == RedubMode::Subtitles,
                     RedubMode::Subtitles,
