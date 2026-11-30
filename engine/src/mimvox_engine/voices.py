@@ -241,6 +241,8 @@ def describe(data: config.DataDir, voice_id: str) -> dict[str, Any]:
         "trained_at": meta.get("trained_at") if trained else None,
         "training_paused": paused_training(meta),
         "references": _language_references(vdir),
+        "book": meta.get("book"),
+        "book_role": meta.get("book_role"),
         **_reference_languages(vdir),
     }
 
@@ -444,6 +446,14 @@ def import_voice(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                 meta.update(trained=True, trained_at=time.strftime("%Y-%m-%dT%H:%M:%S"), imported=True)
                 if m:
                     meta["trained_epochs"] = int(m.group(1))
+                _write_json(vdir / "voice.json", meta)
+        book = {
+            k: params[k].strip() for k in ("book", "book_role") if isinstance(params.get(k), str) and params[k].strip()
+        }
+        if book:
+            with _LOCK:
+                meta = read_meta(data, vid)
+                meta.update(book)
                 _write_json(vdir / "voice.json", meta)
     except BaseException:
         shutil.rmtree(vdir, ignore_errors=True)

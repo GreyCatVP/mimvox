@@ -215,7 +215,18 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.shell.voices.is_empty() {
         list = list.child(empty_state(&p, shell::engine_ready(s)));
     }
-    for info in &s.shell.voices {
+    let (own, book) = shell::by_kind(&s.shell.voices);
+    for info in own {
+        list = list.child(voice_card(s, &p, info));
+    }
+    if !book.is_empty() {
+        list = list.child(kit::header(
+            &p,
+            "Book voices",
+            "Made by Book for the books you read, named after the book and the role.",
+        ));
+    }
+    for info in book {
         list = list.child(voice_card(s, &p, info));
     }
 
@@ -416,6 +427,26 @@ pub(crate) fn scene_list(s: &mut AppState) {
     s.shell.voices = demo_voices();
     s.shell.active_voice = Some("my-voice".into());
 }
+fn scene_book_voices(s: &mut AppState) {
+    scene_list(s);
+    for role in ["narrator", "men", "women"] {
+        s.shell.voices.push(VoiceInfo {
+            id: format!("martin-eden-{role}"),
+            name: format!("Martin Eden · {role}"),
+            language: "en".into(),
+            book: Some("Martin Eden".into()),
+            book_role: Some(role.into()),
+            ..Default::default()
+        });
+    }
+}
+
+fn scene_book_voices_menu(s: &mut AppState) {
+    scene_book_voices(s);
+    s.screen = Screen::Speak;
+    s.shell.voice_menu_open = true;
+}
+
 fn scene_paused(s: &mut AppState) {
     scene_list(s);
     let paused = |epoch, interrupted| {
@@ -462,6 +493,8 @@ fn scene_error(s: &mut AppState) {
 pub fn scenes() -> &'static [super::Scene] {
     &[
         ("voices-list", scene_list),
+        ("voices-book", scene_book_voices),
+        ("voices-book-menu", scene_book_voices_menu),
         ("voices-paused", scene_paused),
         ("voices-empty", scene_empty),
         ("voices-loading", scene_loading),

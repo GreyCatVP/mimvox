@@ -1031,10 +1031,12 @@ language model; it needs a GPU with 10 GB of memory or a Mac), a book can be rea
 3. Press **Find who speaks**. The model reads the book on the GPU (the speech models leave the GPU meanwhile) and
    reports how many lines each voice gets and who speaks most. On an RTX 4070 a novel takes about 15-20 minutes; asking
    again for the same chapters and language is instant.
-4. For each role pick a saved voice, or press **Generate**: Mimvox makes a voice that suits the book (the narrator
-   calm, the characters ordinary people of the main characters' age) with OmniVoice and saves it as a voice, named
-   after the book. Play it, and press Generate again for another one.
-5. **Read the book**.
+4. For each role pick a saved voice, or press **Generate**: Mimvox makes a sample voice that suits the book (the
+   narrator calm, the characters ordinary people of the main characters' age) with OmniVoice. Play it, and press
+   Generate again for another one; picking a saved voice drops the sample.
+5. **Read the book**. The samples you kept become voices then, named after the book and the role. They are listed
+   apart, under **Book voices** in the voice menu and on the Voices screen, and the same book opened again picks them
+   up for its roles.
 
 How the lines are shared: speech goes to the voice of the speaker's gender, the author's words in the same paragraph
 (*"Wait, Arthur," he said*, or after a dash, *— Стривайте, Артуре,— мовив він*) stay with the narrator. In a book told

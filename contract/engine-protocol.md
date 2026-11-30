@@ -334,7 +334,10 @@ language, e.g. when the first texts read into a still empty voice are in another
 `not_found` for an unknown id.
 
 ### `voices.import` (existing recordings and model; no retraining)
-`{"name","reference_path"?,"dataset_dir"?,"rvc_model"?,"rvc_index"?,"preset"?,"language"?}` -> `{"voice":{...as in list...}}`
+`{"name","reference_path"?,"dataset_dir"?,"rvc_model"?,"rvc_index"?,"preset"?,"language"?,"book"?,"book_role"?}` ->
+`{"voice":{...as in list...}}`
+- `book` and `book_role` (`narrator`, `men`, `women`) mark a voice Book made for a book; they are stored in
+  `voice.json` and returned by `voices.list` (`null` for other voices), so the app lists such voices apart.
 - Creates a voice, then: every `part<N>.<ext>` in `dataset_dir` (any importable extension, `wav` by default) goes through `dataset.add` (trim, normalise, verdict;
   the reference is chosen by it); `reference_path` (any importable format), when given, replaces `reference.wav` as it is (converted to mono 16-bit WAV, no
   trimming; a later `dataset.add`/`dataset.remove` picks the reference again); `rvc_model` (and `rvc_index`) are copied

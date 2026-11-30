@@ -4989,6 +4989,14 @@
             "type": "string",
             "description": "Recording language (ISO 639-1)"
           },
+          "book": {
+            "type": "string",
+            "description": "The book this voice was made for (Book's character voices)"
+          },
+          "book_role": {
+            "type": "string",
+            "description": "Its role in that book: narrator, men or women"
+          },
           "bundle": {
             "type": "string",
             "description": "Absolute path of a voice bundle (.mimvoice) to import instead of the paths"

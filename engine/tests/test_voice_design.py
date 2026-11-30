@@ -371,3 +371,27 @@ def test_a_voice_can_be_made_in_any_language_a_speech_model_speaks(tmp_path, mon
     assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "en"
     with pytest.raises(EngineError):
         voices.voices_create(Ctx(), {"name": "Nobody", "language": "xx"})
+
+
+def test_a_voice_made_for_a_book_remembers_the_book_and_role(tmp_path):
+    from mimvox_engine import voices
+
+    class Ctx:
+        data_dir = str(tmp_path)
+
+    ref = tmp_path / "take.wav"
+    t = np.linspace(0, 3.0, 72000, endpoint=False)
+    sf.write(ref, (0.2 * np.sin(2 * np.pi * 180 * t)).astype(np.float32), 24000)
+    made = voices.voices_import(
+        Ctx(),
+        {
+            "name": "Мартін Іден · men",
+            "reference_path": str(ref),
+            "language": "uk",
+            "book": "Мартін Іден",
+            "book_role": "men",
+        },
+    )["voice"]
+    assert (made["book"], made["book_role"]) == ("Мартін Іден", "men")
+    plain = voices.voices_import(Ctx(), {"name": "Mine", "reference_path": str(ref), "language": "uk"})["voice"]
+    assert plain["book"] is None

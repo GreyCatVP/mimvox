@@ -118,9 +118,10 @@ struct Cast {
     design: Option<(u64, Role)>,
     /// Takes of this Generate that Design found unclear (noise instead of the words).
     unclear: u8,
-    import: Option<(u64, Role, PathBuf)>,
-    /// Voices made here: the role, the voice id and the take to play.
-    made: Vec<(Role, String, PathBuf)>,
+    /// Generated samples, one per role at most: they become voices only when the book starts.
+    samples: Vec<(Role, Value)>,
+    /// `voices.import` requests that turn samples into voices before the book starts.
+    imports: Vec<(u64, Role)>,
 }
 
 pub struct BookState {
@@ -471,8 +472,8 @@ fn start_blocker(s: &AppState) -> Option<&'static str> {
         EngineStatus::Idle | EngineStatus::Starting { .. } => return Some("Waiting for the engine to start…"),
         _ => return Some("The engine is not running. Press Retry above."),
     }
-    if shell::active_voice(s).is_none() {
-        return Some("Add a voice first (from files or by reading aloud), or pick one at the top right.");
+    if !role_ready(s, Role::Narrator) {
+        return Some("Pick or generate a voice for the narrator.");
     }
     if s.speak.is_generating() {
         return Some("Wait for the text being spoken to finish.");
@@ -486,7 +487,7 @@ fn start_blocker(s: &AppState) -> Option<&'static str> {
     if s.book.draft.as_ref().is_some_and(|d| !d.chapters.iter().any(|c| c.include)) {
         return Some("Tick at least one chapter.");
     }
-    if s.book.cast.design.is_some() || s.book.cast.import.is_some() {
+    if s.book.cast.design.is_some() || !s.book.cast.imports.is_empty() {
         return Some("Wait for the voice being made.");
     }
     if cast_running(s) {
@@ -500,7 +501,7 @@ fn start_blocker(s: &AppState) -> Option<&'static str> {
             return Some("Find who speaks first.");
         }
         for role in character_roles(s.book.voices, s.book.second) {
-            if role_voice(s, *role).is_none() {
+            if !role_ready(s, *role) {
                 return Some(if *role == Role::Men {
                     "Pick a voice for the men's lines."
                 } else {
@@ -530,6 +531,41 @@ fn role_voice(s: &AppState, role: Role) -> Option<&VoiceInfo> {
     s.shell.voices.iter().find(|v| v.id == id)
 }
 
+fn sample(s: &AppState, role: Role) -> Option<&Value> {
+    s.book.cast.samples.iter().find(|(r, _)| *r == role).map(|(_, t)| t)
+}
+
+/// A generated sample, or else a voice picked for the role.
+fn role_ready(s: &AppState, role: Role) -> bool {
+    sample(s, role).is_some() || role_voice(s, role).is_some()
+}
+
+/// The roles this reading uses: the narrator and the character voices.
+fn used_roles(s: &AppState) -> Vec<Role> {
+    std::iter::once(Role::Narrator).chain(character_roles(s.book.voices, s.book.second).iter().copied()).collect()
+}
+
+/// A book voice made earlier for this book and role (opened again), for a role nobody picked yet.
+fn reuse_book_voices(s: &mut AppState) {
+    let Some(title) = s.book.draft.as_ref().map(book_title) else { return };
+    for role in [Role::Men, Role::Women] {
+        let empty = match role {
+            Role::Men => s.book.cast.men.is_none(),
+            _ => s.book.cast.women.is_none(),
+        };
+        let found = s
+            .shell
+            .voices
+            .iter()
+            .rev()
+            .find(|v| v.book.as_deref() == Some(title.as_str()) && v.book_role.as_deref() == Some(role.id()))
+            .map(|v| v.id.clone());
+        if let (true, Some(id)) = (empty, found) {
+            set_role_voice(s, role, &id);
+        }
+    }
+}
+
 fn cast_voice(s: &AppState, role: Role) -> Option<&str> {
     if !character_roles(s.book.voices, s.book.second).contains(&role) {
         return None;
@@ -546,6 +582,7 @@ pub fn book_language(s: &AppState) -> String {
 }
 
 fn set_role_voice(s: &mut AppState, role: Role, id: &str) {
+    s.book.cast.samples.retain(|(r, _)| *r != role);
     match role {
         Role::Narrator => {
             super::voices::select(s, id);
@@ -666,7 +703,7 @@ fn sample_text(lang: &str, d: &Draft) -> String {
 const UNCLEAR_TRIES: u8 = 3;
 
 fn generate_role(s: &mut AppState, role: Role) {
-    if generate_blocker(s).is_some() || s.book.cast.design.is_some() || s.book.cast.import.is_some() {
+    if generate_blocker(s).is_some() || s.book.cast.design.is_some() || !s.book.cast.imports.is_empty() {
         return;
     }
     s.book.cast.unclear = 0;
@@ -689,29 +726,35 @@ fn request_design(s: &mut AppState, role: Role) {
     }
 }
 
-fn import_take(s: &mut AppState, role: Role, take: &Value) {
-    let path = take.get("path").and_then(Value::as_str).map(PathBuf::from);
-    let reference = take.get("reference").and_then(Value::as_str);
-    let title = s.book.draft.as_ref().map(book_title);
-    let (Some(path), Some(reference), Some(title)) = (path, reference, title) else {
-        shell::toast(s, Tone::Danger, "The engine did not return the voice.");
-        return;
-    };
-    let lang = take.get("language").and_then(Value::as_str).map_or_else(|| super::speak::language(s), str::to_owned);
-    let params = json!({
-        "name": format!("{title} · {}", role.id()),
-        "reference_path": reference,
-        "language": lang,
-    });
-    match shell::request(s, "voices.import", params) {
-        Some(id) => s.book.cast.import = Some((id, role, path)),
-        None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
+/// Turns the samples of the roles in use into voices (marked as this book's); the book starts once all are made.
+fn import_samples(s: &mut AppState) -> bool {
+    let Some(title) = s.book.draft.as_ref().map(book_title) else { return false };
+    let lang = book_language(s);
+    let wanted: Vec<(Role, Value)> =
+        used_roles(s).into_iter().filter_map(|r| sample(s, r).map(|t| (r, t.clone()))).collect();
+    for (role, take) in wanted {
+        let Some(reference) = take.get("reference").and_then(Value::as_str) else { continue };
+        let params = json!({
+            "name": format!("{title} · {}", role.id()),
+            "reference_path": reference,
+            "language": take.get("language").and_then(Value::as_str).unwrap_or(&lang),
+            "book": title,
+            "book_role": role.id(),
+        });
+        match shell::request(s, "voices.import", params) {
+            Some(id) => s.book.cast.imports.push((id, role)),
+            None => {
+                shell::toast(s, Tone::Danger, "Could not reach the engine.");
+                s.book.cast.imports.clear();
+                return false;
+            }
+        }
     }
+    !s.book.cast.imports.is_empty()
 }
 
-fn made_take(s: &AppState, role: Role) -> Option<&Path> {
-    let voice = role_voice(s, role)?;
-    s.book.cast.made.iter().find(|(r, id, _)| *r == role && *id == voice.id).map(|(.., p)| p.as_path())
+fn sample_path(s: &AppState, role: Role) -> Option<PathBuf> {
+    sample(s, role).and_then(|t| t.get("path")).and_then(Value::as_str).map(PathBuf::from)
 }
 
 fn take_playing(s: &AppState, path: &Path) -> bool {
@@ -719,8 +762,8 @@ fn take_playing(s: &AppState, path: &Path) -> bool {
 }
 
 fn play_take(s: &mut AppState, role: Role) {
-    let Some(path) = made_take(s, role).map(Path::to_path_buf) else { return };
-    let name = role_voice(s, role).map(|v| v.name.clone()).unwrap_or_default();
+    let Some(path) = sample_path(s, role) else { return };
+    let name = format!("New voice · {}", role.id());
     let what = format!("Book · {}", role.id());
     if let Err(e) = playbar::toggle(s, &path, name, what, playbar::Source::Speak) {
         shell::toast(s, Tone::Danger, e);
@@ -751,6 +794,9 @@ fn start(s: &mut AppState) {
     drop_stale_cast(s);
     if let Some(why) = start_blocker(s) {
         shell::toast(s, Tone::Warning, why);
+        return;
+    }
+    if import_samples(s) {
         return;
     }
     let (Some(d), Some(voice)) = (s.book.draft.as_ref(), shell::active_voice(s)) else { return };
@@ -974,7 +1020,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             }
             c.cancelling = false;
             c.design = None;
-            c.import = None;
+            c.imports.clear();
             if let Some(p) = s.book.project.as_mut().filter(|p| p.status == "running") {
                 p.status = "paused".into();
                 p.interrupted = true;
@@ -1036,7 +1082,10 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
         b.cast.req = None;
         match result.clone().and_then(protocol::parse_result::<BookCast>) {
             Ok(c) if c.job.is_some() => b.cast.job = Some(c.key),
-            Ok(c) => b.cast.found = Some(c),
+            Ok(c) => {
+                b.cast.found = Some(c);
+                reuse_book_voices(s);
+            }
             Err(e) => b.cast.error = Some(friendly(&e)),
         }
     } else if let Some((_, role)) = b.cast.design.filter(|(r, _)| *r == id) {
@@ -1050,10 +1099,14 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                     shell::toast(s, Tone::Warning, "The voice came out as noise three times. Press Generate again.");
                 }
             }
-            Ok(take) => import_take(s, role, take),
+            Ok(take) => {
+                s.book.cast.samples.retain(|(r, _)| *r != role);
+                s.book.cast.samples.push((role, take.clone()));
+            }
             Err(e) => shell::toast(s, Tone::Danger, friendly(e)),
         }
-    } else if let Some((_, role, path)) = b.cast.import.take_if(|(r, ..)| *r == id) {
+    } else if let Some(at) = b.cast.imports.iter().position(|(r, _)| *r == id) {
+        let (_, role) = b.cast.imports.remove(at);
         match result.as_ref().map(|v| v.get("voice").and_then(VoiceInfo::from_json)) {
             Ok(Some(info)) => {
                 let voice = info.id.clone();
@@ -1061,11 +1114,18 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                 s.shell.voices.push(info);
                 shell::refresh_voices(s);
                 set_role_voice(s, role, &voice);
-                s.book.cast.made.retain(|(r, ..)| *r != role);
-                s.book.cast.made.push((role, voice, path));
+                if s.book.cast.imports.is_empty() {
+                    start(s);
+                }
             }
-            Ok(None) => shell::toast(s, Tone::Danger, "The engine did not return the new voice."),
-            Err(e) => shell::toast(s, Tone::Danger, friendly(e)),
+            Ok(None) => {
+                s.book.cast.imports.clear();
+                shell::toast(s, Tone::Danger, "The engine did not return the new voice.");
+            }
+            Err(e) => {
+                s.book.cast.imports.clear();
+                shell::toast(s, Tone::Danger, friendly(e));
+            }
         }
     } else if b.resume_req == Some(id) {
         b.resume_req = None;
@@ -1734,7 +1794,11 @@ fn roles_view(s: &AppState, p: Palette) -> El {
 fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
     let c = &s.book.cast;
     let voice = role_voice(s, role);
-    let name = voice.map_or("Pick a voice", |v| v.name.as_str());
+    let name = if sample(s, role).is_some() {
+        "New voice (generated)"
+    } else {
+        voice.map_or("Pick a voice", |v| v.name.as_str())
+    };
     let picker = dropdown_chip(
         p,
         &format!("book-role-{}", role.id()),
@@ -1744,8 +1808,8 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         true,
         move |s| s.book.role_menu = Some(role),
     );
-    let making = c.design.is_some_and(|(_, r)| r == role) || c.import.as_ref().is_some_and(|(_, r, _)| *r == role);
-    let busy = c.design.is_some() || c.import.is_some();
+    let making = c.design.is_some_and(|(_, r)| r == role) || c.imports.iter().any(|(_, r)| *r == role);
+    let busy = c.design.is_some() || !c.imports.is_empty();
     let mut r = row()
         .key(format!("book-role-row-{}", role.id()))
         .w_full()
@@ -1753,8 +1817,8 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         .center_y()
         .child(text(role.name()).font(ty::LABEL).color(p.text_dim).w(80.0))
         .child(row().grow(1.0).min_w(0.0).child(picker));
-    if let Some(path) = made_take(s, role) {
-        let playing = take_playing(s, path);
+    if let Some(path) = sample_path(s, role) {
+        let playing = take_playing(s, &path);
         let btn = el()
             .key(format!("book-role-play-{}", role.id()))
             .role("button")
@@ -1784,7 +1848,11 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
 fn role_menu(s: &AppState, p: Palette, role: Role) -> El {
     let chosen = role_voice(s, role).map(|v| v.id.as_str());
     let mut list = col().w_full().gap(2.0);
-    for v in &s.shell.voices {
+    let (own, book) = shell::by_kind(&s.shell.voices);
+    for (i, v) in own.iter().chain(&book).enumerate() {
+        if i == own.len() {
+            list = list.child(shell::group_heading(p, "Book voices"));
+        }
         let on = chosen == Some(v.id.as_str());
         let id = v.id.clone();
         list = list.child(
@@ -2954,9 +3022,40 @@ mod cast_tests {
             s.book.cast.design = Some((7, Role::Men));
             on_response(&mut s, 7, &Ok(noise.clone()));
             assert_eq!(s.book.cast.unclear, tries);
-            assert!(s.book.cast.import.is_none());
         }
-        assert!(s.book.cast.made.is_empty());
+        assert!(s.book.cast.samples.is_empty());
+    }
+
+    #[test]
+    fn a_generated_sample_becomes_a_voice_only_when_the_book_starts() {
+        let mut s = state(3, Role::Men);
+        s.shell.components = None;
+        take_found(&mut s);
+        let take = json!({"clear": true, "path": "/t/a.wav", "reference": "/t/voice.wav", "language": "uk"});
+        for _ in 0..2 {
+            s.book.cast.design = Some((7, Role::Men));
+            on_response(&mut s, 7, &Ok(take.clone()));
+        }
+        assert_eq!(s.book.cast.samples.len(), 1, "a new sample replaces the old one");
+        assert!(role_ready(&s, Role::Men));
+        s.book.cast.women = Some("pro".into());
+        let voices = s.shell.voices.len();
+        assert_eq!(start_blocker(&s), None);
+        assert_eq!(s.shell.voices.len(), voices, "nothing is made before the book starts");
+        s.book.cast.imports.push((9, Role::Men));
+        let made = json!({"voice": {"id": "book-men", "name": "Book · men", "language": "uk", "book": "Book", "book_role": "men"}});
+        on_response(&mut s, 9, &Ok(made));
+        assert_eq!(s.book.cast.men.as_deref(), Some("book-men"));
+        assert!(s.book.cast.samples.is_empty() && s.book.cast.imports.is_empty());
+    }
+
+    #[test]
+    fn picking_a_voice_drops_the_roles_sample() {
+        let mut s = state(3, Role::Men);
+        s.book.cast.samples.push((Role::Women, json!({"path": "/t/a.wav", "reference": "/t/r.wav"})));
+        set_role_voice(&mut s, Role::Women, "pro");
+        assert!(sample(&s, Role::Women).is_none());
+        assert_eq!(s.book.cast.women.as_deref(), Some("pro"));
     }
 
     #[test]

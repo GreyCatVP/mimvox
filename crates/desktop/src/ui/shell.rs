@@ -52,6 +52,9 @@ pub struct VoiceInfo {
     pub references: Vec<String>,
     /// Detected by the engine; `None` until the speech worker has transcribed the clip.
     pub reference_language: Option<String>,
+    /// Made by Book for this book and role ("men", "women", "narrator").
+    pub book: Option<String>,
+    pub book_role: Option<String>,
 }
 
 impl VoiceInfo {
@@ -99,6 +102,8 @@ impl VoiceInfo {
                 .and_then(Value::as_str)
                 .filter(|l| !l.is_empty())
                 .map(str::to_owned),
+            book: v.get("book").and_then(Value::as_str).filter(|b| !b.is_empty()).map(str::to_owned),
+            book_role: v.get("book_role").and_then(Value::as_str).map(str::to_owned),
         })
     }
 }
@@ -1176,13 +1181,26 @@ fn voice_pill(s: &AppState, p: Palette) -> El {
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim))
 }
 
+/// The user's own voices, then the ones Book made for its books.
+pub fn by_kind(voices: &[VoiceInfo]) -> (Vec<&VoiceInfo>, Vec<&VoiceInfo>) {
+    voices.iter().partition(|v| v.book.is_none())
+}
+
+pub fn group_heading(p: Palette, title: &str) -> El {
+    text(title.to_owned()).font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(8.0).pb(2.0)
+}
+
 fn voice_menu(s: &AppState, p: Palette) -> El {
     let scrim = el()
         .key("voice-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .on_press(|s: &mut AppState| s.shell.voice_menu_open = false);
     let mut list = col().w_full().gap(2.0);
-    for v in &s.shell.voices {
+    let (own, book) = by_kind(&s.shell.voices);
+    for (i, v) in own.iter().chain(&book).enumerate() {
+        if i == own.len() {
+            list = list.child(group_heading(p, "Book voices"));
+        }
         let id = v.id.clone();
         let on = s.shell.active_voice.as_deref() == Some(v.id.as_str());
         list = list.child(
