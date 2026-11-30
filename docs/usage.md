@@ -962,7 +962,8 @@ after closing the app.
    such as *Chapter 1*, *CHAPTER IV*, *Розділ 1* in a text file.
 2. Check the list. Untick what you do not want read (a table of contents, notes). Click a title to rename it.
    The split button cuts a chapter in two at the paragraph nearest its middle; the join button joins the next chapter
-   into this one. A bar above the list shows the chapters, words and about how long the audio will be; once this computer has read a chapter, also about how long the book takes to make.
+   into this one. A bar above the list shows the chapters, words and about how long the audio will be; once this
+   computer has read a chapter, also about how long the book takes to make.
 
    **No chapters, or very long ones?** Many files have no chapter marks Mimvox can see, and a whole novella comes in
    as one chapter of two hours. Then a line above the list offers **Split automatically**, and **Undo split** puts the
