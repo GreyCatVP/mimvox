@@ -131,6 +131,8 @@ struct Cast {
 
 pub struct BookState {
     pub shown: bool,
+    /// Generation seconds per audio second this computer has measured, for Best and for Fast.
+    measured_rtf: [Option<f32>; 2],
     picking: bool,
     importing: Option<(u64, Purpose)>,
     pub draft: Option<Draft>,
@@ -182,6 +184,7 @@ impl Default for BookState {
     fn default() -> Self {
         BookState {
             shown: false,
+            measured_rtf: [None, None],
             picking: false,
             importing: None,
             draft: None,
@@ -1210,6 +1213,11 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
         "book.chapter" if shown => {
             let Ok(ch) = serde_json::from_value::<BookChapterDone>(data.clone()) else { return };
             let totals = serde_json::from_value(data.clone()).unwrap_or_default();
+            if let Some(r) = ch.rtf.filter(|r| *r > 0.0) {
+                let slot = &mut s.book.measured_rtf[usize::from(s.speak.quality == protocol::Quality::Fast)];
+                *slot = Some(slot.map_or(r, |old| old * 0.7 + r * 0.3));
+                s.book.settings_dirty = true;
+            }
             let p = s.book.project.as_mut().expect("shown");
             p.totals = totals;
             p.chapters_done += 1;
@@ -1375,6 +1383,10 @@ pub fn settle(s: &mut AppState) -> bool {
             s.book.cast_mode = super::onboarding::setting("book_cast")
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default();
+            let rtf = |key: &str| {
+                super::onboarding::setting(key).and_then(|v| v.as_f64()).map(|v| v as f32).filter(|v| *v > 0.0)
+            };
+            s.book.measured_rtf = [rtf("book_rtf_best"), rtf("book_rtf_fast")];
             changed = true;
         } else if s.book.settings_dirty {
             s.book.settings_dirty = false;
@@ -1388,6 +1400,11 @@ pub fn settle(s: &mut AppState) -> bool {
             super::onboarding::save_setting("book_voices", json!(s.book.voices));
             super::onboarding::save_setting("book_second", json!(s.book.second.id()));
             super::onboarding::save_setting("book_cast", json!(s.book.cast_mode.as_str()));
+            for (key, v) in ["book_rtf_best", "book_rtf_fast"].iter().zip(s.book.measured_rtf) {
+                if let Some(v) = v {
+                    super::onboarding::save_setting(key, json!((v * 1000.0).round() / 1000.0));
+                }
+            }
         }
         if !s.book.listed && shell::engine_ready(s) {
             request_list(s);
@@ -1510,7 +1527,8 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     let words: u32 = inc.iter().map(|c| c.words).sum();
     let speed = s.speak.speed.max(0.5);
     let audio = inc.iter().map(|c| c.est_s).sum::<f32>() / speed;
-    let make = audio * guess_rtf(s.speak.quality);
+    let measured = s.book.measured_rtf[usize::from(s.speak.quality == protocol::Quality::Fast)];
+    let make = audio * measured.unwrap_or_else(|| guess_rtf(s.speak.quality));
     let stat = |value: String, what: &str| {
         col()
             .grow(1.0)
