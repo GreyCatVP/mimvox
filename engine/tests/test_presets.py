@@ -40,4 +40,4 @@ def test_a_language_without_phonemes_still_gets_a_level():
     got = text.analyze("Questa è una frase italiana abbastanza lunga da leggere ad alta voce. " * 60, "it")
     assert got["unit"] == "words"
     assert got["phoneme_coverage"] is None
-    assert got["level"] == "zero_shot"
+    assert got["level"] == "trainable"
