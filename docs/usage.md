@@ -461,7 +461,8 @@ left empty it is "My voice", then "Voice 2", ...). If you have no voice yet, a n
 already has recordings in another language than the **Reading language**, **A new voice** is chosen (left unnamed it
 is "My voice (French) #1"), and the active voice keeps its recordings; pick the active voice instead to record over
 it: after you confirm, saving the first part replaces its recordings, reference clips and trained model, and it takes
-the new language. Until then nothing changes; the × on **Continue** drops an unfinished reading.
+the new language. Reading into a voice that already has recordings or a model in the same language asks too: **Add to
+it** keeps them (a part read again replaces its old take), **Record over** replaces them. Until then nothing changes; the × on **Continue** drops an unfinished reading.
 
 At the top, choose the **Reading language** (the menu has a search field): every language an installed speech model
 speaks, 67 in all. Each language has its own texts, written for that language, in `presets/<lang>/` (`quick.md`,

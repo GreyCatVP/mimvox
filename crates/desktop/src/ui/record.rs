@@ -1229,7 +1229,7 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
         }
         return;
     }
-    if kept.is_some() {
+    if kept.is_some() || active.as_ref().is_some_and(|v| v.parts > 0 || v.trained) {
         s.record.confirm_over = Some(plan);
         return;
     }
@@ -1250,6 +1250,12 @@ pub fn record_over(s: &mut AppState) {
         super::lang::name(v.lang())
     );
     s.record.notice = Some((text, Tone::Warning));
+}
+
+/// "Add to it" in the dialog (same language only): the new parts join the voice's recordings.
+pub fn add_to_voice(s: &mut AppState) {
+    let Some(plan) = s.record.confirm_over.take() else { return };
+    s.record.begin(plan);
 }
 
 pub fn cancel_over(s: &mut AppState) {
@@ -1453,6 +1459,18 @@ mod language_tests {
         s.record.on_check(0, PathBuf::from("/t/take.wav"), &json!({"verdict": "ok", "duration_s": 5.0}));
         let (m, p, _) = s.record.outbox.last().unwrap();
         assert_eq!((m.as_str(), &p["language"], p.get("start_over")), ("dataset.add", &json!("es"), None));
+    }
+
+    #[test]
+    fn a_voice_with_recordings_in_the_same_language_asks_add_or_over() {
+        let mut s = state(3);
+        s.shell.voices[0].language = "es".into();
+        s.record.for_new = false;
+        begin_in_language(&mut s, plan());
+        assert!(s.record.confirm_over.is_some() && s.record.plan.is_none());
+        add_to_voice(&mut s);
+        assert!(s.record.plan.is_some() && !s.record.over);
+        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.create"));
     }
 
     #[test]

@@ -48,24 +48,28 @@ fn own_language_strip(r: &RecordState, p: Pal) -> El {
 
 /// The new voice's name, built like the voice switch beside it: a 3-point well around a 28-point line.
 fn name_field(p: Pal, edit: &rune::TextEdit, hint: &str) -> El {
-    let well = row().key("record-name").w(260.0).padding(3.0).radius(17.0).fill(p.well);
-    let well = if edit.focused {
-        well.border(1.0, p.accent.alpha(0.8))
-    } else {
-        well.border_gradient(1.0, rune::Color::BLACK.alpha(0.35), p.well_rim)
-    };
-    well.child(
-        row().w_full().h(28.0).px(11.0).center_y().child(
-            rune::text_input(edit, ty::LABEL)
-                .key("record-name-input")
-                .single_line()
-                .w_full()
-                .color(p.text)
-                .placeholder(hint.to_owned(), p.text_faint)
-                .caret(p.accent, p.accent.alpha(0.35))
-                .on_edit(|s: &mut AppState| &mut s.record.new_name),
-        ),
-    )
+    // Focus shows on the inner line, as the switch shows its choice, so both keep the same dark rim.
+    let line = row().w_full().h(28.0).px(11.0).center_y().radius(14.0);
+    let line = if edit.focused { line.fill(p.accent.alpha(0.12)).border(1.0, p.accent.alpha(0.5)) } else { line };
+    row()
+        .key("record-name")
+        .w(260.0)
+        .padding(3.0)
+        .radius(17.0)
+        .fill(p.well)
+        .border_gradient(1.0, rune::Color::BLACK.alpha(0.35), p.well_rim)
+        .child(
+            line.child(
+                rune::text_input(edit, ty::LABEL)
+                    .key("record-name-input")
+                    .single_line()
+                    .w_full()
+                    .color(p.text)
+                    .placeholder(hint.to_owned(), p.text_faint)
+                    .caret(p.accent, p.accent.alpha(0.35))
+                    .on_edit(|s: &mut AppState| &mut s.record.new_name),
+            ),
+        )
 }
 
 fn target_strip(s: &AppState, p: Pal) -> El {
@@ -351,44 +355,47 @@ fn analysis_card(p: Pal, a: &Analysis) -> El {
 }
 
 pub fn over_dialog(s: &AppState, p: &crate::ui::theme::Palette) -> Option<El> {
+    use crate::ui::voices::kit::{BtnKind as K, button as kbutton};
     let plan = s.record.confirm_over.as_ref()?;
     let v = crate::ui::shell::active_voice(s)?;
+    let same = v.lang() == plan.language;
     let (old, read) = (lang::name(v.lang()), lang::name(&plan.language));
-    let body = format!(
-        "Its {old} recordings, reference clips and trained model are replaced by the {read} ones you record. \
-         Nothing changes until you save the first part."
-    );
+    let (title, body) = if same {
+        (
+            format!("Record into “{}”?", v.name),
+            format!(
+                "It already has {old} recordings or a trained model. Add to it: the new parts join them, and a part \
+                 read again replaces its old take. Record over it: its recordings, reference clips and trained model \
+                 are replaced. Nothing changes until you save the first part."
+            ),
+        )
+    } else {
+        (
+            format!("Record over “{}”?", v.name),
+            format!(
+                "Its {old} recordings, reference clips and trained model are replaced by the {read} ones you record. \
+                 Nothing changes until you save the first part."
+            ),
+        )
+    };
+    let mut buttons =
+        row().w_full().justify_end().gap(10.0).child(kbutton(p, "Cancel", K::Glass, true, super::cancel_over));
+    if same {
+        buttons = buttons.child(kbutton(p, "Add to it", K::Primary, true, super::add_to_voice));
+    }
+    buttons = buttons.child(kbutton(p, "Record over", K::Danger, true, super::record_over));
     let card = col()
         .key("over-dialog")
-        .w(480.0)
+        .w(500.0)
         .padding(22.0)
         .gap(14.0)
         .radius(crate::ui::theme::radius::PANEL)
         .fill(rune::oklcha(0.2, 0.03, 255.0, 0.96))
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
-        .child(rune::text(format!("Record over “{}”?", v.name)).font(ty::TITLE).color(p.text))
+        .child(rune::text(title).font(ty::TITLE).color(p.text))
         .child(rune::text(body).font(ty::BODY).color(p.text_dim).wrap())
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .gap(10.0)
-                .child(crate::ui::voices::kit::button(
-                    p,
-                    "Cancel",
-                    crate::ui::voices::kit::BtnKind::Glass,
-                    true,
-                    super::cancel_over,
-                ))
-                .child(crate::ui::voices::kit::button(
-                    p,
-                    "Record over",
-                    crate::ui::voices::kit::BtnKind::Danger,
-                    true,
-                    super::record_over,
-                )),
-        );
+        .child(buttons);
     Some(
         el().key("over-layer")
             .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
