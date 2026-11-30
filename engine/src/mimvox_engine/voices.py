@@ -276,11 +276,16 @@ def _clean_name(params: dict[str, Any]) -> str:
 
 
 def _clean_language(params: dict[str, Any]) -> str:
+    """A reading preset's language, or any other a speech model speaks (a voice made in Design)."""
+    from . import backends
     from .dataset import lang
 
     try:
         return lang.normalize_code(params.get("language")) or lang.DEFAULT
     except ValueError as exc:
+        code = str(params.get("language")).strip().lower().replace("_", "-").split("-", 1)[0]
+        if code in backends.languages():
+            return code
         raise EngineError("bad_request", str(exc)) from None
 
 

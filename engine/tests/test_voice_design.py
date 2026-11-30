@@ -355,3 +355,19 @@ def test_a_voxcpm_hum_stands_out_of_the_pauses(tmp_path):
     sf.write(clean, _speech_with_pauses(48000), 48000)
     sf.write(humming, _speech_with_pauses(48000, hum=800.0), 48000)
     assert design.hum_db(clean) < design.HUM_DB <= design.hum_db(humming)
+
+
+def test_a_voice_can_be_made_in_any_language_a_speech_model_speaks(tmp_path, monkeypatch):
+    from mimvox_engine import backends, voices
+    from mimvox_engine.registry import EngineError
+
+    class Ctx:
+        data_dir = str(tmp_path)
+
+    monkeypatch.setattr(backends, "languages", lambda: {"en", "it", "uk"})
+    made = voices.voices_create(Ctx(), {"name": "Narratore", "language": "it"})["voice"]
+    assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "it"
+    voices.voices_rename(Ctx(), {"id": made["id"], "language": "en"})
+    assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "en"
+    with pytest.raises(EngineError):
+        voices.voices_create(Ctx(), {"name": "Nobody", "language": "xx"})

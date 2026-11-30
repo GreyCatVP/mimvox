@@ -258,3 +258,21 @@ def test_split_must_be_auto(tmp_path, import_book):
     with pytest.raises(EngineError) as e:
         import_book(text_file(tmp_path / "b.txt", "Some text."), split="yes")
     assert e.value.code == "bad_request"
+
+
+def test_a_book_is_detected_among_every_language_the_speech_models_speak(tmp_path, monkeypatch):
+    from mimvox_engine import backends, textimport, textlang
+
+    seen = {}
+
+    def detect(text, among):
+        seen["among"] = set(among)
+        return "ja" if "ja" in among else None
+
+    monkeypatch.setattr(textlang, "detect", detect)
+    monkeypatch.setattr(backends, "languages", lambda: {"en", "ja", "uk"})
+    book = tmp_path / "book.txt"
+    book.write_text("吾輩は猫である。名前はまだ無い。\n\nどこで生れたかとんと見当がつかぬ。", encoding="utf-8")
+    got = textimport.text_import(None, {"path": str(book)})
+    assert got["language"] == "ja"
+    assert {"ja", "en", "uk"} <= seen["among"]
