@@ -113,8 +113,9 @@ struct Cast {
     job: Option<String>,
     pct: f32,
     cancelling: bool,
-    /// [`cast_fingerprint`] of what was last asked.
-    asked: u64,
+    /// [`chapter_fingerprint`]s of the chapters last asked about, and the mode: any of them can be read without asking again.
+    asked: Vec<u64>,
+    asked_mode: CastMode,
     found: Option<BookCast>,
     error: Option<String>,
     men: Option<String>,
@@ -608,17 +609,25 @@ fn book_title(d: &Draft) -> String {
     if d.file.title.trim().is_empty() { d.file.name.clone() } else { d.file.title.clone() }
 }
 
-/// Lengths and openings stand for the texts: the draft changes a text only by splitting or joining chapters.
-/// Without the language: it settles only after the voices load, and a passing value dropped the speakers found.
-fn cast_fingerprint(d: &Draft, mode: CastMode) -> u64 {
+/// Length and opening stand for the text: the draft changes a text only by splitting or joining chapters.
+fn chapter_fingerprint(c: &DraftChapter) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for c in d.chapters.iter().filter(|c| c.include) {
-        c.text.len().hash(&mut h);
-        c.text.chars().take(32).for_each(|ch| ch.hash(&mut h));
-    }
-    mode.as_str().hash(&mut h);
+    c.text.len().hash(&mut h);
+    c.text.chars().take(32).for_each(|ch| ch.hash(&mut h));
     h.finish()
+}
+
+fn included_fingerprints(d: &Draft) -> Vec<u64> {
+    d.chapters.iter().filter(|c| c.include).map(chapter_fingerprint).collect()
+}
+
+/// The speakers found cover the chapters picked now: a part of the book found before needs no new search. Not the
+/// language: it settles only after the voices load, and a passing value dropped the speakers found.
+fn cast_covers(s: &AppState) -> bool {
+    let c = &s.book.cast;
+    c.asked_mode == s.book.cast_mode
+        && s.book.draft.as_ref().is_some_and(|d| included_fingerprints(d).iter().all(|f| c.asked.contains(f)))
 }
 
 fn cast_running(s: &AppState) -> bool {
@@ -635,8 +644,7 @@ fn drop_stale_cast(s: &mut AppState) -> bool {
     if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
         return false;
     }
-    let now = s.book.draft.as_ref().map(|d| cast_fingerprint(d, s.book.cast_mode));
-    if now == Some(s.book.cast.asked) {
+    if cast_covers(s) {
         return false;
     }
     s.book.cast.found = None;
@@ -649,12 +657,13 @@ fn find_speakers(s: &mut AppState) {
     let Some(d) = s.book.draft.as_ref() else { return };
     let lang = book_language(s);
     let mode = s.book.cast_mode;
-    let asked = cast_fingerprint(d, mode);
+    let asked = included_fingerprints(d);
     let (m, p) = protocol::book_cast(&included(d), &lang, mode);
     let req = shell::request(s, m, p);
     let c = &mut s.book.cast;
     c.req = req;
     c.asked = asked;
+    c.asked_mode = mode;
     c.found = None;
     c.pct = 0.0;
     c.error = req.is_none().then(|| "Could not reach the engine.".to_owned());
@@ -1390,7 +1399,10 @@ struct Saved {
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SavedCast {
-    asked: u64,
+    #[serde(default)]
+    chapters: Vec<u64>,
+    #[serde(default)]
+    careful: bool,
     found: Option<BookCast>,
     men: Option<String>,
     women: Option<String>,
@@ -1399,7 +1411,8 @@ struct SavedCast {
 
 fn saved_cast(c: &Cast) -> SavedCast {
     SavedCast {
-        asked: c.asked,
+        chapters: c.asked.clone(),
+        careful: c.asked_mode == CastMode::Careful,
         found: c.found.clone(),
         men: c.men.clone(),
         women: c.women.clone(),
@@ -1408,7 +1421,8 @@ fn saved_cast(c: &Cast) -> SavedCast {
 }
 
 fn restore_cast(c: &mut Cast, saved: SavedCast) {
-    c.asked = saved.asked;
+    c.asked = saved.chapters;
+    c.asked_mode = if saved.careful { CastMode::Careful } else { CastMode::Fast };
     c.found = saved.found;
     c.men = saved.men;
     c.women = saved.women;
@@ -2886,7 +2900,8 @@ pub fn scene_cast_found(s: &mut AppState) {
         lines,
     };
     if let Some(d) = s.book.draft.as_ref() {
-        s.book.cast.asked = cast_fingerprint(d, s.book.cast_mode);
+        s.book.cast.asked = included_fingerprints(d);
+        s.book.cast.asked_mode = s.book.cast_mode;
     }
     s.book.cast.found = Some(BookCast {
         key: "k".into(),
@@ -3080,7 +3095,8 @@ mod cast_tests {
 
     fn take_found(s: &mut AppState) {
         let d = s.book.draft.as_ref().unwrap();
-        s.book.cast.asked = cast_fingerprint(d, s.book.cast_mode);
+        s.book.cast.asked = included_fingerprints(d);
+        s.book.cast.asked_mode = s.book.cast_mode;
         s.book.cast.found = Some(found());
     }
 
@@ -3246,8 +3262,14 @@ mod cast_tests {
         take_found(&mut s);
         assert!(!drop_stale_cast(&mut s));
         toggle_include(&mut s, 0);
+        assert!(!drop_stale_cast(&mut s), "a part of the chapters found needs no new search");
+        toggle_include(&mut s, 0);
+        assert!(!drop_stale_cast(&mut s), "nor does picking a chapter again");
+        s.book.draft.as_mut().unwrap().chapters[1].text.push_str(" More.");
         assert!(drop_stale_cast(&mut s));
         assert!(s.book.cast.found.is_none());
+        let text = &mut s.book.draft.as_mut().unwrap().chapters[1].text;
+        text.truncate(text.len() - 6);
 
         take_found(&mut s);
         s.book.cast_mode = CastMode::Careful;

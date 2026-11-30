@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -607,7 +608,7 @@ async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     mode = _cast_mode(params)
     texts = [c["text"] for c in chapters]
     key = cast.key(texts, lang, mode)
-    found = await aio.run_io(_read_json, _cast_path(data, key))
+    found = await aio.run_io(_cached_cast, data, texts, lang, mode)
     if found is not None:
         return {"key": key, "job": None, **_cast_summary(found)}
     if not cast.installed(data.root):
@@ -634,7 +635,7 @@ async def _cast_job(
     try:
         progress(0.0)
         found = await _analyze(ctx, data, texts, book, progress, job)
-        await aio.run_io(_save_cast, data, key, found)
+        await aio.run_io(_save_cast, data, key, found, texts)
         end("book.cast_done", _cast_summary(found))
     except asyncio.CancelledError:
         end("book.cast_error", {"code": "cancelled", "message": "finding the speakers was cancelled"})
@@ -1315,10 +1316,46 @@ def _cast_path(data: config.DataDir, key: str) -> Path:
     return data.root / "cast" / f"{key}.json"
 
 
-def _save_cast(data: config.DataDir, key: str, found: dict[str, Any]) -> None:
+def _chapter_cast_path(data: config.DataDir, text: str, language: str, mode: str) -> Path:
+    return data.root / "cast" / "chapters" / f"{cast.key([text], language, mode)}.json"
+
+
+def _save_cast(data: config.DataDir, key: str, found: dict[str, Any], texts: list[str]) -> None:
+    """The book's result, and each chapter's on its own: a part of the book is read later without a new search."""
     path = _cast_path(data, key)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    (path.parent / "chapters").mkdir(parents=True, exist_ok=True)
     _write_json(path, found)
+    lang, mode = str(found.get("language")), str(found.get("mode"))
+    for text, chapter in zip(texts, found.get("chapters") or [], strict=False):
+        _write_json(_chapter_cast_path(data, text, lang, mode), {"book": key, "chapter": chapter})
+
+
+def _cached_cast(data: config.DataDir, texts: list[str], language: str, mode: str) -> dict[str, Any] | None:
+    """The result for these chapters, put together from the chapters found before; None if one was never searched."""
+    key = cast.key(texts, language, mode)
+    found = _read_json(_cast_path(data, key))
+    if found is not None:
+        return found
+    parts = []
+    for text in texts:
+        part = _read_json(_chapter_cast_path(data, text, language, mode))
+        if part is None and not any(cast.has_speech(p) for p in cast.paragraphs(text)):
+            part = {"chapter": {"roles": {}, "speakers": {}, "remarks": {}}}
+        if part is None:
+            return None
+        parts.append(part)
+    book = next((b for p in parts if p.get("book") and (b := _read_json(_cast_path(data, p["book"])))), None)
+    if book is None:
+        return None
+    chapters = [p["chapter"] for p in parts]
+    counts = Counter(r for ch in chapters for r in (ch.get("roles") or {}).values())
+    found = {
+        **book,
+        "lines": {"men": counts["m"], "women": counts["f"], "narrator": counts["n"] + counts["e"]},
+        "chapters": chapters,
+    }
+    _save_cast(data, key, found, texts)
+    return found
 
 
 def _cast_key(book: dict[str, Any]) -> str:
@@ -1331,7 +1368,9 @@ async def _cast_stage(
 ) -> list[dict[str, Any]]:
     """Each chapter's speech paragraphs, their roles and remarks, found once per book (and kept from book.cast)."""
     key = _cast_key(book)
-    found = await aio.run_io(_read_json, _cast_path(data, key))
+    texts = [str(c.get("text") or "") for c in book["chapters"]]
+    st = book["settings"]
+    found = await aio.run_io(_cached_cast, data, texts, str(st.get("language")), str(st["cast"]))
     if found is None:
         k = next((k for k, cs in enumerate(state["chapters"]) if cs.get("status") != "done"), 0)
 
@@ -1343,8 +1382,8 @@ async def _cast_stage(
             )
 
         progress(0.0)
-        found = await _analyze(ctx, data, [str(c.get("text") or "") for c in book["chapters"]], book, progress, job)
-        await aio.run_io(_save_cast, data, key, found)
+        found = await _analyze(ctx, data, texts, book, progress, job)
+        await aio.run_io(_save_cast, data, key, found, texts)
     return list(found.get("chapters") or [])
 
 

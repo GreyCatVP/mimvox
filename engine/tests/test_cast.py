@@ -208,7 +208,7 @@ def test_a_book_reads_each_line_in_its_voice(data, monkeypatch):
     texts = ["Narration here.\n\n“Hello there, my friend,” said Ruth.\n\n“Hi to you too,” he said."]
     b = book._create(data, "Cast Book", None, None, [{"title": "One", "text": texts[0], "words": 12}], settings)
     found = {"chapters": [{"roles": {"1": "f", "2": "m"}, "remarks": {}}]}
-    book._save_cast(data, book._cast_key(b), found)
+    book._save_cast(data, book._cast_key(b), found, texts)
     ctx = Ctx()
 
     async def main():
@@ -220,6 +220,29 @@ def test_a_book_reads_each_line_in_its_voice(data, monkeypatch):
     assert ctx.names("book.done", "book.error") == ["book.done"]
     stats = json.loads((book.book_dir(data, b["id"]) / "stats" / "001.json").read_text(encoding="utf-8"))
     assert [s["voice"] for s in stats["segments"]] == ["narrator", "narrator", "narrator", "men", "narrator"]
+
+
+def test_a_part_of_a_book_found_before_needs_no_new_search(data):
+    one = "Narration.\n\n“Hello there,” said Ruth."
+    two = "More narration.\n\n“Hi,” he said."
+    found = {
+        "version": cast.VERSION,
+        "mode": "careful",
+        "language": "uk",
+        "narrator": {"first_person": False, "name": ""},
+        "characters": [{"name": "Ruth", "gender": "f", "lines": 1}],
+        "voices": {"narrator": "a", "men": "b", "women": "c"},
+        "lines": {"men": 1, "women": 1, "narrator": 0},
+        "chapters": [{"roles": {"1": "f"}, "remarks": {}}, {"roles": {"1": "m"}, "remarks": {}}],
+    }
+    book._save_cast(data, cast.key([one, two], "uk", "careful"), found, [one, two])
+    part = book._cached_cast(data, [two, "Cover"], "uk", "careful")
+    assert part is not None
+    assert [c["roles"] for c in part["chapters"]] == [{"1": "m"}, {}]
+    assert part["lines"] == {"men": 1, "women": 0, "narrator": 0}
+    assert part["characters"] == found["characters"]
+    assert book._cached_cast(data, [two], "uk", "fast") is None
+    assert book._cached_cast(data, [two, "New.\n\n“Unread,” she said."], "uk", "careful") is None
 
 
 @pytest.mark.parametrize(
