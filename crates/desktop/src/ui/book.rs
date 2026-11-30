@@ -585,12 +585,12 @@ fn character_roles(voices: u8, second: Role) -> &'static [Role] {
 }
 
 fn role_voice(s: &AppState, role: Role) -> Option<&VoiceInfo> {
-    let id = match role {
-        Role::Narrator => s.book.cast.narrator.as_deref().or(s.shell.active_voice.as_deref()),
-        Role::Men => s.book.cast.men.as_deref(),
-        Role::Women => s.book.cast.women.as_deref(),
-    }?;
-    s.shell.voices.iter().find(|v| v.id == id)
+    let find = |id: Option<&str>| id.and_then(|id| s.shell.voices.iter().find(|v| v.id == id));
+    match role {
+        Role::Narrator => find(s.book.cast.narrator.as_deref()).or_else(|| find(s.shell.active_voice.as_deref())),
+        Role::Men => find(s.book.cast.men.as_deref()),
+        Role::Women => find(s.book.cast.women.as_deref()),
+    }
 }
 
 fn sample(s: &AppState, role: Role) -> Option<&Value> {
@@ -2458,7 +2458,7 @@ fn cast_view(s: &AppState, p: Palette) -> El {
         .gap(10.0)
         .child(row().key("book-voices-row").w_full().gap(12.0).center_y().child(label("Voices")).child(count));
     if b.voices < 2 {
-        return c;
+        return c.child(roles_view(s, p));
     }
     if !super::setuprun::has(s, "cast") {
         let says = "Reading each speaker's lines in their own voice needs a language model that finds who speaks: \
@@ -2583,7 +2583,7 @@ fn find_status(s: &AppState, p: Palette) -> Option<El> {
 }
 
 fn roles_view(s: &AppState, p: Palette) -> El {
-    let found = s.book.cast.found.is_some();
+    let found = s.book.cast.found.is_some() || s.book.voices < 2;
     let blocker = generate_blocker(s);
     let roles = std::iter::once(Role::Narrator).chain(character_roles(s.book.voices, s.book.second).iter().copied());
     let mut c = col().key("book-roles").w_full().gap(6.0);
