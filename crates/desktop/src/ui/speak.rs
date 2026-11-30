@@ -1419,7 +1419,8 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
                 ),
         );
     }
-    if native {
+    // A book's voices each get the native speaker closest to their own pitch.
+    if native && !(s.screen == Screen::Speak && s.book.shown) {
         let v = s.speak.native_voice;
         let sel = match v {
             NativeVoice::Auto => 0,

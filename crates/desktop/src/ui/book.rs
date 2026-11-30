@@ -1015,7 +1015,7 @@ fn start(s: &mut AppState) {
         voice_match: s.speak.voice_match,
         quality: s.speak.quality,
         speed: s.speak.speed,
-        accent: super::speak::accent_param(s, &lang),
+        accent: super::speak::accent_param(s, &lang).map(|_| protocol::NativeVoice::Auto),
         output_format: &out,
         m4b: s.book.m4b,
         read_titles: s.book.read_titles,
