@@ -175,6 +175,14 @@ pub struct BookState {
     pub cast_mode: CastMode,
     cast: Cast,
     role_menu: Option<Role>,
+    /// Which voice of the book "Change voice" changes.
+    voice_role: Role,
+    /// "Read more chapters": the book the draft's chapters are added to, and texts it has (by [`text_key`]).
+    adding: Option<String>,
+    in_book: Vec<u64>,
+    in_book_applied: bool,
+    add_get_req: Option<u64>,
+    add_req: Option<u64>,
     /// `book.progress` of the "cast" stage: percent.
     cast_stage: Option<f32>,
 }
@@ -220,6 +228,12 @@ impl Default for BookState {
             cast_mode: CastMode::Fast,
             cast: Cast::default(),
             role_menu: None,
+            voice_role: Role::Narrator,
+            adding: None,
+            in_book: Vec::new(),
+            in_book_applied: false,
+            add_get_req: None,
+            add_req: None,
             cast_stage: None,
         }
     }
@@ -239,6 +253,7 @@ pub fn choose_file(s: &mut AppState, book: bool) {
         return;
     }
     s.book.picking = true;
+    s.book.adding = None;
     let purpose = if book { Purpose::Book } else { Purpose::Auto };
     std::thread::spawn(move || {
         let choice = rfd::FileDialog::new()
@@ -935,7 +950,11 @@ fn resume(s: &mut AppState) {
 fn reread(s: &mut AppState, voice: Option<String>, chapters: Option<Vec<u32>>) {
     s.book.voice_menu = None;
     let Some(id) = s.book.project.as_ref().map(|p| p.id.clone()) else { return };
-    let (m, p) = protocol::book_reread(&id, voice.as_deref(), chapters.as_deref());
+    let role = s.book.project.as_ref().map_or(Role::Narrator, |b| {
+        if book_roles(b).contains(&s.book.voice_role) { s.book.voice_role } else { Role::Narrator }
+    });
+    let role = role.id();
+    let (m, p) = protocol::book_reread(&id, voice.as_deref().map(|v| (role, v)), chapters.as_deref());
     match shell::request(s, m, p) {
         Some(r) => s.book.reread_req = Some(r),
         None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
@@ -951,6 +970,88 @@ fn pick_book_voice(s: &mut AppState, voice: String) {
     } else {
         s.book.voice_menu = Some(Some(voice));
     }
+}
+
+/// The voice a book reads a role with.
+fn book_role_voice(b: &BookSummary, role: Role) -> Option<&str> {
+    match role {
+        Role::Narrator => b.voice_id.as_deref(),
+        _ => b.voices.as_ref().and_then(|v| v.get(role.id())).and_then(|v| v.as_deref()),
+    }
+}
+
+fn book_roles(b: &BookSummary) -> Vec<Role> {
+    [Role::Narrator, Role::Men, Role::Women].into_iter().filter(|r| book_role_voice(b, *r).is_some()).collect()
+}
+
+/// Whitespace aside, the text a book keeps of a chapter.
+fn text_key(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.trim().hash(&mut h);
+    h.finish()
+}
+
+fn in_book(s: &AppState, c: &DraftChapter) -> bool {
+    s.book.adding.is_some() && s.book.in_book.contains(&text_key(&c.text))
+}
+
+/// Opens the book's file again to pick more chapters for it.
+fn more_chapters(s: &mut AppState) {
+    let Some(b) = s.book.project.as_ref() else { return };
+    let Some(source) = b.source.clone().map(PathBuf::from).filter(|p| p.is_file()) else {
+        shell::toast(s, Tone::Warning, "The book's file is not where it was: open it with New book.");
+        return;
+    };
+    let id = b.id.clone();
+    s.book.in_book.clear();
+    s.book.in_book_applied = false;
+    s.book.add_get_req = shell::request(s, "book.get", json!({ "id": id, "text": true }));
+    s.book.adding = Some(id);
+    import(s, source, Purpose::Book);
+}
+
+fn adding_title(s: &AppState) -> Option<String> {
+    let id = s.book.adding.as_deref()?;
+    let b = s.book.recent.iter().chain(s.book.project.as_ref()).find(|b| b.id == id)?;
+    Some(b.title.clone())
+}
+
+/// Adds the ticked chapters the book lacks; it is read on once they are in.
+fn add_chapters(s: &mut AppState) {
+    commit_rename(s);
+    let (Some(id), Some(d)) = (s.book.adding.clone(), s.book.draft.as_ref()) else { return };
+    let chapters: Vec<Value> = d
+        .chapters
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.include && !in_book(s, c))
+        .map(|(i, c)| json!({ "title": c.title, "text": c.text, "number": i + 1 }))
+        .collect();
+    if chapters.is_empty() {
+        return;
+    }
+    match shell::request(s, "book.add", json!({ "id": id, "chapters": chapters })) {
+        Some(r) => s.book.add_req = Some(r),
+        None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
+    }
+}
+
+fn add_blocker(s: &AppState) -> Option<String> {
+    let d = s.book.draft.as_ref()?;
+    if !d.chapters.iter().any(|c| c.include && !in_book(s, c)) {
+        return Some("Tick chapters the book does not have yet.".into());
+    }
+    if !shell::engine_ready(s) {
+        return Some("Wait for the engine to start.".into());
+    }
+    if s.book.recent.iter().any(|b| b.status == "running") || s.speak.is_generating() || cast_running(s) {
+        return Some("Wait for what is being made to finish.".into());
+    }
+    if s.book.add_get_req.is_some() {
+        return Some("Looking at the chapters the book has…".into());
+    }
+    None
 }
 
 fn keep_made_chapters(s: &mut AppState, voice: String) {
@@ -1010,6 +1111,7 @@ fn forget_book(s: &mut AppState, id: &str) {
 
 fn close(s: &mut AppState) {
     s.book.renaming = None;
+    s.book.adding = None;
     if s.book.draft.take().is_none() && !s.book.running() {
         s.book.project = None;
     }
@@ -1236,6 +1338,26 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                     p.interrupted = false;
                 }
                 super::speak::job_notes(s, st.accent_note.as_deref(), st.reference_note.as_deref());
+            }
+            Err(e) => shell::toast(s, Tone::Danger, friendly(&e)),
+        }
+    } else if b.add_get_req == Some(id) {
+        b.add_get_req = None;
+        let rows = result.clone().ok().and_then(|v| v.get("chapter_list").and_then(Value::as_array).cloned());
+        b.in_book = rows
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|r| r.get("text").and_then(Value::as_str).map(text_key))
+            .collect();
+    } else if b.add_req == Some(id) {
+        b.add_req = None;
+        match result.clone().and_then(protocol::parse_result::<BookSummary>) {
+            Ok(p) => {
+                b.project = Some(p);
+                b.draft = None;
+                b.adding = None;
+                request_list(s);
+                resume(s);
             }
             Err(e) => shell::toast(s, Tone::Danger, friendly(&e)),
         }
@@ -1558,6 +1680,14 @@ fn keep_draft(s: &mut AppState) -> bool {
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = drop_stale_cast(s);
     ask_status(s);
+    if s.book.adding.is_some() && !s.book.in_book_applied && !s.book.in_book.is_empty() && s.book.draft.is_some() {
+        s.book.in_book_applied = true;
+        let have = s.book.in_book.clone();
+        for c in s.book.draft.iter_mut().flat_map(|d| d.chapters.iter_mut()) {
+            c.include = !have.contains(&text_key(&c.text));
+        }
+        changed = true;
+    }
     if !s.shell.scripted() {
         changed |= keep_draft(s);
     }
@@ -1765,9 +1895,13 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .w_full()
         .gap(2.0)
         .children(d.chapters.iter().enumerate().map(|(i, c)| draft_row(s, p, i, c, i + 1 == d.chapters.len())));
-    let block = start_blocker(s);
+    let adding = adding_title(s);
+    let block = if adding.is_some() { add_blocker(s) } else { start_blocker(s) };
     let voice = shell::active_voice(s).map(|v| v.name.clone()).unwrap_or_else(|| "no voice".into());
     let hint = block.clone().unwrap_or_else(|| {
+        if adding.is_some() {
+            return "The ticked chapters are read into its folder, with its voices and settings".to_owned();
+        }
         format!(
             "Read by {voice} in {} · saved as {} files, one per chapter",
             super::lang::name(&super::speak::language(s)),
@@ -1775,27 +1909,37 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         )
     });
     let starting = s.book.start_req.is_some();
-    let bar =
-        row()
-            .key("book-bar")
-            .w_full()
-            .gap(16.0)
-            .center_y()
-            .child(
-                col().grow(1.0).min_w(0.0).gap(2.0).child(text("Ready to read").font(ty::LABEL).color(p.text)).child(
-                    text(hint).font(ty::CAPTION).color(if block.is_some() { p.warn } else { p.text_faint }).wrap(),
-                ),
-            )
-            .child(
-                Button::new(if starting { "Starting…" } else { "Read the book" })
-                    .primary()
-                    .large()
-                    .icon(&icons::SPARKLE)
-                    .key("book-start")
-                    .disabled(block.is_some() || starting)
-                    .on_press(start)
-                    .build(p),
-            );
+    let bar = row()
+        .key("book-bar")
+        .w_full()
+        .gap(16.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(
+                    text(adding.as_ref().map_or_else(|| "Ready to read".to_owned(), |t| format!("Add to {t}")))
+                        .font(ty::LABEL)
+                        .color(p.text),
+                )
+                .child(text(hint).font(ty::CAPTION).color(if block.is_some() { p.warn } else { p.text_faint }).wrap()),
+        )
+        .child(
+            Button::new(match (starting || s.book.add_req.is_some(), adding.is_some()) {
+                (true, _) => "Starting…",
+                (false, true) => "Add to the book",
+                (false, false) => "Read the book",
+            })
+            .primary()
+            .large()
+            .icon(&icons::SPARKLE)
+            .key("book-start")
+            .disabled(block.is_some() || starting || s.book.add_req.is_some())
+            .on_press(|s| if s.book.adding.is_some() { add_chapters(s) } else { start(s) })
+            .build(p),
+        );
     let mut c = col()
         .key("book-draft")
         .w_full()
@@ -1807,7 +1951,11 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     if let Some(w) = f.warnings.first() {
         c = c.child(text(w.clone()).font(ty::CAPTION).color(p.warn).wrap());
     }
-    c.child(chapter_scroller(p, Some(select_all_row(p, d)), list)).child(cast_view(s, p)).child(bar)
+    c = c.child(chapter_scroller(p, Some(select_all_row(p, d)), list));
+    if adding.is_none() {
+        c = c.child(cast_view(s, p));
+    }
+    c.child(bar)
 }
 
 fn cast_view(s: &AppState, p: Palette) -> El {
@@ -2153,7 +2301,18 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
                 .color(p.text_faint)
                 .help("Words, and about how long this chapter's audio will be"),
         );
-    if s.book.voices > 1 {
+    if in_book(s, c) {
+        r = r.child(
+            el().key(format!("book-in-book{i}"))
+                .size(28.0, 28.0)
+                .center()
+                .label("In the book")
+                .help("Already read into this book")
+                .child(icon_el(&icons::CHECK, 14.0, p.ok)),
+        );
+    } else if s.book.adding.is_some() {
+        r = r.child(el().size(28.0, 28.0));
+    } else if s.book.voices > 1 {
         r = r.child(if chapter_searched(s, c) {
             el().key(format!("book-searched{i}"))
                 .size(28.0, 28.0)
@@ -2465,6 +2624,7 @@ fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
                         .on_press(|s| s.book.voice_menu = Some(None))
                         .build(p),
                 )
+                .child(Button::new("Read more chapters").ghost().key("book-more").on_press(more_chapters).build(p))
                 .child(Button::new("New book").ghost().key("book-new").on_press(|s| choose_file(s, true)).build(p))
                 .child(
                     Button::new("Open folder")
@@ -2520,11 +2680,13 @@ pub fn voice_overlay(s: &AppState, p: Palette) -> Option<El> {
     let pick = s.book.voice_menu.as_ref()?;
     let b = s.book.project.as_ref()?;
     let name = |id: &str| super::voices::voice_name(s, id).unwrap_or(id).to_owned();
+    let roles = book_roles(b);
+    let role = if roles.contains(&s.book.voice_role) { s.book.voice_role } else { Role::Narrator };
     let body = match pick {
         None => {
             let mut list = col().w_full().gap(2.0);
             for v in &s.shell.voices {
-                let current = b.voice_id.as_deref() == Some(v.id.as_str());
+                let current = book_role_voice(b, role) == Some(v.id.as_str());
                 let id = v.id.clone();
                 let mut r = row()
                     .key(format!("book-voice-{}", v.id))
@@ -2552,14 +2714,27 @@ pub fn voice_overlay(s: &AppState, p: Palette) -> Option<El> {
                 }
                 list = list.child(r);
             }
+            let names: Vec<&str> = roles.iter().map(|r| r.name()).collect();
+            let at = roles.iter().position(|r| *r == role).unwrap_or(0);
+            let tabs = (roles.len() > 1).then(|| {
+                let roles = roles.clone();
+                segmented(p, "book-voice-role", &names, at, move |s, i| s.book.voice_role = roles[i])
+            });
+            let head = match role {
+                Role::Narrator => "Read this book with",
+                Role::Men => "Read men's lines with",
+                Role::Women => "Read women's lines with",
+            };
             col()
                 .w_full()
                 .gap(6.0)
-                .child(text("Read this book with").font(ty::LABEL).color(p.text).px(12.0).pt(4.0))
+                .children(tabs.map(|t| el().px(6.0).pt(4.0).child(t)))
+                .child(text(head).font(ty::LABEL).color(p.text).px(12.0).pt(4.0))
                 .child(list)
         }
         Some(id) => {
-            let (new, old) = (name(id), b.voice_id.as_deref().map(name).unwrap_or_else(|| "another voice".to_owned()));
+            let (new, old) =
+                (name(id), book_role_voice(b, role).map(name).unwrap_or_else(|| "another voice".to_owned()));
             let (all, keep) = (id.clone(), id.clone());
             col()
                 .w_full()
@@ -2964,6 +3139,28 @@ pub fn scene_finished(s: &mut AppState) {
     );
 }
 
+pub fn scene_voice_roles(s: &mut AppState) {
+    scene_project(s, "done", CHAPTERS.len(), (0, 0));
+    let first = s.shell.voices.first().map(|v| v.id.clone());
+    if let Some(b) = s.book.project.as_mut() {
+        b.voices = Some([("men".to_owned(), first.clone()), ("women".to_owned(), first)].into_iter().collect());
+    }
+    s.book.voice_role = Role::Men;
+    s.book.voice_menu = Some(None);
+}
+
+pub fn scene_more_chapters(s: &mut AppState) {
+    scene_imported(s);
+    for (i, c) in s.book.draft.as_mut().unwrap().chapters.iter_mut().enumerate() {
+        c.text = format!("Chapter {i}.");
+    }
+    s.book.recent[0].title = "Moby-Dick".into();
+    let id = s.book.recent[0].id.clone();
+    s.book.in_book = (1..4).map(|i| text_key(&format!("Chapter {i}."))).collect();
+    s.book.adding = Some(id);
+    settle(s);
+}
+
 pub fn scene_empty(s: &mut AppState) {
     scene_base(s);
 }
@@ -3008,6 +3205,8 @@ pub fn scenes() -> &'static [super::Scene] {
         ("book_paused", scene_paused),
         ("book_interrupted", scene_interrupted),
         ("book_finished", scene_finished),
+        ("book_voice_roles", scene_voice_roles),
+        ("book_more_chapters", scene_more_chapters),
     ]
 }
 
@@ -3274,6 +3473,36 @@ mod cast_tests {
         s.book.cast_mode = CastMode::Careful;
         assert!(!status_known(&s), "another mode asks the engine again");
         assert_eq!(unsearched_note(&s), None, "nothing is claimed while unknown");
+    }
+
+    #[test]
+    fn more_chapters_untick_those_in_the_book() {
+        let mut s = state(1, Role::Men);
+        for (i, c) in s.book.draft.as_mut().unwrap().chapters.iter_mut().enumerate() {
+            c.text = format!("Chapter {i}.");
+            c.include = true;
+        }
+        s.book.recent[0].status = "done".into();
+        s.book.adding = Some(s.book.recent[0].id.clone());
+        s.book.in_book = vec![text_key(" Chapter 1. ")];
+        settle(&mut s);
+        let d = s.book.draft.as_ref().unwrap();
+        assert!(!d.chapters[1].include && in_book(&s, &d.chapters[1]));
+        assert!(d.chapters[2].include && !in_book(&s, &d.chapters[2]));
+        assert_ne!(add_blocker(&s).as_deref(), Some("Tick chapters the book does not have yet."));
+        for c in s.book.draft.as_mut().unwrap().chapters.iter_mut() {
+            c.include = c.text == "Chapter 1.";
+        }
+        assert_eq!(add_blocker(&s).as_deref(), Some("Tick chapters the book does not have yet."));
+    }
+
+    #[test]
+    fn a_book_read_with_several_voices_changes_each() {
+        let mut b = BookSummary { voice_id: Some("n".into()), ..Default::default() };
+        assert_eq!(book_roles(&b), vec![Role::Narrator]);
+        b.voices = Some([("men".to_owned(), Some("m".to_owned())), ("women".to_owned(), None)].into_iter().collect());
+        assert_eq!(book_roles(&b), vec![Role::Narrator, Role::Men]);
+        assert_eq!(book_role_voice(&b, Role::Men), Some("m"));
     }
 
     #[test]

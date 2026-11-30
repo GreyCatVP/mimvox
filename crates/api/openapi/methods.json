@@ -902,10 +902,325 @@
               "type": "integer"
             },
             "description": "Chapter indexes to read again; all when omitted, [] for none"
+          },
+          "voices": {
+            "type": "object",
+            "description": "The voice of men's or women's lines from now on",
+            "properties": {
+              "men": {
+                "type": "string"
+              },
+              "women": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
           "id"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "description": "A book summary plus its settings and chapter list",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "title": {
+            "type": "string",
+            "description": "Book title"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source file the text came from"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source format"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code"
+          },
+          "voice_id": {
+            "type": "string",
+            "description": "Voice that reads the book"
+          },
+          "status": {
+            "type": "string",
+            "description": "Book status",
+            "enum": [
+              "new",
+              "running",
+              "paused",
+              "done",
+              "error",
+              "cancelled"
+            ]
+          },
+          "interrupted": {
+            "type": "boolean",
+            "description": "True for a book recorded as running whose job is not running in this engine (reported paused)"
+          },
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Job id while it is read, else null"
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "Number of chapters"
+          },
+          "chapters_done": {
+            "type": "integer",
+            "description": "Chapters finished"
+          },
+          "current": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Index of the current chapter"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Output folder of the chapter files"
+          },
+          "m4b": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the M4B audiobook, when made"
+          },
+          "output_format": {
+            "type": "string",
+            "description": "Format of the chapter files",
+            "enum": [
+              "wav",
+              "mp3",
+              "flac",
+              "ogg",
+              "opus",
+              "m4a",
+              "aiff"
+            ]
+          },
+          "words": {
+            "type": "integer",
+            "description": "Words in the book"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's own name for the project"
+          },
+          "created": {
+            "type": "number",
+            "description": "Creation time (unix seconds)"
+          },
+          "updated": {
+            "type": "number",
+            "description": "Last change (unix seconds)"
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Last error, or null",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Error code"
+              },
+              "message": {
+                "type": "string",
+                "description": "Message"
+              }
+            }
+          },
+          "percent": {
+            "type": "number",
+            "description": "Progress by characters (0-100)"
+          },
+          "audio_s": {
+            "type": "number",
+            "description": "Audio made so far, seconds"
+          },
+          "elapsed_s": {
+            "type": "number",
+            "description": "Generation time over all sessions, seconds"
+          },
+          "rtf": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "elapsed_s / audio_s"
+          },
+          "eta_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Time left at the measured pace; null until the first segment"
+          },
+          "est_audio_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The whole book's length extrapolated, seconds"
+          },
+          "chars": {
+            "type": "integer",
+            "description": "Characters in the book"
+          },
+          "chars_done": {
+            "type": "integer",
+            "description": "Characters read so far"
+          },
+          "settings": {
+            "type": "object",
+            "description": "The voice and output settings the book was started with"
+          },
+          "chapter_list": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "description": "Chapter index"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "words": {
+                  "type": "integer",
+                  "description": "Words"
+                },
+                "chars": {
+                  "type": "integer",
+                  "description": "Characters"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Chapter status",
+                  "enum": [
+                    "waiting",
+                    "partial",
+                    "done"
+                  ]
+                },
+                "segment": {
+                  "type": "integer",
+                  "description": "Segments done"
+                },
+                "segments": {
+                  "type": "integer",
+                  "description": "Segments in the chapter"
+                },
+                "audio_s": {
+                  "type": "number",
+                  "description": "Audio made, seconds"
+                },
+                "elapsed_s": {
+                  "type": "number",
+                  "description": "Generation time, seconds"
+                },
+                "rtf": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Real-time factor"
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Chapter file"
+                },
+                "segments_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Segment timing file; null until done and for chapters finished before the engine wrote one"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text (only with text: true)"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "chapter_list"
+        ]
+      }
+    },
+    {
+      "name": "book.add",
+      "summary": "Add chapters to a book",
+      "description": "Adds the chapters the book lacks (by text), numbered in the files by number, and leaves it paused; book.resume reads them into its folder with its settings. bad_request when none is new, busy while it is read.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "chapters": {
+            "type": "array",
+            "description": "Chapters to read; empty ones are skipped",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text"
+                },
+                "number": {
+                  "type": "integer",
+                  "description": "The chapter's place in the source, for its file name"
+                }
+              },
+              "required": [
+                "title",
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "chapters"
         ]
       },
       "result": {
@@ -1330,6 +1645,10 @@
                 "text": {
                   "type": "string",
                   "description": "Chapter text"
+                },
+                "number": {
+                  "type": "integer",
+                  "description": "The chapter's place in the source, for its file name"
                 }
               },
               "required": [

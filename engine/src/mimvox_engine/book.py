@@ -261,6 +261,7 @@ def summary(data: config.DataDir, book: dict[str, Any], state: dict[str, Any]) -
         "format": book.get("format"),
         "language": (book.get("settings") or {}).get("language"),
         "voice_id": (book.get("settings") or {}).get("voice_id"),
+        "voices": (book.get("settings") or {}).get("voices"),
         "status": status,
         "interrupted": interrupted,
         "job": _RUNNING.get(bid),
@@ -441,7 +442,10 @@ def _clean_chapters(raw: Any) -> list[dict[str, Any]]:
         if not count_words(text):
             continue
         total += len(text)
-        out.append({"title": title, "text": text, "words": count_words(text)})
+        row: dict[str, Any] = {"title": title, "text": text, "words": count_words(text)}
+        if isinstance(c.get("number"), int) and not isinstance(c.get("number"), bool) and c["number"] > 0:
+            row["number"] = c["number"]
+        out.append(row)
     if not out:
         raise EngineError("bad_request", "nothing to read: every chapter is empty")
     if total > MAX_CHARS:
@@ -470,10 +474,7 @@ def _create(
     while folder.exists() or any(_folder_taken(data, folder)):
         n += 1
         folder = root / f"{name} ({n})"
-    width = max(2, len(str(len(chapters))))
-    for i, c in enumerate(chapters):
-        c["file"] = f"{i + 1:0{width}d} - {safe_name(c['title'], 60) or 'Chapter'}"
-        c["chars"] = _flat_chars(spoken_text(c, settings["read_titles"]))
+    _name_files(chapters, settings, len(chapters))
     book = {
         "id": bid,
         "title": title,
@@ -492,6 +493,37 @@ def _create(
     _write_json(d / "book.json", book)
     _save_state(data, bid, _new_state(book))
     return book
+
+
+def _name_files(chapters: list[dict[str, Any]], settings: dict[str, Any], total: int) -> None:
+    """Files numbered by the chapter's place in the source (`number`), else by its place among those read."""
+    width = max(2, len(str(total)))
+    for i, c in enumerate(chapters):
+        n = c.get("number") or i + 1
+        c["file"] = f"{n:0{width}d} - {safe_name(c['title'], 60) or 'Chapter'}"
+        c["chars"] = _flat_chars(spoken_text(c, settings["read_titles"]))
+
+
+def _add_chapters(data: config.DataDir, bid: str, chapters: list[dict[str, Any]]) -> int:
+    """Appends the chapters the book lacks (by text); the book is then read on from where it stands."""
+    with _LOCK:
+        book, state = _load(data, bid)
+        have = {str(c.get("text") or "") for c in book["chapters"]}
+        new = [c for c in chapters if c["text"] not in have]
+        if not new:
+            return 0
+        numbers = [int(c.get("number") or 0) for c in book["chapters"] + new]
+        _name_files(new, book["settings"], max([len(book["chapters"]) + len(new), *numbers]))
+        start = len(book["chapters"])
+        for i, c in enumerate(new):
+            c.setdefault("number", start + i + 1)
+        book["chapters"] += new
+        book["words"] = sum(int(c["words"]) for c in book["chapters"])
+        state["chapters"] += [_new_chapter_state() for _ in new]
+        state["status"] = "paused" if state.get("status") == "done" else state.get("status")
+        _write_json(book_dir(data, bid) / "book.json", book)
+        _save_state(data, bid, state)
+        return len(new)
 
 
 def _folder_taken(data: config.DataDir, folder: Path) -> list[bool]:
@@ -674,6 +706,22 @@ async def book_cast_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, An
     return {"cancelled": True}
 
 
+@method("book.add")
+async def book_add(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+    """``{"id", "chapters": [{"title","text","number"?}]}`` -> as ``book.get``: adds the chapters the book lacks, read
+    into its folder with its settings by ``book.resume``."""
+    data = config.data_dir(ctx)
+    bid = str(params.get("id") or "")
+    if bid in _RUNNING or bid in _REREADING:
+        raise EngineError("busy", "this book is being read; pause it first")
+    chapters = _clean_chapters(params.get("chapters"))
+    added = await aio.run_io(_add_chapters, data, bid, chapters)
+    if not added:
+        raise EngineError("bad_request", "these chapters are in the book already")
+    book, state = await aio.run_io(_load, data, bid)
+    return {**summary(data, book, state), "settings": book.get("settings"), "chapter_list": _chapter_rows(book, state)}
+
+
 @method("book.resume")
 async def book_resume(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     data = config.data_dir(ctx)
@@ -821,13 +869,18 @@ async def _reread_checked(data: config.DataDir, bid: str, params: dict[str, Any]
     else:
         raise EngineError("bad_request", f"'chapters' must be chapter indexes from 0 to {n - 1}")
     voice_id = params.get("voice_id")
-    if voice_id is not None:
-        if not isinstance(voice_id, str) or not voice_id:
-            raise EngineError("bad_request", "'voice_id' must be a voice id")
-        await aio.run_io(voices.read_meta, data, voice_id)
-        if not await aio.run_io(data.reference(voice_id).is_file):
+    roles = params.get("voices") or {}
+    if not isinstance(roles, dict) or any(r not in ("men", "women") for r in roles):
+        raise EngineError("bad_request", '\'voices\' must be {"men"?, "women"?}')
+    for vid in [voice_id, *roles.values()]:
+        if vid is None:
+            continue
+        if not isinstance(vid, str) or not vid:
+            raise EngineError("bad_request", "a voice must be a voice id")
+        await aio.run_io(voices.read_meta, data, vid)
+        if not await aio.run_io(data.reference(vid).is_file):
             raise EngineError("not_found", "this voice has no recording yet (reference.wav is missing)")
-    await aio.run_io(_reread, data, bid, book, state, voice_id, chapters)
+    await aio.run_io(_reread, data, bid, book, state, voice_id, chapters, roles)
     return {**summary(data, book, state), "settings": book.get("settings"), "chapter_list": _chapter_rows(book, state)}
 
 
@@ -838,10 +891,18 @@ def _reread(
     state: dict[str, Any],
     voice_id: str | None,
     chapters: list[int],
+    roles: dict[str, str] | None = None,
 ) -> None:
     with _LOCK:
-        if voice_id is not None and voice_id != book["settings"].get("voice_id"):
-            book["settings"]["voice_id"] = voice_id
+        st = book["settings"]
+        changed = voice_id is not None and voice_id != st.get("voice_id")
+        if changed:
+            st["voice_id"] = voice_id
+        for role, vid in (roles or {}).items():
+            if (st.get("voices") or {}).get(role) != vid:
+                st["voices"] = {**(st.get("voices") or {}), role: vid}
+                changed = True
+        if changed:
             _write_json(book_dir(data, bid) / "book.json", book)
         for k in chapters:
             cs = state["chapters"][k]
@@ -1189,7 +1250,7 @@ def _make_m4b(
     lst, meta = work / "m4b.txt", work / "m4b.meta"
     rows, t = [], 0
     lines = [";FFMETADATA1", f"title={_ffmeta(str(book.get('title') or 'Book'))}", "genre=Audiobook"]
-    for c, cs in zip(book["chapters"], state["chapters"]):
+    for c, cs in sorted(zip(book["chapters"], state["chapters"]), key=lambda p: str(p[0].get("file") or "")):
         if cs.get("status") != "done" or not cs.get("path"):
             continue
         rows.append("file '" + str(cs["path"]).replace("'", "'\\''") + "'")

@@ -256,6 +256,31 @@ def test_a_part_of_a_book_found_before_needs_no_new_search(data):
     assert whole["characters"] == [{"name": "Ruth", "gender": "f", "lines": 3}]
 
 
+def test_more_chapters_join_the_book_in_their_place(data):
+    settings = {
+        "voice_id": "v",
+        "language": "uk",
+        "read_titles": True,
+        "output_format": "wav",
+        "m4b": False,
+        "voices": {"men": "a", "women": None},
+        "cast": "careful",
+    }
+    chapters = [{"title": "Two", "text": "Second chapter.", "words": 2, "number": 2}]
+    b = book._create(data, "Book", None, None, chapters, settings)
+    state = json.loads((book.book_dir(data, b["id"]) / "state.json").read_text(encoding="utf-8"))
+    state["status"] = "done"
+    book._save_state(data, b["id"], state)
+    more = [{"title": "One", "text": "First chapter.", "words": 2, "number": 1}, *chapters]
+    assert book._add_chapters(data, b["id"], book._clean_chapters(more)) == 1
+    b2, st2 = book._load(data, b["id"])
+    assert [c["file"] for c in b2["chapters"]] == ["02 - Two", "01 - One"]
+    assert st2["status"] == "paused" and len(st2["chapters"]) == 2
+    assert book._add_chapters(data, b["id"], book._clean_chapters(more)) == 0
+    book._reread(data, b["id"], b2, st2, None, [], {"women": "w"})
+    assert book._load(data, b["id"])[0]["settings"]["voices"] == {"men": "a", "women": "w"}
+
+
 @pytest.mark.parametrize(
     ("par", "remarks", "want"),
     [

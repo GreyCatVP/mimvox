@@ -1452,6 +1452,12 @@ only shows it.
 - `book.cast_cancel {}` -> `{"cancelled"}`.
 - `not_ready` without the component, `bad_request` for a `cast` other than `fast` or `careful`.
 
+### `book.add` (more chapters for a book)
+`{"id","chapters":[{"title","text","number"?}]}` -> as `book.get`: adds the chapters the book lacks (one with the same
+text is skipped; `bad_request` when none is new), numbered in the files by `number` (the chapter's place in the source,
+also accepted by `book.start`), and leaves the book `paused`; `book.resume` reads them into its folder with its settings
+and voices (the speakers of their lines are found first when it is read with several voices). `busy` while it is read.
+
 ### `book.resume` / `book.pause` / `book.cancel`
 - `book.resume {"id"}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
   with the settings it was started with, from the next unfinished segment (see Resume); a chapter whose segments were
@@ -1466,7 +1472,7 @@ only shows it.
 
 ### `book.list` / `book.get` / `book.delete` / `book.reread` / `book.play`
 - `book.list {}` -> `{"books":[summary, ...]}`, the most recently changed first. A summary: `{"id","title","source",
-  "format","language","voice_id","status":"new|running|paused|done|error|cancelled","interrupted","job","chapters",
+  "format","language","voice_id","voices","status":"new|running|paused|done|error|cancelled","interrupted","job","chapters",
   "chapters_done","current","folder","m4b","output_format","words","ref","created","updated","error":{"code","message"}|null,
   "percent","audio_s","elapsed_s","rtf","eta_s","est_audio_s","chars","chars_done"}`. A book recorded as running whose
   job is not running in this engine (the app or engine closed mid-book) is reported `paused` with `interrupted: true`.
@@ -1476,7 +1482,8 @@ only shows it.
   and for chapters finished before the engine wrote one).
 - `book.delete {"id"}` -> `{}`: forgets the project (its texts, progress and segment timing); the files in
   `outputs/books` stay. `busy` while it is being read.
-- `book.reread {"id","voice_id"?,"chapters"?:[index, ...]}` -> like `book.get`: reads the listed chapters again (all of
+- `book.reread {"id","voice_id"?,"voices"?:{"men"?,"women"?},"chapters"?:[index, ...]}` -> like `book.get` (`voices`
+  changes the voice of men's or women's lines as `voice_id` changes the narrator): reads the listed chapters again (all of
   them when `chapters` is left out; `[]` for none), with `voice_id` from now on when given (`not_found` for a voice
   without a reference). Each listed chapter's file, segment timing, progress and audio are dropped, and so is the M4B.
   The book is then `paused` (`new` when nothing is made), or stays `done` when every chapter is still made;

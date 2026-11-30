@@ -999,7 +999,11 @@ after closing the app.
 6. While the book is paused or finished, **Change voice** reads it on with another voice: when chapters are already
    made, choose **Read all chapters again** or keep them and read only the rest with the new voice (an unfinished
    chapter always starts again, so no chapter mixes two voices). The circular arrow on a finished chapter reads that
-   chapter again. Either way the book goes on reading at once, and the old chapter files are replaced.
+   chapter again. Either way the book goes on reading at once, and the old chapter files are replaced. A book read
+   with several voices asks first which one to change: **Narrator**, **Men** or **Women**.
+7. When the book is finished, **Read more chapters** opens its file again: the chapters it has are ticked off and
+   marked, and **Add to the book** reads the ones you tick into the same folder, with the book's voices and settings.
+   Their files are numbered by their place in the file, so an M4B made later keeps the book's order.
 
 If the app closes while a book is being read, the book is shown again the next time, marked *Interrupted*: press
 **Resume**. The **Your books** list on the right keeps every book; click one to open it, or the trash button to remove

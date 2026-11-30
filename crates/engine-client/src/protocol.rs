@@ -1360,6 +1360,9 @@ pub struct BookSummary {
     pub language: Option<String>,
     #[serde(default)]
     pub voice_id: Option<String>,
+    /// The voices of men's and women's lines, for a book read with several voices.
+    #[serde(default)]
+    pub voices: Option<std::collections::BTreeMap<String, Option<String>>>,
     /// `new` | `running` | `paused` | `done` | `error` | `cancelled`.
     #[serde(default)]
     pub status: String,
@@ -1609,10 +1612,13 @@ pub fn book_id_request(method: &'static str, id: &str) -> Request {
     (method, json!({ "id": id }))
 }
 
-pub fn book_reread(id: &str, voice_id: Option<&str>, chapters: Option<&[u32]>) -> Request {
+/// `voice`: (`narrator` | `men` | `women`, the voice id) to read on with.
+pub fn book_reread(id: &str, voice: Option<(&str, &str)>, chapters: Option<&[u32]>) -> Request {
     let mut params = json!({ "id": id });
-    if let Some(v) = voice_id {
-        params["voice_id"] = json!(v);
+    match voice {
+        Some(("narrator", v)) => params["voice_id"] = json!(v),
+        Some((role, v)) => params["voices"] = json!({ role: v }),
+        None => {}
     }
     if let Some(c) = chapters {
         params["chapters"] = json!(c);
