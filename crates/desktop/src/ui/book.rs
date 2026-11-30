@@ -1609,52 +1609,51 @@ fn cast_view(s: &AppState, p: Palette) -> El {
             s.book.cast_mode = if i == 1 { CastMode::Careful } else { CastMode::Fast };
             s.book.settings_dirty = true;
         });
-    c.child(
-        col()
-            .key("book-accuracy-row")
-            .w_full()
-            .gap(4.0)
-            .child(row().w_full().gap(12.0).center_y().child(label("Accuracy:")).child(mode))
-            .child(
-                text("Careful reads the book twice and leaves the lines it is unsure of to the narrator.")
-                    .font(ty::CAPTION)
-                    .color(p.text_faint)
-                    .wrap(),
-            ),
-    )
-    .child(find_row(s, p))
-    .child(roles_view(s, p))
+    let hint = if b.cast_mode == CastMode::Careful {
+        "Careful reads the book twice, so it takes about twice as long, and leaves the lines it is unsure of to the narrator."
+    } else {
+        "Fast reads the book once."
+    };
+    let mut block = col()
+        .key("book-accuracy-row")
+        .w_full()
+        .gap(4.0)
+        .child(
+            row()
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(label("Accuracy"))
+                .child(mode)
+                .child(el().grow(1.0))
+                .children(find_action(s, p)),
+        )
+        .child(text(hint).font(ty::CAPTION).color(p.text_faint).wrap());
+    if let Some(status) = find_status(s, p) {
+        block = block.child(status);
+    }
+    c.child(block).child(roles_view(s, p))
 }
 
-fn find_row(s: &AppState, p: Palette) -> El {
+/// Find who speaks, or Cancel while it runs; nothing once the speakers are found.
+fn find_action(s: &AppState, p: Palette) -> Option<El> {
     let c = &s.book.cast;
-    let r = row().key("book-find").w_full().gap(10.0).center_y();
     if cast_running(s) {
-        return r
-            .child(
-                text(format!("Finding who speaks… {:.0}%", c.pct)).font(ty::LABEL).color(p.text).grow(1.0).min_w(0.0),
-            )
-            .child(
-                Button::new(if c.cancelling { "Cancelling…" } else { "Cancel" })
-                    .ghost()
-                    .small()
-                    .key("book-find-cancel")
-                    .disabled(c.cancelling || c.job.is_none())
-                    .on_press(cancel_cast)
-                    .build(p),
-            );
+        return Some(
+            Button::new(if c.cancelling { "Cancelling…" } else { "Cancel" })
+                .ghost()
+                .small()
+                .key("book-find-cancel")
+                .disabled(c.cancelling || c.job.is_none())
+                .on_press(cancel_cast)
+                .build(p),
+        );
     }
-    let (line, color) = match (&c.found, &c.error) {
-        (Some(found), _) => (cast_caption(found), p.text_dim),
-        (None, Some(e)) => (e.clone(), p.warn),
-        (None, None) => (String::new(), p.text_faint),
-    };
-    let r = r.child(text(line).font(ty::CAPTION).color(color).wrap().grow(1.0).min_w(0.0));
     if c.found.is_some() {
-        return r;
+        return None;
     }
     let none = s.book.draft.as_ref().is_none_or(|d| !d.chapters.iter().any(|c| c.include));
-    r.child(
+    Some(
         Button::new("Find who speaks")
             .secondary()
             .small()
@@ -1664,6 +1663,20 @@ fn find_row(s: &AppState, p: Palette) -> El {
             .on_press(find_speakers)
             .build(p),
     )
+}
+
+fn find_status(s: &AppState, p: Palette) -> Option<El> {
+    let c = &s.book.cast;
+    let (line, color) = if cast_running(s) {
+        (format!("Finding who speaks… {:.0}%", c.pct), p.text)
+    } else {
+        match (&c.found, &c.error) {
+            (Some(found), _) => (cast_caption(found), p.text_dim),
+            (None, Some(e)) => (e.clone(), p.warn),
+            (None, None) => return None,
+        }
+    };
+    Some(text(line).key("book-find").font(ty::CAPTION).color(color).wrap())
 }
 
 fn roles_view(s: &AppState, p: Palette) -> El {
@@ -2647,8 +2660,35 @@ pub fn scene_empty(s: &mut AppState) {
     scene_base(s);
 }
 
+pub fn scene_three_voices(s: &mut AppState) {
+    scene_imported(s);
+    s.shell.components = None;
+    s.book.voices = 3;
+    s.book.cast_mode = CastMode::Careful;
+}
+
+pub fn scene_cast_found(s: &mut AppState) {
+    scene_three_voices(s);
+    let who = |name: &str, gender: &str, lines: u32| crate::engine::protocol::CastCharacter {
+        name: name.into(),
+        gender: gender.into(),
+        lines,
+    };
+    if let Some(d) = s.book.draft.as_ref() {
+        s.book.cast.asked = cast_fingerprint(d, &crate::ui::speak::language(s), s.book.cast_mode);
+    }
+    s.book.cast.found = Some(BookCast {
+        key: "k".into(),
+        characters: vec![who("Martin Eden", "m", 1312), who("Ruth", "f", 256), who("Arthur", "m", 90)],
+        lines: Some(crate::engine::protocol::CastLines { men: 1402, women: 268, narrator: 40 }),
+        ..Default::default()
+    });
+}
+
 pub fn scenes() -> &'static [super::Scene] {
     &[
+        ("book_three_voices", scene_three_voices),
+        ("book_cast_found", scene_cast_found),
         ("book_autosplit_offer", scene_autosplit_offer),
         ("book_autosplit_done", scene_autosplit_done),
         ("book_empty", scene_empty),
