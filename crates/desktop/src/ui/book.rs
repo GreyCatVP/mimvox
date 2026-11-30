@@ -1530,8 +1530,8 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .border(1.0, p.well_rim)
         .child(stat(format!("{} of {}", inc.len(), d.chapters.len()), "chapters"))
         .child(stat(group(words), "words"))
-        .child(stat(fmt_len(audio), "of audio, about"))
-        .child(stat(fmt_len(make), "to make, about"));
+        .child(stat(format!("~{}", fmt_len(audio)), "of audio"))
+        .child(stat(format!("~{}", fmt_len(make)), "to make"));
     let list = col()
         .w_full()
         .gap(2.0)
@@ -1581,7 +1581,7 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     if let Some(split) = split_line(p, d) {
         c = c.child(split);
     }
-    c.child(chapter_scroller(p, list)).child(cast_view(s, p)).child(bar)
+    c.child(chapter_scroller(p, Some(select_all_row(p, d)), list)).child(cast_view(s, p)).child(bar)
 }
 
 fn cast_view(s: &AppState, p: Palette) -> El {
@@ -1808,17 +1808,55 @@ fn role_menu(s: &AppState, p: Palette, role: Role) -> El {
     )
 }
 
-fn chapter_scroller(p: Palette, list: El) -> El {
-    super::components::well(p).key("book-chapters").w_full().grow(1.0).min_h(120.0).padding(6.0).child(
-        col()
-            .key("book-chapters-scroll")
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .scroll_edge_fade(14.0)
-            .child(list),
-    )
+fn chapter_scroller(p: Palette, head: Option<El>, list: El) -> El {
+    let scroll = col()
+        .key("book-chapters-scroll")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll_edge_fade(14.0)
+        .child(list);
+    super::components::well(p)
+        .key("book-chapters")
+        .w_full()
+        .grow(1.0)
+        .min_h(120.0)
+        .padding(6.0)
+        .child(col().w_full().grow(1.0).min_h(0.0).gap(4.0).children(head).child(scroll))
+}
+
+fn toggle_all(s: &mut AppState) {
+    if let Some(d) = s.book.draft.as_mut() {
+        let all = d.chapters.iter().all(|c| c.include);
+        for c in &mut d.chapters {
+            c.include = !all;
+        }
+    }
+}
+
+fn select_all_row(p: Palette, d: &Draft) -> El {
+    let all = d.chapters.iter().all(|c| c.include);
+    let n = d.chapters.iter().filter(|c| c.include).count();
+    row()
+        .key("book-select-all")
+        .w_full()
+        .min_h(36.0)
+        .px(8.0)
+        .gap(10.0)
+        .center_y()
+        .border_sides([0.0, 0.0, 1.0, 0.0], p.well_rim)
+        .child(check_box(p, "book-inc-all".into(), all, toggle_all))
+        .child(
+            text(if all { "Deselect all" } else { "Select all" })
+                .key("book-select-all-label")
+                .font(ty::LABEL)
+                .color(p.text_dim)
+                .role("button")
+                .on_press(toggle_all),
+        )
+        .child(el().grow(1.0))
+        .child(text(format!("{n} of {} selected", d.chapters.len())).font(ty::CAPTION).color(p.text_faint))
 }
 
 fn check_box(p: Palette, key: String, on: bool, on_press: impl Fn(&mut AppState) + 'static) -> El {
@@ -2031,7 +2069,7 @@ fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
                 .wrap(),
         );
     }
-    c.child(chapter_scroller(p, list)).child(project_bar(s, p, b))
+    c.child(chapter_scroller(p, None, list)).child(project_bar(s, p, b))
 }
 
 fn project_row(s: &AppState, p: Palette, b: &BookSummary, c: &BookChapterRow) -> El {
@@ -2925,6 +2963,15 @@ mod cast_tests {
         set_role_voice(&mut s, Role::Narrator, &first);
         assert_eq!(crate::ui::speak::language(&s), "uk");
         assert_eq!(book_language(&s), "uk");
+    }
+
+    #[test]
+    fn one_box_selects_or_clears_every_chapter() {
+        let mut s = state(1, Role::Men);
+        toggle_all(&mut s);
+        assert!(s.book.draft.as_ref().unwrap().chapters.iter().all(|c| c.include));
+        toggle_all(&mut s);
+        assert!(s.book.draft.as_ref().unwrap().chapters.iter().all(|c| !c.include));
     }
 
     #[test]
