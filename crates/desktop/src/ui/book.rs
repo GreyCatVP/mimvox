@@ -55,6 +55,9 @@ pub struct Draft {
     pub auto: Option<(String, Vec<DraftChapter>)>,
     /// For "Undo split"; edits made since are dropped with it.
     pub before_split: Option<Vec<DraftChapter>>,
+    /// The book its chapters are read into: one book, more chapters added to it as they are picked.
+    #[serde(default)]
+    pub book_id: Option<String>,
 }
 
 fn draft_chapters(list: &[protocol::TextChapter]) -> Vec<DraftChapter> {
@@ -181,11 +184,11 @@ pub struct BookState {
     role_menu: Option<Role>,
     /// Which voice of the book "Change voice" changes.
     voice_role: Role,
-    /// "Read more chapters": the book the draft's chapters are added to, and texts it has (by [`text_key`]).
-    adding: Option<String>,
-    in_book: Vec<u64>,
-    in_book_applied: bool,
-    add_get_req: Option<u64>,
+    /// [`text_key`] of each chapter of the draft's book, by its index there.
+    book_keys: Vec<u64>,
+    link_req: Option<u64>,
+    /// The restored draft's book is asked for once the engine runs.
+    relink: bool,
     add_req: Option<u64>,
     /// `book.progress` of the "cast" stage: percent.
     cast_stage: Option<f32>,
@@ -234,10 +237,9 @@ impl Default for BookState {
             cast: Cast::default(),
             role_menu: None,
             voice_role: Role::Narrator,
-            adding: None,
-            in_book: Vec::new(),
-            in_book_applied: false,
-            add_get_req: None,
+            book_keys: Vec::new(),
+            link_req: None,
+            relink: false,
             add_req: None,
             cast_stage: None,
         }
@@ -258,7 +260,6 @@ pub fn choose_file(s: &mut AppState, book: bool) {
         return;
     }
     s.book.picking = true;
-    s.book.adding = None;
     let purpose = if book { Purpose::Book } else { Purpose::Auto };
     std::thread::spawn(move || {
         let choice = rfd::FileDialog::new()
@@ -346,7 +347,7 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
     let mut file = file;
     let auto = file.parts.take().filter(|p| !p.chapters.is_empty()).map(|p| (p.how, draft_chapters(&p.chapters)));
     file.chapters.clear(); // the texts live in the draft chapters (edited there)
-    s.book.draft = Some(Draft { file, chapters, auto, before_split: None });
+    s.book.draft = Some(Draft { file, chapters, auto, before_split: None, book_id: None });
     s.book.renaming = None;
     s.book.show_project = false;
     s.book.shown = true;
@@ -666,7 +667,6 @@ fn included_key(s: &AppState) -> u64 {
 /// Every picked chapter was searched before: the engine answers from what it kept, without Gemma.
 fn fetch_kept_cast(s: &AppState) -> bool {
     s.book.voices > 1
-        && s.book.adding.is_none()
         && s.book.cast.found.is_none()
         && s.book.cast.error.is_none()
         && !cast_running(s)
@@ -1026,66 +1026,134 @@ fn text_key(text: &str) -> u64 {
     h.finish()
 }
 
-fn in_book(s: &AppState, c: &DraftChapter) -> bool {
-    s.book.adding.is_some() && s.book.in_book.contains(&text_key(&c.text))
+/// The book the draft's chapters are read into, while it is the one loaded.
+fn linked(s: &AppState) -> Option<&BookSummary> {
+    let id = s.book.draft.as_ref()?.book_id.as_deref()?;
+    s.book.project.as_ref().filter(|b| b.id == id)
 }
 
-/// Opens the book's file again to pick more chapters for it.
-fn more_chapters(s: &mut AppState) {
-    let Some(b) = s.book.project.as_ref() else { return };
-    let Some(source) = b.source.clone().map(PathBuf::from).filter(|p| p.is_file()) else {
-        shell::toast(s, Tone::Warning, "The book's file is not where it was: open it with New book.");
-        return;
+/// A draft chapter's place in its book and how far it is read.
+fn book_row<'a>(s: &'a AppState, c: &DraftChapter) -> Option<(&'a BookSummary, &'a BookChapterRow)> {
+    let b = linked(s)?;
+    let key = text_key(&c.text);
+    let at = s.book.book_keys.iter().position(|k| *k == key)?;
+    Some((b, b.chapter_list.iter().find(|r| r.index as usize == at)?))
+}
+
+/// Asks the draft's book for its chapters' texts, to know which draft chapters it holds.
+fn link_book(s: &mut AppState) {
+    let Some(id) = s.book.draft.as_ref().and_then(|d| d.book_id.clone()) else { return };
+    s.book.link_req = shell::request(s, "book.get", json!({ "id": id, "text": true }));
+}
+
+/// The cells of a chapter read into the book: how far, read again, play.
+fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChapterRow, include: bool) -> El {
+    let idx = c.index;
+    let running = b.status == "running";
+    let (mark, help): (El, String) = match c.status.as_str() {
+        "done" => (icon_el(&icons::CHECK, 14.0, p.ok), format!("Read: {} of audio", fmt_len(c.audio_s))),
+        "partial" if running => (
+            status_dot(p, Tone::Accent, true),
+            if c.segments > 0 {
+                format!("Reading: part {} of {}", c.segment.min(c.segments), c.segments)
+            } else {
+                "Reading…".into()
+            },
+        ),
+        "partial" => (
+            icon_el(&icons::PAUSE, 13.0, p.warn),
+            format!("Stopped at part {} of {}", c.segment, c.segments.max(c.segment)),
+        ),
+        _ => (el().size(10.0, 10.0).radius(5.0).border(1.0, p.text_faint), "Waiting to be read".into()),
     };
-    let id = b.id.clone();
-    s.book.in_book.clear();
-    s.book.in_book_applied = false;
-    s.book.add_get_req = shell::request(s, "book.get", json!({ "id": id, "text": true }));
-    s.book.adding = Some(id);
-    import(s, source, Purpose::Book);
+    r = r.child(
+        el().key(format!("book-state{idx}")).size(28.0, 28.0).center().label(help.clone()).help(help).child(mark),
+    );
+    r = r.child(if c.status == "done" && !running && s.book.reread_req.is_none() {
+        small_icon(p, format!("book-redo{idx}"), &icons::REFRESH, "Read this chapter again", move |s| {
+            reread(s, None, Some(vec![idx]))
+        })
+    } else {
+        el().size(28.0, 28.0)
+    });
+    r = r.child(if c.status == "done" {
+        let playing = chapter_playing(s, idx);
+        let btn = el()
+            .key(format!("book-play{idx}"))
+            .role("button")
+            .label(if playing { "Pause" } else { "Play" })
+            .size(28.0, 28.0)
+            .radius(14.0)
+            .center()
+            .hover(rune::Color::WHITE.alpha(0.1))
+            .focusable(true)
+            .motion(motion::UI)
+            .on_press(move |s: &mut AppState| play_chapter(s, idx))
+            .child(icon_el(if playing { &icons::PAUSE } else { &icons::PLAY }, 12.0, p.on_accent));
+        accent_glass(p, btn)
+    } else {
+        el().size(28.0, 28.0)
+    });
+    if !include { r.opacity(0.7) } else { r }
 }
 
-fn adding_title(s: &AppState) -> Option<String> {
-    let id = s.book.adding.as_deref()?;
-    let b = s.book.recent.iter().chain(s.book.project.as_ref()).find(|b| b.id == id)?;
-    Some(b.title.clone())
+/// The ticked chapters the book does not have yet, with their place in the draft.
+fn new_chapters(s: &AppState) -> Vec<(usize, &DraftChapter)> {
+    let Some(d) = s.book.draft.as_ref() else { return Vec::new() };
+    let have: Vec<u64> = if linked(s).is_some() { s.book.book_keys.clone() } else { Vec::new() };
+    d.chapters.iter().enumerate().filter(|(_, c)| c.include && !have.contains(&text_key(&c.text))).collect()
 }
 
-/// Adds the ticked chapters the book lacks; it is read on once they are in.
-fn add_chapters(s: &mut AppState) {
-    commit_rename(s);
-    let (Some(id), Some(d)) = (s.book.adding.clone(), s.book.draft.as_ref()) else { return };
-    let chapters: Vec<Value> = d
-        .chapters
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.include && !in_book(s, c))
+fn read_blocker(s: &AppState) -> Option<String> {
+    let Some(b) = linked(s) else { return start_blocker(s) };
+    if b.status == "running" {
+        return None;
+    }
+    if new_chapters(s).is_empty() {
+        let waiting = s
+            .book
+            .draft
+            .iter()
+            .flat_map(|d| &d.chapters)
+            .filter(|c| c.include)
+            .any(|c| book_row(s, c).is_some_and(|(_, r)| r.status != "done"));
+        return (!waiting).then(|| "The ticked chapters are read: ↻ beside one reads it again.".to_owned());
+    }
+    start_blocker(s)
+}
+
+/// Reads the ticked chapters: a new book the first time, then more chapters into the same one.
+fn read_book(s: &mut AppState) {
+    if linked(s).is_none() {
+        start(s);
+        return;
+    }
+    if let Some(why) = read_blocker(s) {
+        shell::toast(s, Tone::Warning, why);
+        return;
+    }
+    let Some(id) = s.book.draft.as_ref().and_then(|d| d.book_id.clone()) else { return };
+    let chapters: Vec<Value> = new_chapters(s)
+        .into_iter()
         .map(|(i, c)| json!({ "title": c.title, "text": c.text, "number": i + 1 }))
         .collect();
     if chapters.is_empty() {
+        resume(s);
         return;
     }
-    match shell::request(s, "book.add", json!({ "id": id, "chapters": chapters })) {
+    let voice = shell::active_voice(s).map(|v| v.id.clone());
+    let mut params = json!({ "id": id, "chapters": chapters, "voice_id": voice });
+    if s.book.voices > 1 {
+        params["voices"] = json!({
+            "men": cast_voice(s, Role::Men),
+            "women": cast_voice(s, Role::Women),
+        });
+        params["cast"] = json!(s.book.cast_mode.as_str());
+    }
+    match shell::request(s, "book.add", params) {
         Some(r) => s.book.add_req = Some(r),
         None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
     }
-}
-
-fn add_blocker(s: &AppState) -> Option<String> {
-    let d = s.book.draft.as_ref()?;
-    if !d.chapters.iter().any(|c| c.include && !in_book(s, c)) {
-        return Some("Tick chapters the book does not have yet.".into());
-    }
-    if !shell::engine_ready(s) {
-        return Some("Wait for the engine to start.".into());
-    }
-    if s.book.recent.iter().any(|b| b.status == "running") || s.speak.is_generating() || cast_running(s) {
-        return Some("Wait for what is being made to finish.".into());
-    }
-    if s.book.add_get_req.is_some() {
-        return Some("Looking at the chapters the book has…".into());
-    }
-    None
 }
 
 fn keep_made_chapters(s: &mut AppState, voice: String) {
@@ -1145,7 +1213,6 @@ fn forget_book(s: &mut AppState, id: &str) {
 
 fn close(s: &mut AppState) {
     s.book.renaming = None;
-    s.book.adding = None;
     if s.book.show_project && s.book.draft.is_some() && s.book.project.is_some() {
         s.book.show_project = false;
         if !s.book.running() {
@@ -1271,7 +1338,11 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
         b.start_req = None;
         match result.clone().and_then(protocol::parse_result::<BookStarted>) {
             Ok(st) => {
-                let Some(d) = b.draft.take() else { return };
+                let Some(d) = b.draft.as_mut() else { return };
+                d.book_id = Some(st.id.clone());
+                b.book_keys = d.chapters.iter().filter(|c| c.include).map(|c| text_key(&c.text)).collect();
+                b.show_project = false;
+                let d = &*d;
                 let rows = d
                     .chapters
                     .iter()
@@ -1382,22 +1453,33 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
             }
             Err(e) => shell::toast(s, Tone::Danger, friendly(&e)),
         }
-    } else if b.add_get_req == Some(id) {
-        b.add_get_req = None;
-        let rows = result.clone().ok().and_then(|v| v.get("chapter_list").and_then(Value::as_array).cloned());
-        b.in_book = rows
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|r| r.get("text").and_then(Value::as_str).map(text_key))
-            .collect();
+    } else if b.link_req == Some(id) {
+        b.link_req = None;
+        match result.clone().and_then(protocol::parse_result::<BookSummary>) {
+            Ok(p) => {
+                let rows = result.as_ref().ok().and_then(|v| v.get("chapter_list")).and_then(Value::as_array);
+                b.book_keys = rows
+                    .map(|r| r.iter().map(|r| text_key(r.get("text").and_then(Value::as_str).unwrap_or(""))).collect())
+                    .unwrap_or_default();
+                if b.project.as_ref().is_none_or(|q| q.id == p.id || q.status != "running") {
+                    b.project = Some(p);
+                }
+            }
+            Err(_) => {
+                if let Some(d) = b.draft.as_mut() {
+                    d.book_id = None;
+                }
+                b.book_keys.clear();
+            }
+        }
     } else if b.add_req == Some(id) {
         b.add_req = None;
         match result.clone().and_then(protocol::parse_result::<BookSummary>) {
             Ok(p) => {
                 b.project = Some(p);
-                b.draft = None;
-                b.adding = None;
+                b.show_project = false;
                 request_list(s);
+                link_book(s);
                 resume(s);
             }
             Err(e) => shell::toast(s, Tone::Danger, friendly(&e)),
@@ -1689,6 +1771,7 @@ fn keep_draft(s: &mut AppState) -> bool {
                 s.book.draft = Some(saved.draft);
                 restore_cast(&mut s.book.cast, saved.cast);
                 s.book.shown = saved.shown;
+                s.book.relink = true;
                 s.book.draft_saved = saved_fingerprint(s);
                 return true;
             }
@@ -1721,16 +1804,12 @@ fn keep_draft(s: &mut AppState) -> bool {
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = drop_stale_cast(s);
     ask_status(s);
+    if s.book.relink && shell::engine_ready(s) {
+        s.book.relink = false;
+        link_book(s);
+    }
     if fetch_kept_cast(s) && s.book.importing.is_none() && shell::engine_ready(s) {
         find_speakers(s);
-        changed = true;
-    }
-    if s.book.adding.is_some() && !s.book.in_book_applied && !s.book.in_book.is_empty() && s.book.draft.is_some() {
-        s.book.in_book_applied = true;
-        let have = s.book.in_book.clone();
-        for c in s.book.draft.iter_mut().flat_map(|d| d.chapters.iter_mut()) {
-            c.include = !have.contains(&text_key(&c.text));
-        }
         changed = true;
     }
     if !s.shell.scripted() {
@@ -1940,12 +2019,12 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .w_full()
         .gap(2.0)
         .children(d.chapters.iter().enumerate().map(|(i, c)| draft_row(s, p, i, c, i + 1 == d.chapters.len())));
-    let adding = adding_title(s);
-    let block = if adding.is_some() { add_blocker(s) } else { start_blocker(s) };
+    let linked = linked(s);
+    let block = read_blocker(s);
     let voice = shell::active_voice(s).map(|v| v.name.clone()).unwrap_or_else(|| "no voice".into());
     let hint = block.clone().unwrap_or_else(|| {
-        if adding.is_some() {
-            return "The ticked chapters are read into its folder, with its voices and settings".to_owned();
+        if linked.is_some() {
+            return "The ticked chapters not read yet are read into the same book and folder".to_owned();
         }
         format!(
             "Read by {voice} in {} · saved as {} files, one per chapter",
@@ -1953,38 +2032,30 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
             super::formats::output_format(s).to_uppercase()
         )
     });
-    let starting = s.book.start_req.is_some();
-    let bar = row()
-        .key("book-bar")
-        .w_full()
-        .gap(16.0)
-        .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(
-                    text(adding.as_ref().map_or_else(|| "Ready to read".to_owned(), |t| format!("Add to {t}")))
-                        .font(ty::LABEL)
-                        .color(p.text),
-                )
-                .child(text(hint).font(ty::CAPTION).color(if block.is_some() { p.warn } else { p.text_faint }).wrap()),
-        )
-        .child(
-            Button::new(match (starting || s.book.add_req.is_some(), adding.is_some()) {
-                (true, _) => "Starting…",
-                (false, true) => "Add to the book",
-                (false, false) => "Read the book",
-            })
-            .primary()
-            .large()
-            .icon(&icons::SPARKLE)
-            .key("book-start")
-            .disabled(block.is_some() || starting || s.book.add_req.is_some())
-            .on_press(|s| if s.book.adding.is_some() { add_chapters(s) } else { start(s) })
-            .build(p),
-        );
+    let starting = s.book.start_req.is_some() || s.book.add_req.is_some();
+    let bar = match linked.filter(|b| b.status == "running") {
+        Some(b) => project_bar(s, p, b),
+        None => row()
+            .key("book-bar")
+            .w_full()
+            .gap(16.0)
+            .center_y()
+            .child(
+                col().grow(1.0).min_w(0.0).gap(2.0).child(text("Ready to read").font(ty::LABEL).color(p.text)).child(
+                    text(hint).font(ty::CAPTION).color(if block.is_some() { p.warn } else { p.text_faint }).wrap(),
+                ),
+            )
+            .child(
+                Button::new(if starting { "Starting…" } else { "Read the book" })
+                    .primary()
+                    .large()
+                    .icon(&icons::SPARKLE)
+                    .key("book-start")
+                    .disabled(block.is_some() || starting)
+                    .on_press(read_book)
+                    .build(p),
+            ),
+    };
     let mut c = col()
         .key("book-draft")
         .w_full()
@@ -1996,10 +2067,11 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     if let Some(w) = f.warnings.first() {
         c = c.child(text(w.clone()).font(ty::CAPTION).color(p.warn).wrap());
     }
-    c = c.child(chapter_scroller(p, Some(select_all_row(p, d)), list));
-    if adding.is_none() {
-        c = c.child(cast_view(s, p));
+    if let Some(b) = linked.filter(|b| b.status == "running" || b.chapters_done > 0) {
+        c = c.child(progress_block(s, p, b));
     }
+    c = c.child(chapter_scroller(p, Some(select_all_row(p, d)), list));
+    c = c.child(cast_view(s, p));
     c.child(bar)
 }
 
@@ -2346,18 +2418,7 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
                 .color(p.text_faint)
                 .help("Words, and about how long this chapter's audio will be"),
         );
-    if in_book(s, c) {
-        r = r.child(
-            el().key(format!("book-in-book{i}"))
-                .size(28.0, 28.0)
-                .center()
-                .label("In the book")
-                .help("Already read into this book")
-                .child(icon_el(&icons::CHECK, 14.0, p.ok)),
-        );
-    } else if s.book.adding.is_some() {
-        r = r.child(el().size(28.0, 28.0));
-    } else if s.book.voices > 1 {
+    if s.book.voices > 1 {
         r = r.child(if chapter_searched(s, c) {
             el().key(format!("book-searched{i}"))
                 .size(28.0, 28.0)
@@ -2369,6 +2430,10 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
             el().size(28.0, 28.0)
         });
     }
+    if let Some((b, row)) = book_row(s, c) {
+        return read_cells(s, p, r, b, row, c.include);
+    }
+    r = r.child(el().size(28.0, 28.0));
     r = r.child(small_icon(p, format!("book-split{i}"), &SPLIT, "Split this chapter in two", move |s| split(s, i)));
     r = r.child(if last {
         el().size(28.0, 28.0)
@@ -2442,6 +2507,37 @@ fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
         .children((!running).then(|| {
             icon_button(p, "book-close", &icons::CLOSE, "Close this book (it stays in the list on the right)", close)
         }));
+    let progress = progress_block(s, p, b);
+    let list = col().w_full().gap(2.0).children(b.chapter_list.iter().map(|c| project_row(s, p, b, c)));
+    let mut c = col()
+        .key("book-project")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(12.0)
+        .child(file_card(p, &b.title, sub.join(" · "), right))
+        .child(progress);
+    if let Some(e) = b.error.as_ref().filter(|_| b.status == "error") {
+        c = c.child(
+            text(format!("Stopped: {}. Resume tries again from the same place.", e.message))
+                .font(ty::CAPTION)
+                .color(p.bad)
+                .wrap(),
+        );
+    }
+    if b.interrupted && b.status == "paused" {
+        c = c.child(
+            text("The app closed while this book was being read. Resume continues where it stopped.")
+                .font(ty::CAPTION)
+                .color(p.text_dim)
+                .wrap(),
+        );
+    }
+    c.child(chapter_scroller(p, None, list)).child(project_bar(s, p, b))
+}
+
+fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
+    let running = b.status == "running";
     let t = &b.totals;
     let k = (b.current + 1).min(b.chapters.max(1));
     let label = match b.status.as_str() {
@@ -2476,7 +2572,7 @@ fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
     if b.status == "done" && t.elapsed_s > 0.0 {
         facts.push(format!("made in {}", fmt_len(t.elapsed_s)));
     }
-    let progress = col()
+    col()
         .key("book-progress")
         .w_full()
         .gap(8.0)
@@ -2498,33 +2594,7 @@ fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
             } else {
                 (t.percent / 100.0).max(if running { 0.01 } else { 0.0 })
             }),
-        ));
-    let list = col().w_full().gap(2.0).children(b.chapter_list.iter().map(|c| project_row(s, p, b, c)));
-    let mut c = col()
-        .key("book-project")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(12.0)
-        .child(file_card(p, &b.title, sub.join(" · "), right))
-        .child(progress);
-    if let Some(e) = b.error.as_ref().filter(|_| b.status == "error") {
-        c = c.child(
-            text(format!("Stopped: {}. Resume tries again from the same place.", e.message))
-                .font(ty::CAPTION)
-                .color(p.bad)
-                .wrap(),
-        );
-    }
-    if b.interrupted && b.status == "paused" {
-        c = c.child(
-            text("The app closed while this book was being read. Resume continues where it stopped.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        );
-    }
-    c.child(chapter_scroller(p, None, list)).child(project_bar(s, p, b))
+        ))
 }
 
 fn project_row(s: &AppState, p: Palette, b: &BookSummary, c: &BookChapterRow) -> El {
@@ -2669,7 +2739,6 @@ fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
                         .on_press(|s| s.book.voice_menu = Some(None))
                         .build(p),
                 )
-                .child(Button::new("Read more chapters").ghost().key("book-more").on_press(more_chapters).build(p))
                 .child(Button::new("New book").ghost().key("book-new").on_press(|s| choose_file(s, true)).build(p))
                 .child(
                     Button::new("Open folder")
@@ -3129,7 +3198,7 @@ pub fn scene_imported(s: &mut AppState) {
             include: i > 0,
         })
         .collect();
-    s.book.draft = Some(Draft { file: scene_file(), chapters, auto: None, before_split: None });
+    s.book.draft = Some(Draft { file: scene_file(), chapters, auto: None, before_split: None, book_id: None });
     s.book.recent = vec![BookSummary {
         id: "kobzar-20261101-090000".into(),
         title: "Кобзар".into(),
@@ -3171,6 +3240,7 @@ pub fn scene_autosplit_offer(s: &mut AppState) {
         chapters: vec![one("Тіні забутих предків", 15796)],
         auto: Some(("length".into(), parts)),
         before_split: None,
+        book_id: None,
     });
 }
 
@@ -3232,16 +3302,32 @@ pub fn scene_voice_roles(s: &mut AppState) {
     s.book.voice_menu = Some(None);
 }
 
-pub fn scene_more_chapters(s: &mut AppState) {
+pub fn scene_linked(s: &mut AppState) {
     scene_imported(s);
     for (i, c) in s.book.draft.as_mut().unwrap().chapters.iter_mut().enumerate() {
         c.text = format!("Chapter {i}.");
     }
-    s.book.recent[0].title = "Moby-Dick".into();
-    let id = s.book.recent[0].id.clone();
-    s.book.in_book = (1..4).map(|i| text_key(&format!("Chapter {i}."))).collect();
-    s.book.adding = Some(id);
-    settle(s);
+    s.book.draft.as_mut().unwrap().book_id = Some("moby".into());
+    s.book.book_keys = (1..4).map(|i| text_key(&format!("Chapter {i}."))).collect();
+    let row = |i: u32, status: &str| BookChapterRow {
+        index: i,
+        title: CHAPTERS[i as usize + 1].0.into(),
+        status: status.into(),
+        audio_s: 900.0,
+        segment: 12,
+        segments: 40,
+        ..Default::default()
+    };
+    s.book.project = Some(BookSummary {
+        id: "moby".into(),
+        title: "Moby-Dick".into(),
+        status: "running".into(),
+        chapters: 3,
+        chapters_done: 1,
+        chapter_list: vec![row(0, "done"), row(1, "partial"), row(2, "waiting")],
+        totals: protocol::BookTotals { audio_s: 900.0, percent: 45.0, ..Default::default() },
+        ..Default::default()
+    });
 }
 
 pub fn scene_empty(s: &mut AppState) {
@@ -3288,8 +3374,8 @@ pub fn scenes() -> &'static [super::Scene] {
         ("book_paused", scene_paused),
         ("book_interrupted", scene_interrupted),
         ("book_finished", scene_finished),
+        ("book_linked", scene_linked),
         ("book_voice_roles", scene_voice_roles),
-        ("book_more_chapters", scene_more_chapters),
     ]
 }
 
@@ -3312,6 +3398,7 @@ mod draft_tests {
             chapters: vec![one("Частина 1", "Іван був"), one("Частина 2", "дев'ятнадцятою дитиною")],
             auto: Some(("length".into(), vec![one("1", "a")])),
             before_split: Some(vec![one("Тіні", "Іван був дев'ятнадцятою")]),
+            book_id: None,
         }
     }
 
@@ -3559,27 +3646,6 @@ mod cast_tests {
     }
 
     #[test]
-    fn more_chapters_untick_those_in_the_book() {
-        let mut s = state(1, Role::Men);
-        for (i, c) in s.book.draft.as_mut().unwrap().chapters.iter_mut().enumerate() {
-            c.text = format!("Chapter {i}.");
-            c.include = true;
-        }
-        s.book.recent[0].status = "done".into();
-        s.book.adding = Some(s.book.recent[0].id.clone());
-        s.book.in_book = vec![text_key(" Chapter 1. ")];
-        settle(&mut s);
-        let d = s.book.draft.as_ref().unwrap();
-        assert!(!d.chapters[1].include && in_book(&s, &d.chapters[1]));
-        assert!(d.chapters[2].include && !in_book(&s, &d.chapters[2]));
-        assert_ne!(add_blocker(&s).as_deref(), Some("Tick chapters the book does not have yet."));
-        for c in s.book.draft.as_mut().unwrap().chapters.iter_mut() {
-            c.include = c.text == "Chapter 1.";
-        }
-        assert_eq!(add_blocker(&s).as_deref(), Some("Tick chapters the book does not have yet."));
-    }
-
-    #[test]
     fn a_book_read_with_several_voices_changes_each() {
         let mut b = BookSummary { voice_id: Some("n".into()), ..Default::default() };
         assert_eq!(book_roles(&b), vec![Role::Narrator]);
@@ -3612,6 +3678,23 @@ mod cast_tests {
         assert!(s.book.draft.is_some() && s.book.show_project);
         close(&mut s);
         assert!(s.book.draft.is_some() && !s.book.show_project && s.book.project.is_none());
+    }
+
+    #[test]
+    fn the_draft_reads_more_chapters_into_its_book() {
+        let mut s = AppState::default();
+        scene_linked(&mut s);
+        let fresh: Vec<usize> = new_chapters(&s).iter().map(|(i, _)| *i).collect();
+        assert_eq!(fresh, vec![4, 5, 6, 7, 8], "ticked chapters the book lacks, by their place");
+        let d = s.book.draft.as_ref().unwrap();
+        assert_eq!(book_row(&s, &d.chapters[1]).map(|(_, r)| r.status.as_str()), Some("done"));
+        assert!(book_row(&s, &d.chapters[4]).is_none());
+        assert_eq!(read_blocker(&s), None, "a running book shows its own bar");
+        s.book.project.as_mut().unwrap().status = "done".into();
+        for c in s.book.draft.as_mut().unwrap().chapters.iter_mut() {
+            c.include = c.text == "Chapter 1.";
+        }
+        assert_eq!(read_blocker(&s).as_deref(), Some("The ticked chapters are read: ↻ beside one reads it again."));
     }
 
     #[test]

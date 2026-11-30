@@ -504,10 +504,13 @@ def _name_files(chapters: list[dict[str, Any]], settings: dict[str, Any], total:
         c["chars"] = _flat_chars(spoken_text(c, settings["read_titles"]))
 
 
-def _add_chapters(data: config.DataDir, bid: str, chapters: list[dict[str, Any]]) -> int:
-    """Appends the chapters the book lacks (by text); the book is then read on from where it stands."""
+def _add_chapters(
+    data: config.DataDir, bid: str, chapters: list[dict[str, Any]], overrides: dict[str, Any] | None = None
+) -> int:
+    """Appends the chapters the book lacks (by text), read on with the voices in ``overrides`` from now on."""
     with _LOCK:
         book, state = _load(data, bid)
+        book["settings"].update(overrides or {})
         have = {str(c.get("text") or "") for c in book["chapters"]}
         new = [c for c in chapters if c["text"] not in have]
         if not new:
@@ -708,14 +711,26 @@ async def book_cast_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, An
 
 @method("book.add")
 async def book_add(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
-    """``{"id", "chapters": [{"title","text","number"?}]}`` -> as ``book.get``: adds the chapters the book lacks, read
-    into its folder with its settings by ``book.resume``."""
+    """``{"id", "chapters": [{"title","text","number"?}], "voice_id"?, "voices"?, "cast"?}`` -> as ``book.get``: adds
+    the chapters the book lacks, read into its folder by ``book.resume`` (with the voices given, from now on)."""
     data = config.data_dir(ctx)
     bid = str(params.get("id") or "")
     if bid in _RUNNING or bid in _REREADING:
         raise EngineError("busy", "this book is being read; pause it first")
     chapters = _clean_chapters(params.get("chapters"))
-    added = await aio.run_io(_add_chapters, data, bid, chapters)
+    overrides: dict[str, Any] = {}
+    voice_id = params.get("voice_id")
+    if voice_id is not None:
+        if not isinstance(voice_id, str) or not voice_id:
+            raise EngineError("bad_request", "'voice_id' must be a voice id")
+        overrides["voice_id"] = voice_id
+    if params.get("voices") is not None:
+        roles = params["voices"]
+        if not isinstance(roles, dict) or any(r not in ("men", "women") for r in roles):
+            raise EngineError("bad_request", '\'voices\' must be {"men"?, "women"?}')
+        overrides["voices"] = {"men": roles.get("men"), "women": roles.get("women")}
+        overrides["cast"] = _cast_mode(params)
+    added = await aio.run_io(_add_chapters, data, bid, chapters, overrides)
     if not added:
         raise EngineError("bad_request", "these chapters are in the book already")
     book, state = await aio.run_io(_load, data, bid)
