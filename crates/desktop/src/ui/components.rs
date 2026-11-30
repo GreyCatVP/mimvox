@@ -32,6 +32,11 @@ pub mod icons {
         r#"<rect x="4" y="4" width="8" height="8" rx="1.6"/><path d="M6.6 6.6H9.4V9.4H6.6ZM6 1.8V4M10 1.8V4M6 12V14.2M10 12V14.2M1.8 6H4M1.8 10H4M12 6H14.2M12 10H14.2"/>"#
     );
     stroke_icon!(
+        NEURAL,
+        "neural",
+        r#"<circle cx="2.6" cy="5" r="1.3"/><circle cx="2.6" cy="11" r="1.3"/><circle cx="8" cy="2.8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="8" cy="13.2" r="1.3"/><circle cx="13.4" cy="8" r="1.3"/><path d="M3.8 4.5L6.8 3.2M3.8 5.6L6.8 7.4M3.8 10.4L6.8 8.6M3.8 11.5L6.8 12.8M9.2 3.5L12.3 7.2M9.3 8H12.1M9.2 12.5L12.3 8.8"/>"#
+    );
+    stroke_icon!(
         FOLDER,
         "folder",
         r#"<path d="M2 4.6A1.6 1.6 0 0 1 3.6 3H6.2L7.7 4.8H12.4A1.6 1.6 0 0 1 14 6.4V11.4A1.6 1.6 0 0 1 12.4 13H3.6A1.6 1.6 0 0 1 2 11.4Z"/>"#
