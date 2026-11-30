@@ -46,13 +46,36 @@ fn own_language_strip(r: &RecordState, p: Pal) -> El {
         .child(lang::chip(&p, "own-lang-pick", &label, lang::Target::RecordText, true))
 }
 
+/// The new voice's name, shaped like the voice switch beside it.
+fn name_field(p: Pal, edit: &rune::TextEdit, hint: &str) -> El {
+    row()
+        .key("record-name")
+        .w(260.0)
+        .h(34.0)
+        .px(14.0)
+        .center_y()
+        .radius(17.0)
+        .fill(p.well)
+        .border(1.0, if edit.focused { p.accent.alpha(0.8) } else { p.well_rim })
+        .child(
+            rune::text_input(edit, ty::LABEL)
+                .key("record-name-input")
+                .single_line()
+                .w_full()
+                .color(p.text)
+                .placeholder(hint.to_owned(), p.text_faint)
+                .caret(p.accent, p.accent.alpha(0.35))
+                .on_edit(|s: &mut AppState| &mut s.record.new_name),
+        )
+}
+
 fn target_strip(s: &AppState, p: Pal) -> El {
     let r = &s.record;
     let active = crate::ui::shell::active_voice(s);
     let kept = super::kept_voice(s);
     let new = active.is_none() || if kept.is_some() { !r.replace } else { r.for_new };
     // As tall as the name field, so the field appearing does not push the page down.
-    let mut line = row().key("record-for").w_full().min_h(42.0).gap(12.0).center_y().flex_wrap().child(txt(
+    let mut line = row().key("record-for").w_full().min_h(34.0).gap(12.0).center_y().flex_wrap().child(txt(
         "This is for",
         13.0,
         600.0,
@@ -69,12 +92,7 @@ fn target_strip(s: &AppState, p: Pal) -> El {
     }
     if new {
         let hint = super::plain_name(s, r.lang());
-        line = line.child(el().w(260.0).child(crate::ui::voices::kit::field(
-            &p,
-            &r.new_name,
-            &hint,
-            |s: &mut AppState| &mut s.record.new_name,
-        )));
+        line = line.child(name_field(p, &r.new_name, &hint));
     }
     let Some(v) = kept else { return line };
     let (old, read) = (crate::ui::lang::name(v.lang()), crate::ui::lang::name(r.lang()));
@@ -131,16 +149,25 @@ pub fn presets(s: &AppState, p: Pal) -> El {
         let done = r.saved_count();
         let whose = crate::ui::shell::active_voice(s).map_or(String::new(), |v| format!(" of “{}”", v.name));
         let label = format!("Continue: {}{whose} ({}/{} parts)", plan.title, done, plan.parts.len());
-        c = c.child(glass(p).w_full().px(20.0).py(14.0).child(
-            row().w_full().center_y().justify_between().child(txt(label, 15.0, 600.0, p.text)).child(button(
-                p,
-                "continue",
-                "Continue recording",
-                BtnKind::Primary,
-                true,
-                |s: &mut AppState| s.record.phase = Phase::Session,
-            )),
-        ));
+        c = c.child(
+            glass(p).w_full().px(22.0).py(18.0).child(
+                row()
+                    .w_full()
+                    .gap(12.0)
+                    .center_y()
+                    .child(txt(label, 15.0, 600.0, p.text).grow(1.0).min_w(0.0))
+                    .child(button(p, "continue", "Continue recording", BtnKind::Primary, true, |s: &mut AppState| {
+                        s.record.phase = Phase::Session
+                    }))
+                    .child(crate::ui::components::icon_button(
+                        p,
+                        "continue-drop",
+                        &crate::ui::components::icons::CLOSE,
+                        "Stop this reading; saved parts stay in the voice",
+                        super::drop_plan,
+                    )),
+            ),
+        );
     }
     c = c.child(cards).child(
         glass(p).w_full().px(22.0).py(18.0).child(
@@ -322,4 +349,54 @@ fn analysis_card(p: Pal, a: &Analysis) -> El {
         ok,
         super::record_own,
     )))
+}
+
+pub fn over_dialog(s: &AppState, p: &crate::ui::theme::Palette) -> Option<El> {
+    let plan = s.record.confirm_over.as_ref()?;
+    let v = crate::ui::shell::active_voice(s)?;
+    let (old, read) = (lang::name(v.lang()), lang::name(&plan.language));
+    let body = format!(
+        "Its {} {old} recordings, its reference clips and its trained model are replaced by the {read} ones you record. \
+         Nothing changes until you save the first part.",
+        v.parts
+    );
+    let card = col()
+        .key("over-dialog")
+        .w(480.0)
+        .padding(22.0)
+        .gap(14.0)
+        .radius(crate::ui::theme::radius::PANEL)
+        .fill(rune::oklcha(0.2, 0.03, 255.0, 0.96))
+        .border_gradient(1.0, p.rim_top, p.rim_bottom)
+        .shadow(18.0, 50.0, p.shadow)
+        .child(rune::text(format!("Record over “{}”?", v.name)).font(ty::TITLE).color(p.text))
+        .child(rune::text(body).font(ty::BODY).color(p.text_dim).wrap())
+        .child(
+            row()
+                .w_full()
+                .justify_end()
+                .gap(10.0)
+                .child(crate::ui::voices::kit::button(
+                    p,
+                    "Cancel",
+                    crate::ui::voices::kit::BtnKind::Glass,
+                    true,
+                    super::cancel_over,
+                ))
+                .child(crate::ui::voices::kit::button(
+                    p,
+                    "Record over",
+                    crate::ui::voices::kit::BtnKind::Danger,
+                    true,
+                    super::record_over,
+                )),
+        );
+    Some(
+        el().key("over-layer")
+            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+            .center()
+            .fill(rune::Color::BLACK.alpha(0.55))
+            .on_press(super::cancel_over)
+            .child(card.on_press(|_: &mut AppState| {})),
+    )
 }

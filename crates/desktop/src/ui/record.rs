@@ -5,6 +5,8 @@ mod pick;
 mod session;
 mod widgets;
 
+pub use pick::over_dialog;
+
 use super::events::{self, Latest};
 use super::shell;
 use super::theme;
@@ -289,6 +291,10 @@ pub struct RecordState {
     pub for_new: bool,
     /// The active voice was picked although it has recordings in another language: they are replaced.
     pub replace: bool,
+    /// A reading plan waiting for "Record over" in the dialog.
+    pub confirm_over: Option<Plan>,
+    /// Recording over the voice: the first saved part replaces its recordings, references and trained model.
+    pub over: bool,
     pub new_name: TextEdit,
     pub files: FilesFlow,
     pub import_over: bool,
@@ -731,6 +737,9 @@ impl RecordState {
     }
 
     fn apply_summary(&mut self, sum: Summary) {
+        if self.over {
+            return;
+        }
         let stored = |this: &Self, n: u32| {
             this.voice_id
                 .as_ref()
@@ -924,13 +933,22 @@ impl RecordState {
         };
         let dest = self.data_dir.join("voices").join(&voice).join("dataset").join(format!("part{}.wav", part + 1));
         let expected = self.plan.as_ref().and_then(|pl| pl.parts.get(part)).map(|x| x.est_seconds).filter(|e| *e > 0.0);
-        let params = json!({"voice_id": voice, "part_index": part + 1, "path": path, "expected_s": expected});
+        let mut params = json!({"voice_id": voice, "part_index": part + 1, "path": path, "expected_s": expected});
+        if self.over {
+            params["start_over"] = json!(true);
+            params["language"] =
+                json!(self.plan.as_ref().map_or_else(|| self.lang().to_owned(), |p| p.language.clone()));
+        }
         if !self.request("dataset.add", params, Pending::Add { part, dest }) {
             self.set_take_failed(part, "The engine is not running");
         }
     }
 
     fn on_added(&mut self, part: usize, dest: PathBuf, v: &Value) {
+        if self.over {
+            self.over = false;
+            self.voices_dirty = true;
+        }
         let verdict = v.pointer("/part/verdict").and_then(Value::as_str).map(Verdict::parse);
         let dur = v.pointer("/part/duration_s").and_then(Value::as_f64).map(|d| d as f32);
         let issues = v.pointer("/part").map(|p| str_list(p, "issues"));
@@ -1213,23 +1231,49 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
         }
         return;
     }
-    let Some(v) = active.filter(|v| v.lang() != lang) else {
-        s.record.begin(plan);
+    if kept.is_some() {
+        s.record.confirm_over = Some(plan);
         return;
-    };
-    if kept.is_some() {
-        s.record.request("dataset.remove", json!({ "voice_id": v.id, "all": true }), Pending::Summary);
     }
-    shell::request(s, "voices.rename", json!({ "id": v.id, "language": lang }));
-    if let Some(info) = s.shell.voices.iter_mut().find(|x| x.id == v.id) {
-        info.language = lang.clone();
-        info.parts = 0;
+    match active {
+        Some(v) if v.lang() != lang => {
+            shell::request(s, "voices.rename", json!({ "id": v.id, "language": lang }));
+            if let Some(info) = s.shell.voices.iter_mut().find(|x| x.id == v.id) {
+                info.language = lang.clone();
+            }
+            s.record.begin(plan);
+        }
+        _ => s.record.begin(plan),
     }
+}
+
+/// "Record over" in the dialog: nothing changes until the first part is saved.
+pub fn record_over(s: &mut AppState) {
+    let Some(plan) = s.record.confirm_over.take() else { return };
+    let Some(v) = shell::active_voice(s).cloned() else { return };
+    s.record.voice_id = Some(v.id.clone());
+    s.record.over = true;
     s.record.begin(plan);
-    if kept.is_some() {
-        let text = format!("Recording over “{}”: its {} recordings are removed.", v.name, super::lang::name(v.lang()));
-        s.record.notice = Some((text, Tone::Neutral));
-    }
+    let text = format!(
+        "Recording over “{}”: its {} recordings and trained model are replaced when you save the first part.",
+        v.name,
+        super::lang::name(v.lang())
+    );
+    s.record.notice = Some((text, Tone::Warning));
+}
+
+pub fn cancel_over(s: &mut AppState) {
+    s.record.confirm_over = None;
+}
+
+/// The × on "Continue": the unfinished reading is dropped; parts already saved stay in the voice.
+pub fn drop_plan(s: &mut AppState) {
+    s.record.cancel_recording();
+    s.record.plan = None;
+    s.record.takes.clear();
+    s.record.over = false;
+    s.record.notice = None;
+    s.record.phase = Phase::Pick;
 }
 
 pub fn choose_preset(s: &mut AppState, id: &str) {
@@ -1387,13 +1431,26 @@ mod language_tests {
     }
 
     #[test]
-    fn the_voice_can_be_recorded_over_in_another_language() {
+    fn recording_over_asks_first_and_changes_nothing_before_the_first_part() {
         let mut s = state(3);
         s.record.replace = true;
         begin_in_language(&mut s, plan());
-        assert!(s.record.outbox.iter().any(|(m, p, _)| m == "dataset.remove" && p["all"] == json!(true)));
-        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.create"));
-        assert_eq!((s.shell.voices[0].language.as_str(), s.shell.voices[0].parts), ("es", 0));
+        assert!(s.record.confirm_over.is_some());
+        assert!(s.record.outbox.is_empty());
+        cancel_over(&mut s);
+        assert!(s.record.confirm_over.is_none() && s.record.plan.is_none());
+        assert_eq!(s.shell.voices[0].language, "en");
+
+        s.record.replace = true;
+        begin_in_language(&mut s, plan());
+        record_over(&mut s);
+        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.rename" && m != "voices.create"));
+        assert_eq!(s.shell.voices[0].language, "en");
+        s.record.on_check(0, PathBuf::from("/t/take.wav"), &json!({"verdict": "ok", "duration_s": 5.0}));
+        let (m, p, _) = s.record.outbox.last().unwrap();
+        assert_eq!((m.as_str(), &p["start_over"], &p["language"]), ("dataset.add", &json!(true), &json!("es")));
+        drop_plan(&mut s);
+        assert!(!s.record.over && s.record.plan.is_none());
     }
 
     #[test]
