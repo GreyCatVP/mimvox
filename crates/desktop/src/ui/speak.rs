@@ -938,7 +938,7 @@ fn hint_line(s: &AppState, p: Palette, block: Option<&'static str>) -> El {
 }
 
 /// The language the Style panel is for: the book's in Book mode, else the text's.
-fn style_language(s: &AppState) -> String {
+pub(crate) fn style_language(s: &AppState) -> String {
     if s.screen == Screen::Speak && s.book.shown { super::book::book_language(s) } else { language(s) }
 }
 
@@ -1049,7 +1049,7 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
 }
 
 pub fn model(s: &AppState) -> String {
-    model_for(s, &language(s))
+    model_for(s, &style_language(s))
 }
 
 /// The Model choice for text in `code`: Auto when the chosen model does not speak it.
@@ -1061,7 +1061,7 @@ pub fn model_for(s: &AppState, code: &str) -> String {
 /// Speak's language, or the language Redub speaks (none in Convert voice).
 fn model_language(s: &AppState) -> Option<String> {
     match s.screen {
-        Screen::Speak => Some(language(s)),
+        Screen::Speak => Some(style_language(s)),
         Screen::Redub => super::redub::speech_language(s),
         _ => None,
     }
@@ -1229,11 +1229,12 @@ fn pick_model(s: &mut AppState, id: &str) {
     let id = if holos { "omnivoice" } else { id };
     s.speak.model = id.to_owned();
     s.speak.model_dirty = true;
-    if s.screen != Screen::Speak {
+    // A book keeps its language: a model that does not speak it gives way to Auto, as the note under Model says.
+    if s.screen != Screen::Speak || s.book.shown {
         return;
     }
     let Some(langs) = model_languages(s).map(<[String]>::to_vec) else { return };
-    if langs.contains(&language(s)) {
+    if langs.contains(&style_language(s)) {
         return;
     }
     let own = shell::active_voice(s).map(|v| v.lang().to_owned());
@@ -1247,7 +1248,7 @@ fn pick_model(s: &mut AppState, id: &str) {
 }
 
 fn language_row(s: &AppState, p: Palette) -> El {
-    let code = if s.book.shown { super::book::book_language(s) } else { language(s) };
+    let code = style_language(s);
     let voice = shell::active_voice(s);
     let head = row()
         .key("speak-lang")

@@ -193,7 +193,7 @@ fn pick(s: &mut AppState, target: Target, code: &str) {
 
 fn current(s: &AppState, target: Target) -> String {
     match target {
-        Target::Speak => super::speak::language(s),
+        Target::Speak => super::speak::style_language(s),
         Target::RedubFrom => s.redub.from.clone(),
         Target::RedubTo => s.redub.to.clone(),
         Target::Reference => String::new(),
