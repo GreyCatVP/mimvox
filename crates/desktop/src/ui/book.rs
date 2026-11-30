@@ -1696,20 +1696,16 @@ fn roles_view(s: &AppState, p: Palette) -> El {
 fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
     let c = &s.book.cast;
     let voice = role_voice(s, role);
-    let picker = if role == Role::Narrator {
-        text(voice.map_or_else(|| "no voice".to_owned(), |v| v.name.clone())).font(ty::LABEL).color(p.text).truncate()
-    } else {
-        let name = voice.map_or("Pick a voice", |v| v.name.as_str());
-        dropdown_chip(
-            p,
-            &format!("book-role-{}", role.id()),
-            &icons::USER,
-            name,
-            format!("{} voice: {name}", role.name()),
-            true,
-            move |s| s.book.role_menu = Some(role),
-        )
-    };
+    let name = voice.map_or("Pick a voice", |v| v.name.as_str());
+    let picker = dropdown_chip(
+        p,
+        &format!("book-role-{}", role.id()),
+        &icons::USER,
+        name,
+        format!("{} voice: {name}", role.name()),
+        true,
+        move |s| s.book.role_menu = Some(role),
+    );
     let making = c.design.is_some_and(|(_, r)| r == role) || c.import.as_ref().is_some_and(|(_, r, _)| *r == role);
     let busy = c.design.is_some() || c.import.is_some();
     let mut r = row()
