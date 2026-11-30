@@ -778,11 +778,19 @@ fn drop_stale_cast(s: &mut AppState) -> bool {
 }
 
 fn find_speakers(s: &mut AppState) {
+    search(s, false);
+}
+
+/// `again`: Gemma reads every ticked chapter, those it read before too.
+fn search(s: &mut AppState, again: bool) {
     commit_rename(s);
     let Some(d) = s.book.draft.as_ref() else { return };
     let lang = book_language(s);
     let mode = s.book.cast_mode;
-    let (m, p) = protocol::book_cast(&included(d), &lang, mode);
+    let (m, mut p) = protocol::book_cast(&included(d), &lang, mode);
+    if again {
+        p["again"] = json!(true);
+    }
     let key = included_key(s);
     let req = shell::request(s, m, p);
     let c = &mut s.book.cast;
@@ -2478,8 +2486,21 @@ fn find_action(s: &AppState, p: Palette) -> Option<El> {
                 .build(p),
         );
     }
-    if (c.found.is_some() && unsearched_note(s).is_none()) || reading_locked(s) {
+    if reading_locked(s) {
         return None;
+    }
+    if c.found.is_some() && unsearched_note(s).is_none() {
+        return Some(
+            Button::new("Search again")
+                .ghost()
+                .small()
+                .icon(&icons::REFRESH)
+                .key("book-find-again")
+                .help("Gemma reads the ticked chapters again, even those read before")
+                .disabled(!shell::engine_ready(s))
+                .on_press(|s| search(s, true))
+                .build(p),
+        );
     }
     let none = s.book.draft.as_ref().is_none_or(|d| !d.chapters.iter().any(|c| c.include));
     Some(

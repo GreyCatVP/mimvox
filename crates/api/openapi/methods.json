@@ -134,6 +134,10 @@
             ],
             "default": "fast",
             "description": "How the speakers are found: careful reads the book twice and leaves lines the two readings disagree on to the narrator"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Read every chapter with speech again, kept results or not"
           }
         },
         "required": [

@@ -633,20 +633,27 @@ def _cast_summary(found: dict[str, Any]) -> dict[str, Any]:
 @method("book.cast")
 async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     """Finds who speaks in a book before it is read: the result is kept, and book.start of the same chapters, language
-    and mode uses it."""
+    and mode uses it. ``"again": true`` reads every chapter with speech again, kept results or not."""
     data = config.data_dir(ctx)
     chapters = _clean_chapters(params.get("chapters"))
     lang, _ = tts.speech_language(params)
     mode = _cast_mode(params)
+    again = params.get("again", False)
+    if not isinstance(again, bool):
+        raise EngineError("bad_request", "'again' must be true or false")
     texts = [c["text"] for c in chapters]
     key = cast.key(texts, lang, mode)
-    found = await aio.run_io(_cached_cast, data, texts, lang, mode)
+    found = None if again else await aio.run_io(_cached_cast, data, texts, lang, mode)
     if found is not None:
         return {"key": key, "job": None, **_cast_summary(found)}
     if not cast.installed(data.root):
         raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
     book = {"settings": {"language": lang, "cast": mode}}
-    todo = await aio.run_io(_unsearched, data, texts, lang, mode)
+    if again:
+        todo = [t for t in texts if any(cast.has_speech(p) for p in cast.paragraphs(t))]
+        await aio.run_io(lambda: _cast_path(data, key).unlink(missing_ok=True))
+    else:
+        todo = await aio.run_io(_unsearched, data, texts, lang, mode)
     job = tts.start_exclusive(
         ctx, lambda j: _cast_job(ctx, j, data, texts, todo, book, key), "another generation is running", CAST_HOLDER
     )

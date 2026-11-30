@@ -1427,7 +1427,8 @@ only shows it.
   pause it (Speak, Book) to use speech, Redub or training" (training answers `busy` too). Nothing pre-empts a book.
 
 ### `book.cast` / `book.cast_cancel` (who speaks each line)
-`{"chapters":[{"title","text"}],"language"?,"cast"?:"fast"}` -> `{"key","job", ...summary}`
+`{"chapters":[{"title","text"}],"language"?,"cast"?:"fast","again"?:false}` -> `{"key","job", ...summary}`; `again`
+  reads every chapter with speech again, kept results or not
 - Finds who speaks each line of a book before it is read (the optional **Character voices** component, `cast`:
   llama.cpp's `llama-server` and Gemma 4 12B, started only for this). The speech models leave the GPU while it runs and
   load again after. It holds the generation slot like a book (`busy` for others, the message "the speakers of a book

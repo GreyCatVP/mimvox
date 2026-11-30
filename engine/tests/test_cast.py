@@ -288,6 +288,29 @@ def test_chapters_without_speech_need_no_search(data):
     assert [c["roles"] for c in found["chapters"]] == [{}, {}]
 
 
+def test_a_search_again_reads_every_chapter_with_speech(data, monkeypatch):
+    calls = []
+
+    async def analyze(ctx, data_, texts, book_, progress, job):
+        calls.append(list(texts))
+        return {
+            "version": cast.VERSION,
+            "mode": "fast",
+            "language": "en",
+            "narrator": {},
+            "characters": [],
+            "voices": None,
+            "chapters": [{"roles": {}} for _ in texts],
+        }
+
+    monkeypatch.setattr(book, "_analyze", analyze)
+    texts = ["Title.", "Narration.\n\n“Hi there,” she said."]
+    bk = {"settings": {"language": "en", "cast": "fast"}}
+    asyncio.run(book._search(None, data, texts, [texts[1]], bk, lambda p: None, "job"))
+    assert calls == [[texts[1]]]
+    assert book._unsearched(data, texts, "en", "fast") == []
+
+
 def test_settings_change_while_a_book_waits(data):
     settings = {"voice_id": "v", "language": "uk", "read_titles": True, "output_format": "wav", "m4b": False}
     b = book._create(data, "Book", None, None, [{"title": "One", "text": "Text.", "words": 1}], settings)
