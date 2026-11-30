@@ -25,12 +25,6 @@ pub const LONG_WORDS: u32 = 5000;
 pub const TEXT_EXTS: &[&str] =
     &["txt", "md", "markdown", "html", "htm", "xhtml", "epub", "docx", "odt", "rtf", "fb2", "pdf", "srt", "vtt"];
 
-/// Generation seconds per audio second until a book has measured its own (an RTX 4070 measured 0.2-0.4 with
-/// Best for an untrained voice; voice conversion adds to it).
-fn guess_rtf(quality: protocol::Quality) -> f32 {
-    if quality == protocol::Quality::Fast { 0.3 } else { 0.5 }
-}
-
 pub fn is_text_path(p: &Path) -> bool {
     let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
     name.ends_with(".fb2.zip")
@@ -1528,7 +1522,7 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     let speed = s.speak.speed.max(0.5);
     let audio = inc.iter().map(|c| c.est_s).sum::<f32>() / speed;
     let measured = s.book.measured_rtf[usize::from(s.speak.quality == protocol::Quality::Fast)];
-    let make = audio * measured.unwrap_or_else(|| guess_rtf(s.speak.quality));
+    let make = measured.map(|r| audio * r);
     let stat = |value: String, what: &str| {
         col()
             .grow(1.0)
@@ -1549,7 +1543,7 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .child(stat(format!("{} of {}", inc.len(), d.chapters.len()), "chapters"))
         .child(stat(group(words), "words"))
         .child(stat(format!("~{}", fmt_len(audio)), "of audio"))
-        .child(stat(format!("~{}", fmt_len(make)), "to make"));
+        .children(make.map(|m| stat(format!("~{}", fmt_len(m)), "to make")));
     let list = col()
         .w_full()
         .gap(2.0)
