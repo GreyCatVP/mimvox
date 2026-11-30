@@ -1017,6 +1017,32 @@ native accent adds a voice conversion per segment and is slower. The estimate be
 replaced by the measured pace once the book runs. A 350,000-token novel is roughly 28-30 hours of audio: about 5-15
 hours of generation, paused whenever you need the computer. As MP3 that is about 2.5 GB (192 kbps); as WAV about 9 GB.
 
+#### Character voices: men and women in their own voices
+
+With the optional **Character voices** component (Settings > Components, 7.4 GB: llama.cpp and the Gemma 4 12B
+language model; it needs a GPU with 10 GB of memory or a Mac), a book can be read by up to three voices.
+
+1. Open the book as above. Under **Voices** choose **One voice** (everything in the active voice, as before), **Two
+   voices** (the narrator and one more voice; pick whether the second voice reads the **Men** or the **Women**, and the
+   narrator reads everything else) or **Three voices** (a narrator, a voice for every man, a voice for every woman).
+2. **Accuracy**: **Fast** reads the book once; **Careful** reads it twice and leaves the lines the two readings
+   disagree on to the narrator: fewer lines in the wrong voice, a few more read by the narrator, twice the time.
+3. Press **Find who speaks**. The model reads the book on the GPU (the speech models leave the GPU meanwhile) and
+   reports how many lines each voice gets and who speaks most. On an RTX 4070 a novel takes about ten minutes; asking
+   again for the same chapters and language is instant.
+4. For each role pick a saved voice, or press **Generate**: Mimvox makes a voice that suits the book (the narrator
+   calm, the characters ordinary people of the main characters' age) with OmniVoice and saves it as a voice, named
+   after the book. Play it, and press Generate again for another one.
+5. **Read the book**.
+
+How the lines are shared: speech goes to the voice of the speaker's gender, the author's words in the same paragraph
+(*"Wait, Arthur," he said*, or after a dash, *— Стривайте, Артуре,— мовив він*) stay with the narrator. In a book told
+in the first person, the narrator's own lines are the narrator's. Thoughts in quotes (*"He understands," was his
+thought*) and letters whose writer never speaks are read by the narrator, a little more expressively; a letter whose
+writer speaks elsewhere is read in the writer's voice. A word quoted in narration (*what a "lift" was*) stays
+narration. On six English novels about 96% of the lines got the right voice, about 2% the wrong one and the rest the
+narrator (Careful: about 94% right and 1% wrong); the slips are mostly in long conversations without "he said".
+
 #### Example: an EPUB to MP3 chapters
 
 1. Speak, switch to **Book**, **Open book…**, choose `Meditations.epub`. Three chapters appear, *English (detected)*.

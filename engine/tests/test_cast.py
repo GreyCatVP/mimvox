@@ -3,6 +3,7 @@ import json
 import re
 import time
 
+import numpy as np
 import pytest
 from mimvox_engine import book, cast, narration
 from mimvox_engine.cast import Line
@@ -40,6 +41,20 @@ def test_a_thought_is_read_by_the_expressive_narrator():
 
 def test_the_narrator_role_keeps_the_paragraph_whole():
     assert cast.pieces(EN, "n") == [(EN, "narrator")]
+
+
+def test_parse_cleans_names_the_model_garbles():
+    answer = "[1] m Martin Eden_\n[2] m Martin Eden_m\n[3] f Daisy_Buchanan\n"
+    assert [ln.name for ln in cast.parse(answer, [1, 2, 3]).values()] == [
+        "Martin Eden",
+        "Martin Eden",
+        "Daisy Buchanan",
+    ]
+
+
+def test_an_empty_segment_does_not_break_the_measurement():
+    m = narration.measure(np.zeros(0, dtype=np.float32), 24000, 8)
+    assert (m["dur"], m["lufs"], m["f0"]) == (0.0, None, None)
 
 
 def test_parse_keeps_only_the_numbered_lines_asked_for():

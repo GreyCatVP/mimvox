@@ -222,7 +222,7 @@ pub fn settle(s: &mut AppState) -> bool {
     false
 }
 
-fn default_text(code: &str) -> &'static str {
+pub fn default_text(code: &str) -> &'static str {
     TEXTS.iter().find(|(c, _)| *c == code).map_or("", |(_, t)| t)
 }
 

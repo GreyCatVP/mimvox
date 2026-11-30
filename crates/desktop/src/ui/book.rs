@@ -1,17 +1,17 @@
 //! Book mode of Speak: read a whole book in the active voice, one file per chapter.
 
 use super::components::{
-    Button, Tone, accent_glass, badge, empty_state, glass_card, icon_button, icon_el, icons, progress_bar,
-    section_panel, segmented, status_dot,
+    Button, Tone, accent_glass, badge, dropdown_chip, empty_state, glass_card, icon_button, icon_el, icons, popover,
+    progress_bar, section_panel, segmented, status_dot,
 };
 use super::playbar;
-use super::shell::{self, EngineStatus};
+use super::shell::{self, EngineStatus, VoiceInfo};
 use super::theme::{Palette, motion, radius, ty};
 use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{
-    self, BookChapterDone, BookChapterIn, BookChapterRow, BookDone, BookParams, BookProgress, BookStarted, BookSummary,
-    TextImport,
+    self, BookCast, BookCastProgress, BookChapterDone, BookChapterIn, BookChapterRow, BookDone, BookParams,
+    BookProgress, BookStarted, BookSummary, CastMode, CastVoices, TextImport,
 };
 use crate::state::{AppState, Screen};
 use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
@@ -75,6 +75,58 @@ fn draft_chapters(list: &[protocol::TextChapter]) -> Vec<DraftChapter> {
         .collect()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Narrator,
+    Men,
+    Women,
+}
+
+impl Role {
+    fn id(self) -> &'static str {
+        match self {
+            Role::Narrator => "narrator",
+            Role::Men => "men",
+            Role::Women => "women",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Role::Narrator => "Narrator",
+            Role::Men => "Men",
+            Role::Women => "Women",
+        }
+    }
+
+    fn description(self, v: &CastVoices) -> &str {
+        match self {
+            Role::Narrator => &v.narrator,
+            Role::Men => &v.men,
+            Role::Women => &v.women,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Cast {
+    req: Option<u64>,
+    /// The engine's key of the running `book.cast` job.
+    job: Option<String>,
+    pct: f32,
+    cancelling: bool,
+    /// [`cast_fingerprint`] of what was last asked.
+    asked: u64,
+    found: Option<BookCast>,
+    error: Option<String>,
+    men: Option<String>,
+    women: Option<String>,
+    design: Option<(u64, Role)>,
+    import: Option<(u64, Role, PathBuf)>,
+    /// Voices made here: the role, the voice id and the take to play.
+    made: Vec<(Role, String, PathBuf)>,
+}
+
 pub struct BookState {
     pub shown: bool,
     picking: bool,
@@ -110,6 +162,15 @@ pub struct BookState {
     m4b_making: bool,
     m4b_progress: (f32, Option<f32>),
     memory_wait: Option<f32>,
+    /// 1 to 3: the narrator, then a voice for men's and/or women's lines.
+    pub voices: u8,
+    /// With two voices: whose lines the second one reads.
+    pub second: Role,
+    pub cast_mode: CastMode,
+    cast: Cast,
+    role_menu: Option<Role>,
+    /// `book.progress` of the "cast" stage: percent.
+    cast_stage: Option<f32>,
 }
 
 /// Must match the engine's `narration.EXPRESSIVENESS`.
@@ -147,6 +208,12 @@ impl Default for BookState {
             m4b_making: false,
             m4b_progress: (0.0, None),
             memory_wait: None,
+            voices: 1,
+            second: Role::Men,
+            cast_mode: CastMode::Fast,
+            cast: Cast::default(),
+            role_menu: None,
+            cast_stage: None,
         }
     }
 }
@@ -420,11 +487,238 @@ fn start_blocker(s: &AppState) -> Option<&'static str> {
     if s.book.draft.as_ref().is_some_and(|d| !d.chapters.iter().any(|c| c.include)) {
         return Some("Tick at least one chapter.");
     }
+    if s.book.cast.design.is_some() || s.book.cast.import.is_some() {
+        return Some("Wait for the voice being made.");
+    }
+    if cast_running(s) {
+        return Some("Wait for finding who speaks to finish, or cancel it.");
+    }
+    if s.book.voices > 1 {
+        if !super::setuprun::has(s, "cast") {
+            return Some("Install Character voices first.");
+        }
+        if s.book.cast.found.is_none() {
+            return Some("Find who speaks first.");
+        }
+        for role in character_roles(s.book.voices, s.book.second) {
+            if role_voice(s, *role).is_none() {
+                return Some(if *role == Role::Men {
+                    "Pick a voice for the men's lines."
+                } else {
+                    "Pick a voice for the women's lines."
+                });
+            }
+        }
+    }
     None
+}
+
+fn character_roles(voices: u8, second: Role) -> &'static [Role] {
+    match (voices, second) {
+        (3, _) => &[Role::Men, Role::Women],
+        (2, Role::Women) => &[Role::Women],
+        (2, _) => &[Role::Men],
+        _ => &[],
+    }
+}
+
+fn role_voice(s: &AppState, role: Role) -> Option<&VoiceInfo> {
+    let id = match role {
+        Role::Narrator => s.shell.active_voice.as_deref(),
+        Role::Men => s.book.cast.men.as_deref(),
+        Role::Women => s.book.cast.women.as_deref(),
+    }?;
+    s.shell.voices.iter().find(|v| v.id == id)
+}
+
+fn cast_voice(s: &AppState, role: Role) -> Option<&str> {
+    if !character_roles(s.book.voices, s.book.second).contains(&role) {
+        return None;
+    }
+    role_voice(s, role).map(|v| v.id.as_str())
+}
+
+fn set_role_voice(s: &mut AppState, role: Role, id: &str) {
+    match role {
+        Role::Narrator => super::voices::select(s, id),
+        Role::Men => s.book.cast.men = Some(id.to_owned()),
+        Role::Women => s.book.cast.women = Some(id.to_owned()),
+    }
+}
+
+fn included(d: &Draft) -> Vec<BookChapterIn<'_>> {
+    d.chapters.iter().filter(|c| c.include).map(|c| BookChapterIn { title: &c.title, text: &c.text }).collect()
+}
+
+fn book_title(d: &Draft) -> String {
+    if d.file.title.trim().is_empty() { d.file.name.clone() } else { d.file.title.clone() }
+}
+
+/// Lengths and openings stand for the texts: the draft changes a text only by splitting or joining chapters.
+fn cast_fingerprint(d: &Draft, language: &str, mode: CastMode) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in d.chapters.iter().filter(|c| c.include) {
+        c.text.len().hash(&mut h);
+        c.text.chars().take(32).for_each(|ch| ch.hash(&mut h));
+    }
+    (language, mode.as_str()).hash(&mut h);
+    h.finish()
+}
+
+fn cast_running(s: &AppState) -> bool {
+    s.book.cast.req.is_some() || s.book.cast.job.is_some()
+}
+
+fn drop_stale_cast(s: &mut AppState) -> bool {
+    let c = &s.book.cast;
+    if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
+        return false;
+    }
+    let now = s.book.draft.as_ref().map(|d| cast_fingerprint(d, &super::speak::language(s), s.book.cast_mode));
+    if now == Some(s.book.cast.asked) {
+        return false;
+    }
+    s.book.cast.found = None;
+    s.book.cast.error = None;
+    true
+}
+
+fn find_speakers(s: &mut AppState) {
+    commit_rename(s);
+    let Some(d) = s.book.draft.as_ref() else { return };
+    let lang = super::speak::language(s);
+    let mode = s.book.cast_mode;
+    let asked = cast_fingerprint(d, &lang, mode);
+    let (m, p) = protocol::book_cast(&included(d), &lang, mode);
+    let req = shell::request(s, m, p);
+    let c = &mut s.book.cast;
+    c.req = req;
+    c.asked = asked;
+    c.found = None;
+    c.pct = 0.0;
+    c.error = req.is_none().then(|| "Could not reach the engine.".to_owned());
+}
+
+fn cancel_cast(s: &mut AppState) {
+    if s.book.cast.job.is_some()
+        && !s.book.cast.cancelling
+        && shell::request(s, "book.cast_cancel", json!({})).is_some()
+    {
+        s.book.cast.cancelling = true;
+    }
+}
+
+fn generate_blocker(s: &AppState) -> Option<&'static str> {
+    if s.speak.is_generating() {
+        Some("Generate when the text being spoken is done.")
+    } else if super::design::generating(s) {
+        Some("Generate when Design has made its voice.")
+    } else if s.book.running() {
+        Some("A book is being read: pause it to make a voice.")
+    } else {
+        None
+    }
+}
+
+fn sample_text(lang: &str, d: &Draft) -> String {
+    let known = super::design::default_text(lang);
+    if !known.is_empty() {
+        return known.to_owned();
+    }
+    let mut out = String::new();
+    for w in d.chapters.iter().filter(|c| c.include).flat_map(|c| c.text.split_whitespace()) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(w);
+        let n = out.chars().count();
+        if (n >= 80 && w.ends_with(['.', '!', '?', '…'])) || n >= 200 {
+            break;
+        }
+    }
+    out
+}
+
+fn generate_role(s: &mut AppState, role: Role) {
+    if generate_blocker(s).is_some() || s.book.cast.design.is_some() || s.book.cast.import.is_some() {
+        return;
+    }
+    let Some(voices) = s.book.cast.found.as_ref().and_then(|c| c.voices.as_ref()) else { return };
+    let Some(d) = s.book.draft.as_ref() else { return };
+    let lang = super::speak::language(s);
+    let params = json!({
+        "model": "omnivoice",
+        "language": lang,
+        "text": sample_text(&lang, d),
+        "description": role.description(voices),
+    });
+    match shell::request(s, "voices.design", params) {
+        Some(id) => s.book.cast.design = Some((id, role)),
+        None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
+    }
+}
+
+fn import_take(s: &mut AppState, role: Role, take: &Value) {
+    let path = take.get("path").and_then(Value::as_str).map(PathBuf::from);
+    let reference = take.get("reference").and_then(Value::as_str);
+    let title = s.book.draft.as_ref().map(book_title);
+    let (Some(path), Some(reference), Some(title)) = (path, reference, title) else {
+        shell::toast(s, Tone::Danger, "The engine did not return the voice.");
+        return;
+    };
+    let lang = take.get("language").and_then(Value::as_str).map_or_else(|| super::speak::language(s), str::to_owned);
+    let params = json!({
+        "name": format!("{title} · {}", role.id()),
+        "reference_path": reference,
+        "language": lang,
+    });
+    match shell::request(s, "voices.import", params) {
+        Some(id) => s.book.cast.import = Some((id, role, path)),
+        None => shell::toast(s, Tone::Danger, "Could not reach the engine."),
+    }
+}
+
+fn made_take(s: &AppState, role: Role) -> Option<&Path> {
+    let voice = role_voice(s, role)?;
+    s.book.cast.made.iter().find(|(r, id, _)| *r == role && *id == voice.id).map(|(.., p)| p.as_path())
+}
+
+fn take_playing(s: &AppState, path: &Path) -> bool {
+    s.playbar.now.as_ref().is_some_and(|n| n.path == path && n.status == playbar::Status::Playing)
+}
+
+fn play_take(s: &mut AppState, role: Role) {
+    let Some(path) = made_take(s, role).map(Path::to_path_buf) else { return };
+    let name = role_voice(s, role).map(|v| v.name.clone()).unwrap_or_default();
+    let what = format!("Book · {}", role.id());
+    if let Err(e) = playbar::toggle(s, &path, name, what, playbar::Source::Speak) {
+        shell::toast(s, Tone::Danger, e);
+    }
+}
+
+const CAST_NAMES: usize = 3;
+
+fn cast_caption(c: &BookCast) -> String {
+    let (men, women, narrator) = c.lines.as_ref().map_or((0, 0, 0), |l| (l.men, l.women, l.narrator));
+    let mut parts = vec![
+        format!("Men: {} lines", group(men)),
+        format!("Women: {} lines", group(women)),
+        format!("Narrator: {}", group(narrator)),
+    ];
+    let mut cast: Vec<_> = c.characters.iter().collect();
+    cast.sort_by_key(|x| std::cmp::Reverse(x.lines));
+    if !cast.is_empty() {
+        let names: Vec<&str> = cast.iter().take(CAST_NAMES).map(|x| x.name.as_str()).collect();
+        let more = if cast.len() > CAST_NAMES { ", …" } else { "" };
+        parts.push(format!("{}{more}", names.join(", ")));
+    }
+    parts.join(" · ")
 }
 
 fn start(s: &mut AppState) {
     commit_rename(s);
+    drop_stale_cast(s);
     if let Some(why) = start_blocker(s) {
         shell::toast(s, Tone::Warning, why);
         return;
@@ -432,17 +726,12 @@ fn start(s: &mut AppState) {
     let (Some(d), Some(voice)) = (s.book.draft.as_ref(), shell::active_voice(s)) else { return };
     let lang = super::speak::language(s);
     let out = super::formats::output_format(s);
-    let title = if d.file.title.trim().is_empty() { d.file.name.clone() } else { d.file.title.clone() };
+    let title = book_title(d);
     let req = protocol::book_start(&BookParams {
         title: &title,
         source: d.file.path.to_str(),
         format: Some(&d.file.format),
-        chapters: d
-            .chapters
-            .iter()
-            .filter(|c| c.include)
-            .map(|c| BookChapterIn { title: &c.title, text: &c.text })
-            .collect(),
+        chapters: included(d),
         voice_id: &voice.id,
         language: &lang,
         expressiveness: s.book.expressiveness,
@@ -456,6 +745,9 @@ fn start(s: &mut AppState) {
         exact_stress: s.speak.exact_stress,
         keep_voice: s.book.keep_voice,
         model: &super::speak::model(s),
+        men: cast_voice(s, Role::Men),
+        women: cast_voice(s, Role::Women),
+        cast: if s.book.voices > 1 { s.book.cast_mode } else { CastMode::Fast },
     });
     shell::stop_audio(s);
     match shell::request(s, req.0, req.1) {
@@ -646,6 +938,13 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             s.book.stopping = None;
             s.book.start_req = None;
             s.book.resume_req = None;
+            let c = &mut s.book.cast;
+            if c.req.take().is_some() | c.job.take().is_some() {
+                c.error = Some("The voice engine stopped. Try again once it is running.".into());
+            }
+            c.cancelling = false;
+            c.design = None;
+            c.import = None;
             if let Some(p) = s.book.project.as_mut().filter(|p| p.status == "running") {
                 p.status = "paused".into();
                 p.interrupted = true;
@@ -702,6 +1001,33 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                 request_list(s);
             }
             Err(e) => shell::toast(s, Tone::Danger, friendly(&e)),
+        }
+    } else if b.cast.req == Some(id) {
+        b.cast.req = None;
+        match result.clone().and_then(protocol::parse_result::<BookCast>) {
+            Ok(c) if c.job.is_some() => b.cast.job = Some(c.key),
+            Ok(c) => b.cast.found = Some(c),
+            Err(e) => b.cast.error = Some(friendly(&e)),
+        }
+    } else if let Some((_, role)) = b.cast.design.filter(|(r, _)| *r == id) {
+        b.cast.design = None;
+        match result {
+            Ok(take) => import_take(s, role, take),
+            Err(e) => shell::toast(s, Tone::Danger, friendly(e)),
+        }
+    } else if let Some((_, role, path)) = b.cast.import.take_if(|(r, ..)| *r == id) {
+        match result.as_ref().map(|v| v.get("voice").and_then(VoiceInfo::from_json)) {
+            Ok(Some(info)) => {
+                let voice = info.id.clone();
+                s.shell.voices.retain(|v| v.id != voice);
+                s.shell.voices.push(info);
+                shell::refresh_voices(s);
+                set_role_voice(s, role, &voice);
+                s.book.cast.made.retain(|(r, ..)| *r != role);
+                s.book.cast.made.push((role, voice, path));
+            }
+            Ok(None) => shell::toast(s, Tone::Danger, "The engine did not return the new voice."),
+            Err(e) => shell::toast(s, Tone::Danger, friendly(e)),
         }
     } else if b.resume_req == Some(id) {
         b.resume_req = None;
@@ -817,6 +1143,28 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
             s.book.m4b_stage(pr.stage.as_deref() == Some("m4b"));
             s.book.m4b_progress = (pr.stage_pct.unwrap_or(0.0), pr.stage_eta_s);
             s.book.memory_wait = if pr.stage.as_deref() == Some("memory") { pr.retry_in_s } else { None };
+            s.book.cast_stage = (pr.stage.as_deref() == Some("cast")).then(|| pr.stage_pct.unwrap_or(0.0));
+        }
+        "book.cast_progress" if cast_event(s, data) => {
+            if let Ok(pr) = serde_json::from_value::<BookCastProgress>(data.clone()) {
+                s.book.cast.pct = pr.pct;
+            }
+        }
+        "book.cast_done" if cast_event(s, data) => {
+            let c = &mut s.book.cast;
+            (c.req, c.job, c.cancelling) = (None, None, false);
+            match serde_json::from_value::<BookCast>(data.clone()) {
+                Ok(found) => c.found = Some(found),
+                Err(e) => c.error = Some(e.to_string()),
+            }
+        }
+        "book.cast_error" if cast_event(s, data) => {
+            let c = &mut s.book.cast;
+            (c.req, c.job, c.cancelling) = (None, None, false);
+            if data.get("code").and_then(Value::as_str) != Some("cancelled") {
+                c.error =
+                    Some(data.get("message").and_then(Value::as_str).unwrap_or("Something went wrong.").to_owned());
+            }
         }
         "book.chapter" if shown => {
             let Ok(ch) = serde_json::from_value::<BookChapterDone>(data.clone()) else { return };
@@ -882,6 +1230,12 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
         }
         _ => {}
     }
+}
+
+/// The answer to `book.cast` may come after its first events.
+fn cast_event(s: &AppState, data: &Value) -> bool {
+    let c = &s.book.cast;
+    c.req.is_some() || (c.job.is_some() && c.job.as_deref() == data.get("key").and_then(Value::as_str))
 }
 
 impl BookState {
@@ -951,7 +1305,7 @@ fn keep_draft(s: &mut AppState) -> bool {
 }
 
 pub fn settle(s: &mut AppState) -> bool {
-    let mut changed = false;
+    let mut changed = drop_stale_cast(s);
     if !s.shell.scripted() {
         changed |= keep_draft(s);
     }
@@ -971,6 +1325,15 @@ pub fn settle(s: &mut AppState) -> bool {
                 .and_then(|v| v.as_f64())
                 .map(|v| v as f32)
                 .unwrap_or(EXPRESSIVENESS);
+            s.book.voices =
+                super::onboarding::setting("book_voices").and_then(|v| v.as_u64()).map_or(1, |n| n.clamp(1, 3) as u8);
+            s.book.second = match super::onboarding::setting("book_second").as_ref().and_then(Value::as_str) {
+                Some("women") => Role::Women,
+                _ => Role::Men,
+            };
+            s.book.cast_mode = super::onboarding::setting("book_cast")
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
             changed = true;
         } else if s.book.settings_dirty {
             s.book.settings_dirty = false;
@@ -981,6 +1344,9 @@ pub fn settle(s: &mut AppState) -> bool {
                 "book_expressiveness",
                 json!((s.book.expressiveness * 100.0).round() / 100.0),
             );
+            super::onboarding::save_setting("book_voices", json!(s.book.voices));
+            super::onboarding::save_setting("book_second", json!(s.book.second.id()));
+            super::onboarding::save_setting("book_cast", json!(s.book.cast_mode.as_str()));
         }
         if !s.book.listed && shell::engine_ready(s) {
             request_list(s);
@@ -1163,7 +1529,219 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
     if let Some(split) = split_line(p, d) {
         c = c.child(split);
     }
-    c.child(chapter_scroller(p, list)).child(bar)
+    c.child(chapter_scroller(p, list)).child(cast_view(s, p)).child(bar)
+}
+
+fn cast_view(s: &AppState, p: Palette) -> El {
+    let b = &s.book;
+    let label = |t: &str| text(t.to_owned()).font(ty::LABEL).color(p.text);
+    let count = segmented(
+        p,
+        "book-voices",
+        &["One voice", "Two voices", "Three voices"],
+        usize::from(b.voices.clamp(1, 3) - 1),
+        |s, i| {
+            s.book.voices = i as u8 + 1;
+            s.book.settings_dirty = true;
+        },
+    );
+    let c = col()
+        .key("book-cast")
+        .w_full()
+        .gap(10.0)
+        .child(row().key("book-voices-row").w_full().gap(12.0).center_y().child(label("Voices")).child(count));
+    if b.voices < 2 {
+        return c;
+    }
+    if !super::setuprun::has(s, "cast") {
+        return c.child(super::setuprun::install_line(s, p, "cast", "Character voices"));
+    }
+    let mut c = c;
+    if b.voices == 2 {
+        let second = segmented(p, "book-second", &["Men", "Women"], usize::from(b.second == Role::Women), |s, i| {
+            s.book.second = if i == 1 { Role::Women } else { Role::Men };
+            s.book.settings_dirty = true;
+        });
+        c = c.child(
+            row()
+                .key("book-second-row")
+                .w_full()
+                .gap(12.0)
+                .center_y()
+                .child(label("The second voice reads:"))
+                .child(second),
+        );
+    }
+    let mode =
+        segmented(p, "book-accuracy", &["Fast", "Careful"], usize::from(b.cast_mode == CastMode::Careful), |s, i| {
+            s.book.cast_mode = if i == 1 { CastMode::Careful } else { CastMode::Fast };
+            s.book.settings_dirty = true;
+        });
+    c.child(
+        col()
+            .key("book-accuracy-row")
+            .w_full()
+            .gap(4.0)
+            .child(row().w_full().gap(12.0).center_y().child(label("Accuracy:")).child(mode))
+            .child(
+                text("Careful reads the book twice and leaves the lines it is unsure of to the narrator.")
+                    .font(ty::CAPTION)
+                    .color(p.text_faint)
+                    .wrap(),
+            ),
+    )
+    .child(find_row(s, p))
+    .child(roles_view(s, p))
+}
+
+fn find_row(s: &AppState, p: Palette) -> El {
+    let c = &s.book.cast;
+    let r = row().key("book-find").w_full().gap(10.0).center_y();
+    if cast_running(s) {
+        return r
+            .child(
+                text(format!("Finding who speaks… {:.0}%", c.pct)).font(ty::LABEL).color(p.text).grow(1.0).min_w(0.0),
+            )
+            .child(
+                Button::new(if c.cancelling { "Cancelling…" } else { "Cancel" })
+                    .ghost()
+                    .small()
+                    .key("book-find-cancel")
+                    .disabled(c.cancelling || c.job.is_none())
+                    .on_press(cancel_cast)
+                    .build(p),
+            );
+    }
+    let (line, color) = match (&c.found, &c.error) {
+        (Some(found), _) => (cast_caption(found), p.text_dim),
+        (None, Some(e)) => (e.clone(), p.warn),
+        (None, None) => (String::new(), p.text_faint),
+    };
+    let r = r.child(text(line).font(ty::CAPTION).color(color).wrap().grow(1.0).min_w(0.0));
+    if c.found.is_some() {
+        return r;
+    }
+    let none = s.book.draft.as_ref().is_none_or(|d| !d.chapters.iter().any(|c| c.include));
+    r.child(
+        Button::new("Find who speaks")
+            .secondary()
+            .small()
+            .icon(&icons::USER)
+            .key("book-find-go")
+            .disabled(none || !shell::engine_ready(s))
+            .on_press(find_speakers)
+            .build(p),
+    )
+}
+
+fn roles_view(s: &AppState, p: Palette) -> El {
+    let found = s.book.cast.found.is_some();
+    let blocker = generate_blocker(s);
+    let roles = std::iter::once(Role::Narrator).chain(character_roles(s.book.voices, s.book.second).iter().copied());
+    let mut c = col().key("book-roles").w_full().gap(6.0);
+    for role in roles {
+        c = c.child(role_row(s, p, role, found && blocker.is_none()));
+    }
+    if found && let Some(why) = blocker {
+        c = c.child(text(why).font(ty::CAPTION).color(p.warn).wrap());
+    }
+    c
+}
+
+fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
+    let c = &s.book.cast;
+    let voice = role_voice(s, role);
+    let picker = if role == Role::Narrator {
+        text(voice.map_or_else(|| "no voice".to_owned(), |v| v.name.clone())).font(ty::LABEL).color(p.text).truncate()
+    } else {
+        let name = voice.map_or("Pick a voice", |v| v.name.as_str());
+        dropdown_chip(
+            p,
+            &format!("book-role-{}", role.id()),
+            &icons::USER,
+            name,
+            format!("{} voice: {name}", role.name()),
+            true,
+            move |s| s.book.role_menu = Some(role),
+        )
+    };
+    let making = c.design.is_some_and(|(_, r)| r == role) || c.import.as_ref().is_some_and(|(_, r, _)| *r == role);
+    let busy = c.design.is_some() || c.import.is_some();
+    let mut r = row()
+        .key(format!("book-role-row-{}", role.id()))
+        .w_full()
+        .gap(10.0)
+        .center_y()
+        .child(text(role.name()).font(ty::LABEL).color(p.text_dim).w(80.0))
+        .child(row().grow(1.0).min_w(0.0).child(picker));
+    if let Some(path) = made_take(s, role) {
+        let playing = take_playing(s, path);
+        let btn = el()
+            .key(format!("book-role-play-{}", role.id()))
+            .role("button")
+            .label(if playing { "Pause" } else { "Play" })
+            .size(28.0, 28.0)
+            .radius(14.0)
+            .center()
+            .hover(rune::Color::WHITE.alpha(0.1))
+            .focusable(true)
+            .motion(motion::UI)
+            .on_press(move |s: &mut AppState| play_take(s, role))
+            .child(icon_el(if playing { &icons::PAUSE } else { &icons::PLAY }, 12.0, p.on_accent));
+        r = r.child(accent_glass(p, btn));
+    }
+    r.child(
+        Button::new(if making { "Generating…" } else { "Generate" })
+            .secondary()
+            .small()
+            .icon(&icons::SPARKLE)
+            .key(format!("book-role-gen-{}", role.id()))
+            .disabled(!can || busy || !shell::engine_ready(s))
+            .on_press(move |s| generate_role(s, role))
+            .build(p),
+    )
+}
+
+fn role_menu(s: &AppState, p: Palette, role: Role) -> El {
+    let chosen = role_voice(s, role).map(|v| v.id.as_str());
+    let mut list = col().w_full().gap(2.0);
+    for v in &s.shell.voices {
+        let on = chosen == Some(v.id.as_str());
+        let id = v.id.clone();
+        list = list.child(
+            row()
+                .key(format!("book-role-voice-{}", v.id))
+                .role("button")
+                .label(v.name.clone())
+                .w_full()
+                .h(38.0)
+                .px(12.0)
+                .gap(10.0)
+                .center_y()
+                .radius(19.0)
+                .fill(if on { p.accent.alpha(0.14) } else { rune::Color::TRANSPARENT })
+                .hover(p.glass_hover)
+                .focusable(true)
+                .on_press(move |s: &mut AppState| {
+                    set_role_voice(s, role, &id);
+                    s.book.role_menu = None;
+                })
+                .child(text(v.name.clone()).font(ty::LABEL).color(p.text).grow(1.0).truncate())
+                .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent)))),
+        );
+    }
+    if s.shell.voices.is_empty() {
+        list = list.child(text("No voices yet").font(ty::CAPTION).color(p.text_faint).px(12.0).py(10.0));
+    }
+    popover(
+        p,
+        "book-role-menu",
+        &format!("book-role-{}", role.id()),
+        280.0,
+        rune::Align::Start,
+        |s: &mut AppState| s.book.role_menu = None,
+        list,
+    )
 }
 
 fn chapter_scroller(p: Palette, list: El) -> El {
@@ -1310,6 +1888,9 @@ fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
     let t = &b.totals;
     let k = (b.current + 1).min(b.chapters.max(1));
     let label = match b.status.as_str() {
+        "running" if s.book.cast_stage.is_some() => {
+            format!("Finding who speaks… {:.0}%", s.book.cast_stage.unwrap_or(0.0))
+        }
         "running" if s.book.m4b_making => format!("Making the M4B… {:.0}%", s.book.m4b_progress.0),
         "running" => format!("Chapter {k} of {} · {:.0}%", b.chapters, t.percent),
         "done" => format!("All {} chapters read", b.chapters),
@@ -1353,7 +1934,9 @@ fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
         )
         .child(progress_bar(
             p,
-            Some(if making {
+            Some(if let Some(pct) = s.book.cast_stage.filter(|_| running) {
+                pct / 100.0
+            } else if making {
                 s.book.m4b_progress.0 / 100.0
             } else {
                 (t.percent / 100.0).max(if running { 0.01 } else { 0.0 })
@@ -1469,6 +2052,10 @@ fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
             "Waiting for free memory…".to_owned(),
             format!("The computer ran short of memory. Reading goes on from the same sentence in {}; closing other programs helps.", fmt_len(s.book.memory_wait.unwrap_or(0.0))),
         ),
+        "running" if s.book.stopping.is_none() && s.book.cast_stage.is_some() => (
+            "Finding who speaks…".to_owned(),
+            "Each line's speaker is found before the first chapter is read in its voice.".to_owned(),
+        ),
         "running" if s.book.stopping.is_none() && s.book.m4b_making => (
             "Making the M4B…".to_owned(),
             "Every chapter is read and its file is in the book's folder. Now all of them are joined into one audiobook file with chapter marks.".to_owned(),
@@ -1574,6 +2161,9 @@ fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
 }
 
 pub fn voice_overlay(s: &AppState, p: Palette) -> Option<El> {
+    if let Some(role) = s.book.role_menu.filter(|_| s.book.draft.is_some()) {
+        return Some(role_menu(s, p, role));
+    }
     let pick = s.book.voice_menu.as_ref()?;
     let b = s.book.project.as_ref()?;
     let name = |id: &str| super::voices::voice_name(s, id).unwrap_or(id).to_owned();
@@ -2173,5 +2763,117 @@ mod voice_tests {
         assert_eq!(unfinished_of_voice(&s).as_deref(), Some("b"));
         s.shell.active_voice = Some("nobody".into());
         assert_eq!(unfinished_of_voice(&s).as_deref(), Some("a"));
+    }
+}
+
+#[cfg(test)]
+mod cast_tests {
+    use super::*;
+    use crate::engine::protocol::{CastCharacter, CastLines};
+
+    fn found() -> BookCast {
+        let who =
+            |name: &str, gender: &str, lines: u32| CastCharacter { name: name.into(), gender: gender.into(), lines };
+        BookCast {
+            key: "k".into(),
+            characters: vec![
+                who("Ruth", "f", 256),
+                who("Martin Eden", "m", 1312),
+                who("Arthur", "m", 90),
+                who("Mrs. Morse", "f", 12),
+            ],
+            lines: Some(CastLines { men: 1402, women: 268, narrator: 40 }),
+            ..Default::default()
+        }
+    }
+
+    fn state(voices: u8, second: Role) -> AppState {
+        let mut s = AppState::default();
+        scene_imported(&mut s);
+        s.book.voices = voices;
+        s.book.second = second;
+        s
+    }
+
+    fn take_found(s: &mut AppState) {
+        let d = s.book.draft.as_ref().unwrap();
+        s.book.cast.asked = cast_fingerprint(d, &crate::ui::speak::language(s), s.book.cast_mode);
+        s.book.cast.found = Some(found());
+    }
+
+    #[test]
+    fn one_voice_reads_as_before() {
+        let mut s = state(1, Role::Men);
+        s.shell.components = Some(Vec::new());
+        assert_eq!(start_blocker(&s), None);
+        assert_eq!((cast_voice(&s, Role::Men), cast_voice(&s, Role::Women)), (None, None));
+    }
+
+    #[test]
+    fn character_voices_need_the_component() {
+        let mut s = state(3, Role::Men);
+        s.shell.components = Some(vec!["speech".into()]);
+        assert_eq!(start_blocker(&s), Some("Install Character voices first."));
+    }
+
+    #[test]
+    fn two_voices_need_the_speakers_and_the_second_voice() {
+        let mut s = state(2, Role::Women);
+        assert_eq!(start_blocker(&s), Some("Find who speaks first."));
+        take_found(&mut s);
+        assert_eq!(start_blocker(&s), Some("Pick a voice for the women's lines."));
+        s.book.cast.men = Some("pro".into());
+        assert_eq!(start_blocker(&s), Some("Pick a voice for the women's lines."));
+        s.book.cast.women = Some("pro".into());
+        assert_eq!(start_blocker(&s), None);
+        assert_eq!((cast_voice(&s, Role::Men), cast_voice(&s, Role::Women)), (None, Some("pro")));
+    }
+
+    #[test]
+    fn three_voices_need_both_voices_and_no_running_search() {
+        let mut s = state(3, Role::Women);
+        take_found(&mut s);
+        s.book.cast.women = Some("pro".into());
+        assert_eq!(start_blocker(&s), Some("Pick a voice for the men's lines."));
+        s.book.cast.men = Some("deleted".into());
+        assert_eq!(start_blocker(&s), Some("Pick a voice for the men's lines."));
+        s.book.cast.men = Some("me".into());
+        assert_eq!(start_blocker(&s), None);
+        s.book.cast.job = Some("k".into());
+        assert_eq!(start_blocker(&s), Some("Wait for finding who speaks to finish, or cancel it."));
+    }
+
+    #[test]
+    fn the_summary_names_the_main_characters() {
+        assert_eq!(
+            cast_caption(&found()),
+            "Men: 1,402 lines · Women: 268 lines · Narrator: 40 · Martin Eden, Ruth, Arthur, …"
+        );
+        let few = BookCast { characters: found().characters[..1].to_vec(), lines: None, ..Default::default() };
+        assert_eq!(cast_caption(&few), "Men: 0 lines · Women: 0 lines · Narrator: 0 · Ruth");
+    }
+
+    #[test]
+    fn a_result_goes_stale_with_other_chapters_language_or_mode() {
+        let mut s = state(2, Role::Men);
+        take_found(&mut s);
+        assert!(!drop_stale_cast(&mut s));
+        toggle_include(&mut s, 0);
+        assert!(drop_stale_cast(&mut s));
+        assert!(s.book.cast.found.is_none());
+
+        take_found(&mut s);
+        s.book.cast_mode = CastMode::Careful;
+        assert!(drop_stale_cast(&mut s));
+
+        take_found(&mut s);
+        crate::ui::speak::set_language(&mut s, "de");
+        assert!(drop_stale_cast(&mut s));
+
+        take_found(&mut s);
+        s.book.cast.error = Some("busy".into());
+        s.book.cast.job = Some("k".into());
+        s.book.cast_mode = CastMode::Fast;
+        assert!(!drop_stale_cast(&mut s), "a search still running keeps what it shows");
     }
 }

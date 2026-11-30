@@ -202,6 +202,8 @@ def _gated(energies: np.ndarray) -> float | None:
 
 
 def lufs(x: np.ndarray, sr: int) -> float | None:
+    if len(x) == 0:
+        return None
     sub = sr // 10
     y = sosfilt(_k_sos(sr), np.asarray(x, dtype=np.float64))
     n = len(y) // sub
@@ -232,6 +234,8 @@ def f0_track(x: np.ndarray, sr: int) -> np.ndarray:
 
 def measure(x: np.ndarray, sr: int, chars: int) -> dict[str, Any]:
     """Loudness (LUFS), median pitch (Hz or None), length and seconds per character of a trimmed segment."""
+    if len(x) == 0:
+        return {"lufs": None, "f0": None, "dur": 0.0, "spc": 0.0, "chars": chars}
     f0 = f0_track(x, sr)
     v = f0[f0 > 0]
     dur = len(x) / float(sr)

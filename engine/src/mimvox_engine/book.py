@@ -41,6 +41,8 @@ HOLDER = "a book is being read; pause it (Speak, Book) to use speech, Redub or t
 CAST_HOLDER = "the speakers of a book are being found; wait for it or cancel it"
 ROLES = ("men", "women")
 CAST_LIST = 30
+EMPTY_S = 0.05  # OmniVoice now and then gives no audio for a two-word piece such as "he said."
+EMPTY_TRIES = 2
 _CASTING: list[str | None] = [None]  # loop thread only: the job of a running book.cast
 MEMORY_RETRY_WAIT_S = (20.0, 60.0, 180.0, 300.0)
 
@@ -1462,10 +1464,23 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[
             src = await convert(k, i, path, voice)
             files.append(src)
             x, m = await aio.run_io(_segment_audio, src, len(seg))
+            for again in range(EMPTY_TRIES):
+                if m["dur"] >= EMPTY_S:
+                    break
+                log.warning("book %s ch %d seg %d: no speech in %r, made again", bid, k + 1, i + 1, seg)
+                p_again = await synth(k, i, seg, voice, f"empty{again}")
+                s_again = await convert(k, i, p_again, voice, f"e{again}")
+                files += [p_again, s_again]
+                x, m = await aio.run_io(_segment_audio, s_again, len(seg))
+            silent = m["dur"] < EMPTY_S
+            if silent:
+                x = au.silence(narration.PAUSES["voice"])
+                m = {**m, "dur": round(len(x) / SR, 3)}
             judged_by = who(voice)[2]
             judge = judges.setdefault(judged_by, narration.Judge())
             # a title is read differently on purpose: it neither judges nor is judged
-            score, why = judge.deviation(m) if QUALITY_CHECKS and kind != "title" else (0.0, [])
+            checked = QUALITY_CHECKS and kind != "title" and not silent
+            score, why = judge.deviation(m) if checked else (0.0, [])
             retried = None
             if score > 1.0:
                 session["retries"] += 1
@@ -1492,10 +1507,10 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[
                 )
                 if score2 < score:
                     x, m = x2, m2
-            fix_db = judge.level_fix_db(m) if QUALITY_CHECKS else 0.0
+            fix_db = judge.level_fix_db(m) if checked else 0.0
             if fix_db:
                 x = x * np.float32(10 ** (fix_db / 20.0))
-            if kind != "title":
+            if kind != "title" and not silent:
                 judge.accept(m)
             stat = {
                 "i": i,

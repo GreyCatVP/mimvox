@@ -327,13 +327,19 @@ def render(paras: Sequence[str], w: Window, only: Sequence[int] | None = None) -
     return "\n\n".join(parts)
 
 
+def _name(raw: str) -> str:
+    """A character's name without the underscores and stray letters the model sometimes glues on ("Martin Eden_m")."""
+    name = re.sub(r"_+\w?$", "", raw.strip()).replace("_", " ")
+    return re.sub(r"\s+", " ", name).strip()
+
+
 def parse(answer: str, wanted: Sequence[int]) -> dict[int, Line]:
     keep = set(wanted)
     out: dict[int, Line] = {}
     for m in LINE.finditer(answer):
         n = int(m.group(1))
         if n in keep and n not in out:
-            out[n] = Line(m.group(2), m.group(3).strip())
+            out[n] = Line(m.group(2), _name(m.group(3)))
     return out
 
 
