@@ -1436,8 +1436,10 @@ only shows it.
   llama.cpp's `llama-server` and Gemma 4 12B, started only for this). The speech models leave the GPU while it runs and
   load again after. It holds the generation slot like a book (`busy` for others, the message "the speakers of a book
   are being found; wait for it or cancel it").
-- The result is kept in `<data>/cast/<key>.json` (`key`: the chapters' texts, the language and the mode); asking again
-  answers at once with `job: null` and the summary, and `book.start` of the same chapters uses it.
+- The result is kept in `<data>/cast/<key>.json` (`key`: the chapters' texts, the language and the mode), and each
+  chapter's in `<data>/cast/chapters/`. Asking again about chapters all searched before (in any mix; a chapter without
+  speech needs no search) answers at once with `job: null` and the summary, and `book.start` of them uses it; otherwise
+  only the chapters never searched are read, and the summary covers all asked (characters summed over the searches).
 - Summary: `{"mode","narrator":{"first_person","name"},"characters":[{"name","gender":"m|f","lines"}],"lines":{"men",
   "women","narrator"},"voices":{"narrator","men","women"}}`: the first 30 characters by lines; `voices` are OmniVoice
   design terms for a voice of each role (`voices.design` `description`).

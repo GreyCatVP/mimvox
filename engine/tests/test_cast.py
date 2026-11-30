@@ -242,7 +242,15 @@ def test_a_part_of_a_book_found_before_needs_no_new_search(data):
     assert part["lines"] == {"men": 1, "women": 0, "narrator": 0}
     assert part["characters"] == found["characters"]
     assert book._cached_cast(data, [two], "uk", "fast") is None
-    assert book._cached_cast(data, [two, "New.\n\n“Unread,” she said."], "uk", "careful") is None
+    three = "New.\n\n“Unread,” she said."
+    assert book._cached_cast(data, [two, three], "uk", "careful") is None
+    assert book._unsearched(data, [one, three, "Cover"], "uk", "careful") == [three]
+    later = {**found, "characters": [{"name": "Ruth", "gender": "f", "lines": 2}], "chapters": [{"roles": {"1": "f"}}]}
+    book._save_cast(data, cast.key([three], "uk", "careful"), later, [three])
+    whole = book._cached_cast(data, [one, two, three], "uk", "careful")
+    assert whole is not None
+    assert [c["roles"] for c in whole["chapters"]] == [{"1": "f"}, {"1": "m"}, {"1": "f"}]
+    assert whole["characters"] == [{"name": "Ruth", "gender": "f", "lines": 3}]
 
 
 @pytest.mark.parametrize(

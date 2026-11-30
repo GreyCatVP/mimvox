@@ -614,15 +614,16 @@ async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if not cast.installed(data.root):
         raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
     book = {"settings": {"language": lang, "cast": mode}}
+    todo = await aio.run_io(_unsearched, data, texts, lang, mode)
     job = tts.start_exclusive(
-        ctx, lambda j: _cast_job(ctx, j, data, texts, book, key), "another generation is running", CAST_HOLDER
+        ctx, lambda j: _cast_job(ctx, j, data, texts, todo, book, key), "another generation is running", CAST_HOLDER
     )
     _CASTING[0] = job
     return {"key": key, "job": job}
 
 
 async def _cast_job(
-    ctx: Context, job: str, data: config.DataDir, texts: list[str], book: dict[str, Any], key: str
+    ctx: Context, job: str, data: config.DataDir, texts: list[str], todo: list[str], book: dict[str, Any], key: str
 ) -> None:
     def progress(pct: float) -> None:
         ctx.emit("book.cast_progress", {"key": key, "pct": round(pct * 100, 1)}, job=job)
@@ -634,8 +635,7 @@ async def _cast_job(
 
     try:
         progress(0.0)
-        found = await _analyze(ctx, data, texts, book, progress, job)
-        await aio.run_io(_save_cast, data, key, found, texts)
+        found = await _search(ctx, data, texts, todo, book, progress, job)
         end("book.cast_done", _cast_summary(found))
     except asyncio.CancelledError:
         end("book.cast_error", {"code": "cancelled", "message": "finding the speakers was cancelled"})
@@ -1330,31 +1330,50 @@ def _save_cast(data: config.DataDir, key: str, found: dict[str, Any], texts: lis
         _write_json(_chapter_cast_path(data, text, lang, mode), {"book": key, "chapter": chapter})
 
 
+def _chapter_cast(data: config.DataDir, text: str, language: str, mode: str) -> dict[str, Any] | None:
+    """A chapter's result from an earlier search; a chapter without speech needs none."""
+    part = _read_json(_chapter_cast_path(data, text, language, mode))
+    if part is None and not any(cast.has_speech(p) for p in cast.paragraphs(text)):
+        part = {"chapter": {"roles": {}, "speakers": {}, "remarks": {}}}
+    return part
+
+
+def _unsearched(data: config.DataDir, texts: list[str], language: str, mode: str) -> list[str]:
+    return [t for t in texts if _chapter_cast(data, t, language, mode) is None]
+
+
+def _merged_characters(books: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    lines: Counter[str] = Counter()
+    gender: dict[str, str] = {}
+    for b in books:
+        for c in b.get("characters") or []:
+            lines[c["name"]] += int(c.get("lines") or 0)
+            gender.setdefault(c["name"], c.get("gender", ""))
+    return [{"name": n, "gender": gender[n], "lines": k} for n, k in lines.most_common()]
+
+
 def _cached_cast(data: config.DataDir, texts: list[str], language: str, mode: str) -> dict[str, Any] | None:
     """The result for these chapters, put together from the chapters found before; None if one was never searched."""
     key = cast.key(texts, language, mode)
     found = _read_json(_cast_path(data, key))
     if found is not None:
         return found
-    parts = []
-    for text in texts:
-        part = _read_json(_chapter_cast_path(data, text, language, mode))
-        if part is None and not any(cast.has_speech(p) for p in cast.paragraphs(text)):
-            part = {"chapter": {"roles": {}, "speakers": {}, "remarks": {}}}
-        if part is None:
-            return None
-        parts.append(part)
-    book = next((b for p in parts if p.get("book") and (b := _read_json(_cast_path(data, p["book"])))), None)
-    if book is None:
+    parts = [_chapter_cast(data, text, language, mode) for text in texts]
+    if any(p is None for p in parts):
+        return None
+    keys = Counter(str(p["book"]) for p in parts if p.get("book"))
+    books = [b for k, _ in keys.most_common() if (b := _read_json(_cast_path(data, k)))]
+    if not books:
         return None
     chapters = [p["chapter"] for p in parts]
     counts = Counter(r for ch in chapters for r in (ch.get("roles") or {}).values())
     found = {
-        **book,
+        **books[0],
+        "characters": _merged_characters(books),
         "lines": {"men": counts["m"], "women": counts["f"], "narrator": counts["n"] + counts["e"]},
         "chapters": chapters,
     }
-    _save_cast(data, key, found, texts)
+    _write_json(_cast_path(data, key), found)  # its chapters keep pointing at the search that found them
     return found
 
 
@@ -1367,7 +1386,6 @@ async def _cast_stage(
     ctx: Context, job: str, data: config.DataDir, bid: str, book: dict[str, Any], state: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """Each chapter's speech paragraphs, their roles and remarks, found once per book (and kept from book.cast)."""
-    key = _cast_key(book)
     texts = [str(c.get("text") or "") for c in book["chapters"]]
     st = book["settings"]
     found = await aio.run_io(_cached_cast, data, texts, str(st.get("language")), str(st["cast"]))
@@ -1382,9 +1400,29 @@ async def _cast_stage(
             )
 
         progress(0.0)
-        found = await _analyze(ctx, data, texts, book, progress, job)
-        await aio.run_io(_save_cast, data, key, found, texts)
+        todo = await aio.run_io(_unsearched, data, texts, str(st.get("language")), str(st["cast"]))
+        found = await _search(ctx, data, texts, todo, book, progress, job)
     return list(found.get("chapters") or [])
+
+
+async def _search(
+    ctx: Context,
+    data: config.DataDir,
+    texts: list[str],
+    todo: list[str],
+    book: dict[str, Any],
+    progress: cast.Progress,
+    job: str,
+) -> dict[str, Any]:
+    """Searches only the chapters never searched (`todo`), then puts the result for `texts` together."""
+    st = book["settings"]
+    lang, mode = str(st.get("language")), str(st["cast"])
+    found = await _analyze(ctx, data, todo, book, progress, job)
+    await aio.run_io(_save_cast, data, cast.key(todo, lang, mode), found, todo)
+    whole = await aio.run_io(_cached_cast, data, texts, lang, mode)
+    if whole is None:
+        raise EngineError("internal", "the speakers found could not be put together")
+    return whole
 
 
 async def _analyze(
