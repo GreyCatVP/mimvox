@@ -1156,6 +1156,11 @@ fn read_cells(s: &AppState, p: Palette, mut r: El, b: &BookSummary, c: &BookChap
     if !include { r.opacity(0.7) } else { r }
 }
 
+/// A chapter of the draft's book is read and its file is there.
+fn has_files(s: &AppState) -> bool {
+    linked(s).is_some_and(|b| b.chapter_list.iter().any(|c| c.path.as_ref().is_some_and(|p| p.is_file())))
+}
+
 /// The ticked chapters the book does not have yet, with their place in the draft.
 fn new_chapters(s: &AppState) -> Vec<(usize, &DraftChapter)> {
     let Some(d) = s.book.draft.as_ref() else { return Vec::new() };
@@ -2047,9 +2052,6 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
                 .on_press(|s| choose_file(s, true))
                 .build(p),
         )
-        .children(linked(s).and_then(|b| b.folder.as_ref()).map(|_| {
-            icon_button(p, "book-folder", &icons::FOLDER, "Open the folder with the chapters read", open_folder)
-        }))
         .child(icon_button(p, "book-close", &icons::CLOSE, "Close this file", close));
     let inc: Vec<&DraftChapter> = d.chapters.iter().filter(|c| c.include).collect();
     let words: u32 = inc.iter().map(|c| c.words).sum();
@@ -2116,6 +2118,14 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
                     text(hint).font(ty::CAPTION).color(if block.is_some() { p.warn } else { p.text_faint }).wrap(),
                 ),
             )
+            .children(has_files(s).then(|| {
+                Button::new("Open folder")
+                    .ghost()
+                    .icon(&icons::FOLDER)
+                    .key("book-open-folder")
+                    .on_press(open_folder)
+                    .build(p)
+            }))
             .child(
                 Button::new(if starting { "Starting…" } else { "Read the book" })
                     .primary()
