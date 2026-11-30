@@ -1028,7 +1028,7 @@ language model; it needs a GPU with 10 GB of memory or a Mac), a book can be rea
 2. **Accuracy**: **Fast** reads the book once; **Careful** reads it twice and leaves the lines the two readings
    disagree on to the narrator: fewer lines in the wrong voice, a few more read by the narrator, twice the time.
 3. Press **Find who speaks**. The model reads the book on the GPU (the speech models leave the GPU meanwhile) and
-   reports how many lines each voice gets and who speaks most. On an RTX 4070 a novel takes about ten minutes; asking
+   reports how many lines each voice gets and who speaks most. On an RTX 4070 a novel takes about 15-20 minutes; asking
    again for the same chapters and language is instant.
 4. For each role pick a saved voice, or press **Generate**: Mimvox makes a voice that suits the book (the narrator
    calm, the characters ordinary people of the main characters' age) with OmniVoice and saves it as a voice, named
@@ -1040,8 +1040,9 @@ How the lines are shared: speech goes to the voice of the speaker's gender, the 
 in the first person, the narrator's own lines are the narrator's. Thoughts in quotes (*"He understands," was his
 thought*) and letters whose writer never speaks are read by the narrator, a little more expressively; a letter whose
 writer speaks elsewhere is read in the writer's voice. A word quoted in narration (*what a "lift" was*) stays
-narration. On six English novels about 96% of the lines got the right voice, about 2% the wrong one and the rest the
-narrator (Careful: about 94% right and 1% wrong); the slips are mostly in long conversations without "he said".
+narration. This works in any language the speech models speak: the model finds both the speaker and the remark. On
+English, Ukrainian, German, French, Italian and Spanish novels 96-100% of the lines got the right voice and at most 2%
+the wrong one (Careful: about 1%); the slips are mostly in long conversations without "he said".
 
 #### Example: an EPUB to MP3 chapters
 
