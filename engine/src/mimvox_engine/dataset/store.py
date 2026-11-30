@@ -167,8 +167,8 @@ def _titles(vdir: str | Path) -> dict[int, str]:
             return {}
         from .presets import get_preset
 
-        language = vmeta.get("language")
-        preset = get_preset(preset_id, language if isinstance(language, str) else None)
+        # Every language's preset has the English parts in the English order.
+        preset = get_preset(preset_id, "en")
         return {p["index"]: p["title"] for p in preset["parts"]} if preset else {}
     except Exception:
         return {}

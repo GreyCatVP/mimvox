@@ -32,16 +32,8 @@ CLIP_PENALTY = 40.0
 RATE_SLOW, RATE_FAST = 0.88, 1.12  # ratio to the voice's median rate for the "slow" / "fast" hints
 MANY_PAUSES = 0.12
 
-# English plus the words the other preset languages use for those parts (uk, de, fr, es, pl).
-_BAD_TITLE = re.compile(
-    r"tongue|twister|question|number|digit|dates?\b|times\b|spell|alphabet|acronym"
-    r"|скоромов|питанн|числа|цифр|дати\b|абетк"
-    r"|zungenbrecher|frage|zahlen|daten\b|uhrzeit"
-    r"|virelangue|chiffre|nombres\b|heures\b"
-    r"|trabalengua|pregunta|número|fechas?\b|horas\b|abecedario|alfabet"
-    r"|łamań|pytani|liczb|daty\b|godziny\b",
-    re.IGNORECASE,
-)
+# The English titles of the preset parts (``store._titles`` gives them for every language).
+_BAD_TITLE = re.compile(r"tongue|twister|question|number|digit|dates?\b|times\b|spell|alphabet|acronym", re.IGNORECASE)
 
 
 def title_penalty(title: str | None) -> float:

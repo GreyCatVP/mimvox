@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import sys
+import unicodedata
 from typing import Any
 
 from ..registry import EngineError, method
@@ -13,16 +15,37 @@ PART_TARGET_S = 75.0
 PART_MAX_S = 90.0
 MERGE_TAIL_S = 35.0
 
-# Letters of any script and digits, joined by apostrophes or hyphens (don't, п'ять, l'eau, well-known).
-_WORD_RE = re.compile(r"[^\W_]+(?:['’ʼ\-][^\W_]+)*")
+
+def _mark_class() -> str:
+    """Combining marks, which a word character class leaves out: Indic vowel signs, Hebrew and Arabic vowel points."""
+    out, start = [], None
+    for cp in range(0x300, sys.maxunicode + 2):
+        mark = cp <= sys.maxunicode and unicodedata.category(chr(cp)).startswith("M")
+        if mark and start is None:
+            start = cp
+        elif not mark and start is not None:
+            out.append(re.escape(chr(start)) + "-" + re.escape(chr(cp - 1)))
+            start = None
+    return "".join(out)
+
+
+_LETTERS = rf"[^\W_](?:[^\W_]|[{_mark_class()}])*"
+# Letters of any script with their marks, and digits, joined by apostrophes or hyphens (don't, п'ять, well-known).
+_WORD_RE = re.compile(rf"{_LETTERS}(?:['’ʼ\-]{_LETTERS})*")
+_LETTER_RE = re.compile(r"[^\W\d_]")
 # Sentence end; the next sentence must start with an opening quote, bracket, ¿, ¡, dash, capital or digit
 # (checked in ``_split_sentences``).
-_SENT_END = re.compile(r"(?<=[.!?…])[\"'”’»)\]]*\s+")
+_SENT_END = re.compile(r"(?<=[.!?…])[\"'”’»)\]]*\s+|(?<=[。！？])[」』”）]*\s*")
 _SENT_OPENERS = "\"'“„«([¿¡—–-"
 
 
 def count_words(text: str) -> int:
     return len(_WORD_RE.findall(text))
+
+
+def count_units(text: str, code: str | None) -> int:
+    """Words, or letters in a language written without spaces: what ``lang.get(code).wpm`` counts per minute."""
+    return len(_LETTER_RE.findall(text)) if lang.get(code).chars else count_words(text)
 
 
 def est_seconds(words: int, wpm: float = WPM) -> int:
@@ -34,37 +57,42 @@ def _split_sentences(text: str) -> list[str]:
     pos = 0
     for m in _SENT_END.finditer(text):
         nxt = text[m.end() : m.end() + 1]
-        if nxt and (nxt in _SENT_OPENERS or nxt.isupper() or nxt.isdigit()):
+        if nxt and (nxt in _SENT_OPENERS or nxt.isupper() or nxt.isdigit() or text[m.start() - 1] in "。！？"):
             out.append(text[pos : m.end()].strip())
             pos = m.end()
     out.append(text[pos:].strip())
     return [s for s in out if s]
 
 
-def _units(text: str) -> list[tuple[str, int, bool]]:
+def _units(text: str, code: str | None) -> list[tuple[str, int, bool]]:
     out = []
     for raw in re.split(r"\n+", text.replace("\r\n", "\n").replace("\r", "\n")):
         para = raw.strip()
         if para:
-            out.append((para, count_words(para), True))
+            out.append((para, count_units(para, code), True))
     return out
 
 
-def _sentences(unit: tuple[str, int, bool]) -> list[tuple[str, int, bool]]:
+def _sentences(unit: tuple[str, int, bool], code: str | None) -> list[tuple[str, int, bool]]:
     text, _, _ = unit
     sents = _split_sentences(text)
-    res = [(s, count_words(s), False) for s in sents]
+    res = [(s, count_units(s, code), False) for s in sents]
     if res:
         res[-1] = (res[-1][0], res[-1][1], True)
     return res
 
 
 def split_parts(
-    text: str, target_s: float = PART_TARGET_S, min_s: float = PART_MIN_S, max_s: float = PART_MAX_S, wpm: float = WPM
+    text: str,
+    target_s: float = PART_TARGET_S,
+    min_s: float = PART_MIN_S,
+    max_s: float = PART_MAX_S,
+    code: str | None = None,
 ) -> list[dict[str, Any]]:
+    wpm = lang.get(code).wpm
     per_s = wpm / 60.0
     target_w, min_w, max_w = target_s * per_s, min_s * per_s, max_s * per_s
-    queue = _units(text)
+    queue = _units(text, code)
     groups: list[list[tuple[str, int, bool]]] = []
     cur: list[tuple[str, int, bool]] = []
     curw = 0
@@ -72,14 +100,14 @@ def split_parts(
         u = queue.pop(0)
         if cur and curw + u[1] > max_w:
             if curw < min_w and u[2] and u[1] > per_s * 15:
-                sents = _sentences(u)
+                sents = _sentences(u, code)
                 if len(sents) > 1:
                     queue = sents + queue
                     continue
             groups.append(cur)
             cur, curw = [], 0
         if not cur and u[1] > max_w and u[2]:
-            sents = _sentences(u)
+            sents = _sentences(u, code)
             if len(sents) > 1:
                 queue = sents + queue
                 continue
@@ -120,35 +148,40 @@ def analyze(text: str, language: str | None = None) -> dict[str, Any]:
     detected = language is None
     code = lang.detect(text) if detected else language
     info = lang.get(code)
-    inv = lang.inventory(code)
-    base = {"language": code, "language_detected": detected, "phonemes_total": len(inv)}
-    words = count_words(text)
+    inv = lang.inventory(code) if code in lang.PHONEMIZED else []
+    base = {
+        "language": code,
+        "language_detected": detected,
+        "phonemes_total": len(inv),
+        "unit": "characters" if info.chars else "words",
+    }
+    words = count_units(text, code)
     if not words:
         return {
             **base,
             "words": 0,
             "est_minutes": 0.0,
-            "phoneme_coverage": 0.0,
+            "phoneme_coverage": 0.0 if inv else None,
             "missing_phonemes": inv,
             "level": "too_short",
             "message": "Type or paste the text you want to read aloud.",
             "parts": [],
         }
     minutes = words / info.wpm
-    cov, missing, _ = lang.coverage(text, code)
+    cov, missing = lang.coverage(text, code)[:2] if inv else (None, [])
     level = level_for(minutes, cov, info.low_coverage)
-    note = _coverage_note(missing, code) if cov < info.hint_coverage else ""
-    if note and cov < info.low_coverage:
+    note = _coverage_note(missing, code) if cov is not None and cov < info.hint_coverage else ""
+    if note and cov is not None and cov < info.low_coverage:
         note = "Low sound variety. " + note
-    parts = [{k: v for k, v in p.items() if k != "words"} for p in split_parts(text, wpm=info.wpm)]
+    parts = [{k: v for k, v in p.items() if k != "words"} for p in split_parts(text, code=code)]
     return {
         **base,
         "words": words,
         "est_minutes": round(minutes, 2),
-        "phoneme_coverage": round(cov, 3),
+        "phoneme_coverage": None if cov is None else round(cov, 3),
         "missing_phonemes": missing,
         "level": level,
-        "message": message_for(minutes, level, note, info.wpm),
+        "message": message_for(minutes, level, note, info.wpm, base["unit"]),
         "parts": parts,
     }
 
