@@ -1,7 +1,7 @@
 //! Book mode of Speak: read a whole book in the active voice, one file per chapter.
 
 use super::components::{
-    Button, Tone, accent_glass, badge, dropdown_chip, empty_state, glass_card, icon_button, icon_el, icons, popover,
+    Button, Tone, accent_glass, dropdown_chip, empty_state, glass_card, icon_button, icon_el, icons, popover,
     progress_bar, section_panel, segmented, status_dot,
 };
 use super::playbar;
@@ -142,8 +142,8 @@ struct Cast {
 
 pub struct BookState {
     pub shown: bool,
-    /// A book from "Your books" is shown over the draft, which stays to come back to.
-    pub show_project: bool,
+    /// Files with a draft kept (and their titles), for Your books.
+    drafts: Vec<(PathBuf, String)>,
     /// Generation seconds per audio second this computer has measured, for Best and for Fast.
     measured_rtf: [Option<f32>; 2],
     picking: bool,
@@ -203,7 +203,7 @@ impl Default for BookState {
     fn default() -> Self {
         BookState {
             shown: false,
-            show_project: false,
+            drafts: Vec::new(),
             measured_rtf: [None, None],
             picking: false,
             importing: None,
@@ -344,6 +344,19 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
             ),
         );
     }
+    stash_current(s);
+    if let Some(saved) = read_slot(&file.path) {
+        s.book.cast = Cast::default();
+        if saved.cast.file.as_deref() == Some(saved.draft.file.path.as_path()) {
+            restore_cast(&mut s.book.cast, saved.cast);
+        }
+        s.book.draft = Some(saved.draft);
+        s.book.book_keys.clear();
+        s.book.renaming = None;
+        s.book.shown = true;
+        link_book(s);
+        return;
+    }
     let chapters = draft_chapters(&file.chapters);
     let mut file = file;
     let auto = file.parts.take().filter(|p| !p.chapters.is_empty()).map(|p| (p.how, draft_chapters(&p.chapters)));
@@ -352,7 +365,6 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
     // Another book: its speakers and voices are its own.
     s.book.cast = Cast::default();
     s.book.renaming = None;
-    s.book.show_project = false;
     s.book.shown = true;
 }
 
@@ -1078,16 +1090,6 @@ fn draft_status(s: &AppState) -> (&'static str, Tone, bool) {
     }
 }
 
-/// Removes the draft and the book it reads into from the list; the audio files stay.
-fn drop_draft(s: &mut AppState) {
-    if let Some(id) = s.book.draft.as_ref().and_then(|d| d.book_id.clone()) {
-        forget_book(s, &id);
-    }
-    s.book.draft = None;
-    s.book.book_keys.clear();
-    s.book.show_project = false;
-}
-
 /// Takes a chapter out of the draft (the file is not changed).
 fn remove_chapter(s: &mut AppState, i: usize) {
     commit_rename(s);
@@ -1269,11 +1271,177 @@ fn reset_partial(p: &mut BookSummary) {
     }
 }
 
-fn open_book(s: &mut AppState, id: &str) {
-    let (m, p) = protocol::book_id_request("book.get", id);
-    s.book.get_req = shell::request(s, m, p);
-    s.book.show_project = true;
+/// One line of Your books: a book read or being set up, opened in the same workspace.
+struct Entry {
+    key: String,
+    title: String,
+    path: Option<PathBuf>,
+    book: Option<String>,
+    word: &'static str,
+    tone: Tone,
+    pulse: bool,
+    detail: String,
+    current: bool,
+}
+
+/// Every book the engine has, and every draft kept for a file no book was read from yet.
+fn book_entries(s: &AppState) -> Vec<Entry> {
+    let cur = s.book.draft.as_ref();
+    let cur_path = cur.map(|d| d.file.path.clone());
+    let mut out = Vec::new();
+    let mut books: Vec<&BookSummary> =
+        s.book.recent.iter().map(|b| s.book.project.as_ref().filter(|p| p.id == b.id).unwrap_or(b)).collect();
+    books.sort_by_key(|b| !of_active_voice(s, b));
+    for b in books.into_iter().take(12) {
+        let path = b.source.as_ref().map(PathBuf::from);
+        let current =
+            cur.is_some_and(|d| d.book_id.as_deref() == Some(b.id.as_str())) || (path.is_some() && path == cur_path);
+        let (word, tone, pulse, detail) = if current {
+            let (w, t, p) = draft_status(s);
+            let d = cur.expect("current");
+            (
+                w,
+                t,
+                p,
+                format!("{} of {} chapters picked", d.chapters.iter().filter(|c| c.include).count(), d.chapters.len()),
+            )
+        } else {
+            let (w, t) = status_word(b);
+            (
+                w,
+                t,
+                b.status == "running",
+                format!("{} of {} chapters · {}", b.chapters_done, b.chapters, fmt_len(b.totals.audio_s)),
+            )
+        };
+        let path = if current { cur_path.clone() } else { path };
+        out.push(Entry {
+            key: b.id.clone(),
+            title: b.title.clone(),
+            path,
+            book: Some(b.id.clone()),
+            word,
+            tone,
+            pulse,
+            detail,
+            current,
+        });
+    }
+    let mut drafts: Vec<(PathBuf, String)> = s.book.drafts.clone();
+    if let Some(d) = cur
+        && !drafts.iter().any(|(p, _)| *p == d.file.path)
+    {
+        drafts.push((d.file.path.clone(), book_title(d)));
+    }
+    for (path, title) in drafts {
+        if out.iter().any(|e| e.path.as_ref() == Some(&path)) {
+            continue;
+        }
+        let current = cur_path.as_ref() == Some(&path);
+        let (word, tone, pulse) = if current { draft_status(s) } else { ("Draft", Tone::Neutral, false) };
+        let detail = match cur.filter(|_| current) {
+            Some(d) => {
+                format!("{} of {} chapters picked", d.chapters.iter().filter(|c| c.include).count(), d.chapters.len())
+            }
+            None => "not read yet".to_owned(),
+        };
+        let key = format!("draft-{:016x}", text_key(&path.to_string_lossy()));
+        out.push(Entry { key, title, path: Some(path), book: None, word, tone, pulse, detail, current });
+    }
+    out
+}
+
+fn slot_dir() -> PathBuf {
+    super::onboarding::data_dir().join("book-drafts")
+}
+
+/// Where the draft of a file is kept while another book is open.
+fn slot_path(path: &Path) -> PathBuf {
+    slot_dir().join(format!("{:016x}.json", text_key(&path.to_string_lossy())))
+}
+
+fn save_drafts_index(drafts: &[(PathBuf, String)]) {
+    let _ = std::fs::create_dir_all(slot_dir());
+    if let Ok(b) = serde_json::to_vec(drafts) {
+        let _ = std::fs::write(slot_dir().join("index.json"), b);
+    }
+}
+
+fn load_drafts_index() -> Vec<(PathBuf, String)> {
+    std::fs::read(slot_dir().join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Keeps the open draft in its file's slot, so the book comes back as it was left.
+fn stash_current(s: &mut AppState) {
+    let Some(d) = s.book.draft.clone() else { return };
+    if !s.book.drafts.iter().any(|(p, _)| *p == d.file.path) {
+        s.book.drafts.push((d.file.path.clone(), book_title(&d)));
+    }
+    if s.shell.scripted() {
+        return;
+    }
+    let saved = Saved { draft: d.clone(), cast: saved_now(s), shown: true };
+    if let Ok(b) = serde_json::to_vec(&saved) {
+        let _ = std::fs::create_dir_all(slot_dir());
+        let _ = std::fs::write(slot_path(&d.file.path), b);
+    }
+    save_drafts_index(&s.book.drafts);
+}
+
+fn read_slot(path: &Path) -> Option<Saved> {
+    std::fs::read(slot_path(path)).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
+}
+
+/// Opens a book of the list in the workspace: its kept draft, else its file read again.
+fn open_entry(s: &mut AppState, path: Option<PathBuf>, book: Option<String>) {
     s.book.shown = true;
+    let Some(path) = path else {
+        shell::toast(s, Tone::Warning, "This book's file is not known: open it with Open book.");
+        return;
+    };
+    if s.book.draft.as_ref().is_some_and(|d| d.file.path == path) {
+        return;
+    }
+    stash_current(s);
+    if let Some(saved) = read_slot(&path) {
+        let mut draft = saved.draft;
+        if draft.book_id.is_none() {
+            draft.book_id = book;
+        }
+        s.book.cast = Cast::default();
+        if saved.cast.file.as_deref() == Some(draft.file.path.as_path()) {
+            restore_cast(&mut s.book.cast, saved.cast);
+        }
+        s.book.draft = Some(draft);
+        s.book.book_keys.clear();
+        s.book.renaming = None;
+        link_book(s);
+        return;
+    }
+    if !path.is_file() {
+        shell::toast(s, Tone::Warning, format!("{} is not where it was: open it with Open book.", path.display()));
+        return;
+    }
+    import(s, path, Purpose::Book);
+}
+
+/// Takes a book off the list: its draft, and the engine's record of it (the audio files stay).
+fn remove_entry(s: &mut AppState, path: Option<PathBuf>, book: Option<String>) {
+    if let Some(id) = book.as_deref() {
+        forget_book(s, id);
+    }
+    if let Some(path) = path {
+        s.book.drafts.retain(|(p, _)| *p != path);
+        if !s.shell.scripted() {
+            let _ = std::fs::remove_file(slot_path(&path));
+            save_drafts_index(&s.book.drafts);
+        }
+        if s.book.draft.as_ref().is_some_and(|d| d.file.path == path) {
+            s.book.draft = None;
+            s.book.book_keys.clear();
+            s.book.cast = Cast::default();
+        }
+    }
 }
 
 fn forget_book(s: &mut AppState, id: &str) {
@@ -1288,14 +1456,11 @@ fn forget_book(s: &mut AppState, id: &str) {
 
 fn close(s: &mut AppState) {
     s.book.renaming = None;
-    if s.book.show_project && s.book.draft.is_some() && s.book.project.is_some() {
-        s.book.show_project = false;
-        if !s.book.running() {
-            s.book.project = None;
-        }
-        return;
-    }
-    if s.book.draft.take().is_none() && !s.book.running() {
+    stash_current(s);
+    s.book.draft = None;
+    s.book.book_keys.clear();
+    s.book.cast = Cast::default();
+    if !s.book.running() {
         s.book.project = None;
     }
 }
@@ -1416,7 +1581,6 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                 let Some(d) = b.draft.as_mut() else { return };
                 d.book_id = Some(st.id.clone());
                 b.book_keys = d.chapters.iter().filter(|c| c.include).map(|c| text_key(&c.text)).collect();
-                b.show_project = false;
                 let d = &*d;
                 let rows = d
                     .chapters
@@ -1566,7 +1730,6 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
         match result.clone().and_then(protocol::parse_result::<BookSummary>) {
             Ok(p) => {
                 b.project = Some(p);
-                b.show_project = false;
                 request_list(s);
                 link_book(s);
                 resume(s);
@@ -1627,15 +1790,6 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
             }
             Err(e) => shell::toast(s, Tone::Danger, friendly(e)),
         }
-    }
-}
-
-fn voice_label(s: &AppState, b: &BookSummary) -> Option<String> {
-    let id = b.voice_id.as_ref()?;
-    match s.shell.voices.iter().find(|v| &v.id == id) {
-        Some(v) => Some(v.name.clone()),
-        None if !s.shell.voices.is_empty() => Some("voice deleted".into()),
-        None => None,
     }
 }
 
@@ -1804,6 +1958,9 @@ struct Saved {
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SavedCast {
+    /// The file these speakers and voices were found for: another one's are not brought back.
+    #[serde(default)]
+    file: Option<PathBuf>,
     #[serde(default)]
     narrator: Option<String>,
     found: Option<BookCast>,
@@ -1812,8 +1969,13 @@ struct SavedCast {
     samples: Vec<(String, Value)>,
 }
 
-fn saved_cast(c: &Cast) -> SavedCast {
+fn saved_now(s: &AppState) -> SavedCast {
+    saved_cast(&s.book.cast, s.book.draft.as_ref().map(|d| d.file.path.as_path()))
+}
+
+fn saved_cast(c: &Cast, file: Option<&Path>) -> SavedCast {
     SavedCast {
+        file: file.map(Path::to_path_buf),
         narrator: c.narrator.clone(),
         found: c.found.clone(),
         men: c.men.clone(),
@@ -1835,7 +1997,7 @@ fn saved_fingerprint(s: &AppState) -> Option<u64> {
     let d = s.book.draft.as_ref()?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     fingerprint(d).hash(&mut h);
-    serde_json::to_string(&saved_cast(&s.book.cast)).unwrap_or_default().hash(&mut h);
+    serde_json::to_string(&saved_now(s)).unwrap_or_default().hash(&mut h);
     s.book.shown.hash(&mut h);
     Some(h.finish())
 }
@@ -1858,11 +2020,14 @@ fn fingerprint(d: &Draft) -> u64 {
 fn keep_draft(s: &mut AppState) -> bool {
     if !s.book.draft_restored {
         s.book.draft_restored = true;
+        s.book.drafts = load_drafts_index();
         if s.book.draft.is_none() {
             let restored = std::fs::read(draft_path()).ok().and_then(|b| serde_json::from_slice::<Saved>(&b).ok());
             if let Some(saved) = restored {
+                if saved.cast.file.as_deref() == Some(saved.draft.file.path.as_path()) {
+                    restore_cast(&mut s.book.cast, saved.cast);
+                }
                 s.book.draft = Some(saved.draft);
-                restore_cast(&mut s.book.cast, saved.cast);
                 s.book.shown = saved.shown;
                 s.book.relink = true;
                 s.book.draft_saved = saved_fingerprint(s);
@@ -1875,7 +2040,7 @@ fn keep_draft(s: &mut AppState) -> bool {
         return false;
     }
     s.book.draft_saved = now;
-    let saved = s.book.draft.clone().map(|draft| Saved { draft, cast: saved_cast(&s.book.cast), shown: s.book.shown });
+    let saved = s.book.draft.clone().map(|draft| Saved { draft, cast: saved_now(s), shown: s.book.shown });
     std::thread::spawn(move || {
         let path = draft_path();
         match saved {
@@ -2003,12 +2168,9 @@ pub fn panel(s: &AppState, p: Palette) -> El {
     let head =
         row().key("book-head").pin(None, Some(14.5), Some(22.0), None).gap(10.0).center_y().child(mode_switch(s, p));
     let mut c = section_panel(p, "Book").key("book-panel").grow(1.0).min_w(0.0).h_full().gap(12.0).child(head);
-    c = if let Some(d) = s.book.draft.as_ref().filter(|_| !(s.book.show_project && s.book.project.is_some())) {
-        c.child(draft_view(s, p, d))
-    } else if let Some(b) = &s.book.project {
-        c.child(project_view(s, p, b))
-    } else {
-        c.child(empty_view(s, p))
+    c = match s.book.draft.as_ref() {
+        Some(d) => c.child(draft_view(s, p, d)),
+        None => c.child(empty_view(s, p)),
     };
     c
 }
@@ -2596,61 +2758,6 @@ fn status_word(b: &BookSummary) -> (&'static str, Tone) {
     }
 }
 
-fn project_view(s: &AppState, p: Palette, b: &BookSummary) -> El {
-    let (word, tone) = status_word(b);
-    let mut sub = Vec::new();
-    if let Some(f) = b.format.as_ref().filter(|f| !f.is_empty()) {
-        sub.push(f.to_uppercase());
-    }
-    sub.push(format!("{} chapters", b.chapters));
-    if let Some(l) = b.language.as_ref().filter(|l| !l.is_empty()) {
-        sub.push(super::lang::name(l).to_string());
-    }
-    if b.words > 0 {
-        sub.push(format!("{} words", group(b.words)));
-    }
-    let running = b.status == "running";
-    let right = row()
-        .gap(8.0)
-        .center_y()
-        .child(badge(p, word, tone))
-        .children(
-            b.folder
-                .is_some()
-                .then(|| icon_button(p, "book-folder", &icons::FOLDER, "Open the book's folder", open_folder)),
-        )
-        .children((!running).then(|| {
-            icon_button(p, "book-close", &icons::CLOSE, "Close this book (it stays in the list on the right)", close)
-        }));
-    let progress = progress_block(s, p, b);
-    let list = col().w_full().gap(2.0).children(b.chapter_list.iter().map(|c| project_row(s, p, b, c)));
-    let mut c = col()
-        .key("book-project")
-        .w_full()
-        .grow(1.0)
-        .min_h(0.0)
-        .gap(12.0)
-        .child(file_card(p, &b.title, sub.join(" · "), right))
-        .child(progress);
-    if let Some(e) = b.error.as_ref().filter(|_| b.status == "error") {
-        c = c.child(
-            text(format!("Stopped: {}. Resume tries again from the same place.", e.message))
-                .font(ty::CAPTION)
-                .color(p.bad)
-                .wrap(),
-        );
-    }
-    if b.interrupted && b.status == "paused" {
-        c = c.child(
-            text("The app closed while this book was being read. Resume continues where it stopped.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        );
-    }
-    c.child(chapter_scroller(p, None, list)).child(project_bar(s, p, b))
-}
-
 fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
     let running = b.status == "running";
     let t = &b.totals;
@@ -2710,81 +2817,6 @@ fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
                 (t.percent / 100.0).max(if running { 0.01 } else { 0.0 })
             }),
         ))
-}
-
-fn project_row(s: &AppState, p: Palette, b: &BookSummary, c: &BookChapterRow) -> El {
-    let idx = c.index;
-    let running = b.status == "running";
-    let (mark, meta): (El, String) = match c.status.as_str() {
-        "done" => (icon_el(&icons::CHECK, 14.0, p.ok), {
-            let mut m = fmt_len(c.audio_s);
-            if let Some(r) = c.rtf.filter(|r| *r > 0.0) {
-                m.push_str(&format!(" · made in {}", fmt_len(r * c.audio_s)));
-            }
-            m
-        }),
-        "partial" if running => (
-            status_dot(p, Tone::Accent, true),
-            if c.segments > 0 {
-                format!("part {} of {}", c.segment.min(c.segments), c.segments)
-            } else {
-                "starting…".into()
-            },
-        ),
-        "partial" => (
-            icon_el(&icons::PAUSE, 13.0, p.warn),
-            format!("stopped at part {} of {}", c.segment, c.segments.max(c.segment)),
-        ),
-        _ => (
-            el().size(10.0, 10.0).radius(5.0).border(1.0, p.text_faint),
-            if c.words > 0 { format!("{} words", group(c.words)) } else { String::new() },
-        ),
-    };
-    let on = c.status == "partial" && running;
-    let mut r = row()
-        .key(format!("book-row{idx}"))
-        .w_full()
-        .min_h(40.0)
-        .px(8.0)
-        .gap(10.0)
-        .center_y()
-        .radius(radius::CONTROL)
-        .fill(if on { p.accent.alpha(0.08) } else { rune::Color::TRANSPARENT })
-        .child(el().w(20.0).center().child(mark))
-        .child(text(format!("{}", idx + 1)).font(ty::NUM).color(p.text_faint).w(26.0))
-        .child(
-            text(c.title.clone())
-                .font(ty::LABEL)
-                .color(if c.status == "waiting" { p.text_dim } else { p.text })
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        )
-        .child(text(meta).font(ty::CAPTION).color(p.text_faint));
-    if c.status == "done" && !running && s.book.reread_req.is_none() {
-        r = r.child(small_icon(p, format!("book-redo{idx}"), &icons::REFRESH, "Read this chapter again", move |s| {
-            reread(s, None, Some(vec![idx]))
-        }));
-    }
-    if c.status == "done" {
-        let playing = chapter_playing(s, idx);
-        let btn = el()
-            .key(format!("book-play{idx}"))
-            .role("button")
-            .label(if playing { "Pause" } else { "Play" })
-            .size(28.0, 28.0)
-            .radius(14.0)
-            .center()
-            .hover(rune::Color::WHITE.alpha(0.1))
-            .focusable(true)
-            .motion(motion::UI)
-            .on_press(move |s: &mut AppState| play_chapter(s, idx))
-            .child(icon_el(if playing { &icons::PAUSE } else { &icons::PLAY }, 12.0, p.on_accent));
-        r = r.child(accent_glass(p, btn));
-    } else {
-        r = r.child(el().size(28.0, 28.0));
-    }
-    r
 }
 
 fn project_bar(s: &AppState, p: Palette, b: &BookSummary) -> El {
@@ -3046,104 +3078,46 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
             el().key("book-opt-titles").w_full().help("Each chapter starts with its title read aloud").child(titles),
         );
     let mut list = col().w_full().gap(6.0);
-    let draft_shown = s.book.draft.is_some() && !(s.book.show_project && s.book.project.is_some());
-    let shown = s.book.project.as_ref().filter(|_| !draft_shown).map(|b| b.id.as_str());
-    let mut books: Vec<&BookSummary> =
-        s.book.recent.iter().map(|b| s.book.project.as_ref().filter(|p| p.id == b.id).unwrap_or(b)).collect();
-    books.sort_by_key(|b| !of_active_voice(s, b));
-    let draft_book = s.book.draft.as_ref().and_then(|d| d.book_id.clone());
-    books.retain(|b| Some(&b.id) != draft_book.as_ref());
-    for b in books.iter().copied().take(12) {
-        let id = b.id.clone();
-        let id2 = b.id.clone();
-        let (word, tone) = status_word(b);
-        let on = shown == Some(b.id.as_str());
-        let mut detail = format!("{} of {} chapters · {}", b.chapters_done, b.chapters, fmt_len(b.totals.audio_s));
-        if let Some(voice) = voice_label(s, b) {
-            detail = format!("{voice} · {detail}");
-        }
-        let mut card =
-            row()
-                .key(format!("book-recent-{}", b.id))
-                .w_full()
-                .px(10.0)
-                .py(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(radius::CONTROL)
-                .fill(if on { p.accent.alpha(0.12) } else { p.glass_hover.alpha(0.0) })
-                .hover(p.glass_hover)
-                .focusable(true)
-                .on_press(move |s: &mut AppState| open_book(s, &id))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(b.title.clone()).font(ty::LABEL).color(p.text).truncate())
-                        .child(row().gap(6.0).center_y().child(status_dot(p, tone, b.status == "running")).child(
-                            text(format!("{word} · {detail}")).font(ty::CAPTION).color(p.text_faint).truncate(),
-                        )),
-                );
-        if b.status != "running" {
+    let entries = book_entries(s);
+    for e in &entries {
+        let (path, book) = (e.path.clone(), e.book.clone());
+        let (path2, book2) = (e.path.clone(), e.book.clone());
+        let mut card = row()
+            .key(format!("book-recent-{}", e.key))
+            .w_full()
+            .px(10.0)
+            .py(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(radius::CONTROL)
+            .fill(if e.current { p.accent.alpha(0.12) } else { p.glass_hover.alpha(0.0) })
+            .hover(p.glass_hover)
+            .focusable(true)
+            .role("button")
+            .label(format!("Open {}", e.title))
+            .on_press(move |s: &mut AppState| open_entry(s, path.clone(), book.clone()))
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(2.0)
+                    .child(text(e.title.clone()).font(ty::LABEL).color(p.text).truncate())
+                    .child(row().gap(6.0).center_y().child(status_dot(p, e.tone, e.pulse)).child(
+                        text(format!("{} · {}", e.word, e.detail)).font(ty::CAPTION).color(p.text_faint).truncate(),
+                    )),
+            );
+        if !e.pulse {
             card = card.child(small_icon(
                 p,
-                format!("book-forget-{}", b.id),
+                format!("book-forget-{}", e.key),
                 &icons::TRASH,
                 "Remove from the list (the audio files stay)",
-                move |s| forget_book(s, &id2),
+                move |s| remove_entry(s, path2.clone(), book2.clone()),
             ));
         }
         list = list.child(card);
     }
-    if let Some(d) = s.book.draft.as_ref() {
-        let picked = d.chapters.iter().filter(|c| c.include).count();
-        let (word, tone, pulse) = draft_status(s);
-        list = list.child(
-            row()
-                .key("book-recent-draft")
-                .w_full()
-                .px(10.0)
-                .py(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(radius::CONTROL)
-                .fill(if draft_shown { p.accent.alpha(0.12) } else { p.glass_hover.alpha(0.0) })
-                .hover(p.glass_hover)
-                .focusable(true)
-                .role("button")
-                .label("Back to the book being set up")
-                .on_press(|s: &mut AppState| {
-                    s.book.show_project = false;
-                    s.book.shown = true;
-                })
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(text(book_title(d)).font(ty::LABEL).color(p.text).truncate())
-                        .child(
-                            row().gap(6.0).center_y().child(status_dot(p, tone, pulse)).child(
-                                text(format!("{word} · {picked} of {} chapters picked", d.chapters.len()))
-                                    .font(ty::CAPTION)
-                                    .color(p.text_faint)
-                                    .truncate(),
-                            ),
-                        ),
-                )
-                .children((!pulse).then(|| {
-                    small_icon(
-                        p,
-                        "book-forget-draft".into(),
-                        &icons::TRASH,
-                        "Remove from the list (the audio files stay)",
-                        drop_draft,
-                    )
-                })),
-        );
-    }
-    let books = if books.is_empty() && s.book.draft.is_none() {
+    let books = if entries.is_empty() {
         col().key("book-recent-empty").w_full().child(
             text("Books you read appear here, so you can come back to them.")
                 .font(ty::CAPTION)
@@ -3228,7 +3202,13 @@ fn scene_file() -> TextImport {
 }
 
 fn scene_project(s: &mut AppState, status: &str, done: usize, seg: (u32, u32)) {
-    scene_base(s);
+    scene_imported(s);
+    for (i, c) in s.book.draft.as_mut().expect("draft").chapters.iter_mut().enumerate() {
+        c.text = format!("Chapter {i}.");
+        c.include = true;
+    }
+    s.book.book_keys = (0..CHAPTERS.len()).map(|i| text_key(&format!("Chapter {i}."))).collect();
+    s.book.draft.as_mut().expect("draft").book_id = Some("under-the-old-lime-tree-20261113-101500".into());
     let rows = CHAPTERS
         .iter()
         .enumerate()
@@ -3618,13 +3598,6 @@ mod voice_tests {
     }
 
     #[test]
-    fn every_book_is_listed_with_its_voice() {
-        let s = state();
-        let labels: Vec<Option<String>> = s.book.recent.iter().map(|b| voice_label(&s, b)).collect();
-        assert_eq!(labels, [Some("TARAS".into()), Some("SAGE".into()), Some("voice deleted".into())]);
-    }
-
-    #[test]
     fn the_active_voices_unfinished_book_opens_first() {
         let mut s = state();
         assert_eq!(unfinished_of_voice(&s).as_deref(), Some("b"));
@@ -3711,13 +3684,13 @@ mod cast_tests {
         s.book.cast.women = Some("pro".into());
         s.book.cast.samples.push((Role::Men, json!({"path": "/t/a.wav", "reference": "/t/r.wav"})));
         s.book.shown = true;
-        let saved = Saved { draft: s.book.draft.clone().unwrap(), cast: saved_cast(&s.book.cast), shown: true };
+        let saved = Saved { draft: s.book.draft.clone().unwrap(), cast: saved_now(&s), shown: true };
         let bytes = serde_json::to_vec(&saved).unwrap();
         let back: Saved = serde_json::from_slice(&bytes).unwrap();
         let mut t = state(3, Role::Men);
         restore_cast(&mut t.book.cast, back.cast);
         assert!(back.shown);
-        assert_eq!(saved_cast(&t.book.cast), saved_cast(&s.book.cast));
+        assert_eq!(saved_now(&t), saved_now(&s));
         assert!(!drop_stale_cast(&mut t), "the speakers found stay with the same chapters");
         let old = serde_json::to_vec(&s.book.draft).unwrap();
         assert!(serde_json::from_slice::<Saved>(&old).is_ok(), "a draft saved before still opens");
@@ -3789,13 +3762,23 @@ mod cast_tests {
     }
 
     #[test]
-    fn a_book_opened_from_the_list_keeps_the_draft_to_come_back_to() {
+    fn the_list_shows_one_line_per_book_and_the_draft_of_each() {
         let mut s = state(3, Role::Men);
-        s.book.project = Some(BookSummary { id: "b".into(), status: "done".into(), ..Default::default() });
-        open_book(&mut s, "b");
-        assert!(s.book.draft.is_some() && s.book.show_project);
+        let path = s.book.draft.as_ref().unwrap().file.path.clone();
+        s.book.recent[0].source = Some(path.to_string_lossy().into_owned());
+        s.book.draft.as_mut().unwrap().book_id = Some(s.book.recent[0].id.clone());
+        let entries = book_entries(&s);
+        assert_eq!(
+            entries.iter().filter(|e| e.path.as_ref() == Some(&path)).count(),
+            1,
+            "the book and its draft are one line"
+        );
+        assert!(entries.iter().any(|e| e.current));
+        s.book.drafts.push((PathBuf::from("/books/other.epub"), "Other".into()));
+        assert!(book_entries(&s).iter().any(|e| e.title == "Other" && e.word == "Draft" && !e.current));
         close(&mut s);
-        assert!(s.book.draft.is_some() && !s.book.show_project && s.book.project.is_none());
+        assert!(s.book.draft.is_none());
+        assert!(book_entries(&s).iter().any(|e| e.path.as_ref() == Some(&path)), "a closed draft stays in the list");
     }
 
     #[test]
@@ -3827,7 +3810,7 @@ mod cast_tests {
         let before = s.book.draft.as_ref().unwrap().chapters.len();
         remove_chapter(&mut s, 0);
         assert_eq!(s.book.draft.as_ref().unwrap().chapters.len(), before - 1);
-        drop_draft(&mut s);
+        close(&mut s);
         assert!(s.book.draft.is_none());
     }
 

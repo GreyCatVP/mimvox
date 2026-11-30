@@ -1004,8 +1004,9 @@ after closing the app.
    then. Files are numbered by the chapter's place in the file, so an M4B made later keeps the book's order.
 
 If the app closes while a book is being read, the book is shown again the next time, marked *Interrupted*: press
-**Resume**. The **Your books** list on the right keeps every book; click one to open it, or the trash button to remove
-it from the list (its audio files stay).
+**Resume**. The **Your books** list on the right has one line per book, read or not yet (*Draft*, *In progress*,
+*Finished*); click one to open it in the same place, as you left it, or the trash button to remove it from the list
+(its audio files stay).
 
 How it sounds: Mimvox reads whole sentences (a sentence is cut only when it is very long, and then only at a comma,
 semicolon, colon or dash), keeps the punctuation the model uses for intonation, and inserts pauses that follow it:
