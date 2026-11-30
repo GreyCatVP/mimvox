@@ -324,6 +324,9 @@ fn blocker(s: &AppState) -> Option<&'static str> {
     if s.book.running() {
         return Some("A book is being read. Pause it in Book mode to speak other text.");
     }
+    if super::book::finding_speakers(s) {
+        return Some("Book is finding who speaks and is using the GPU. Speak when it finishes.");
+    }
     if super::design::generating(s) {
         return Some("Design is making a voice. Speak when it is done.");
     }

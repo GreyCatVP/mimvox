@@ -1026,6 +1026,9 @@ fn engine_blocker(s: &AppState) -> Option<&'static str> {
     if super::train::is_training(s) {
         return Some("A voice is training and is using the GPU. Redub is back when it finishes.");
     }
+    if super::book::finding_speakers(s) {
+        return Some("Book is finding who speaks and is using the GPU. Redub is back when it finishes.");
+    }
     if s.speak.is_generating() {
         return Some("Speech is being generated on the Speak tab. Try again in a moment.");
     }

@@ -586,6 +586,11 @@ fn cast_running(s: &AppState) -> bool {
     s.book.cast.req.is_some() || s.book.cast.job.is_some()
 }
 
+/// Book's speaker search has the GPU: the speech models are paused until it ends.
+pub fn finding_speakers(s: &AppState) -> bool {
+    cast_running(s)
+}
+
 fn drop_stale_cast(s: &mut AppState) -> bool {
     let c = &s.book.cast;
     if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
@@ -632,6 +637,10 @@ fn generate_blocker(s: &AppState) -> Option<&'static str> {
         Some("Generate when Design has made its voice.")
     } else if s.book.running() {
         Some("A book is being read: pause it to make a voice.")
+    } else if super::train::is_training(s) {
+        Some("A voice is training and is using the GPU. Generate when it finishes.")
+    } else if cast_running(s) {
+        Some("Generate when the speakers are found.")
     } else {
         None
     }

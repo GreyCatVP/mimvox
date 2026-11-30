@@ -386,6 +386,8 @@ fn other_job(s: &AppState) -> Option<&'static str> {
         Some("A book is being read. Pause it in Book mode to make a voice.")
     } else if super::train::is_training(s) {
         Some("A voice is training and is using the GPU. Generate when it finishes.")
+    } else if super::book::finding_speakers(s) {
+        Some("Book is finding who speaks and is using the GPU. Generate when it finishes.")
     } else {
         None
     }
