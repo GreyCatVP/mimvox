@@ -217,7 +217,8 @@ impl Default for ShellState {
             warm_for: None,
             warm_req: None,
             next_toast: 0,
-            scripted: headless_run(),
+            // Tests never write the user's files (the book draft, settings).
+            scripted: headless_run() || cfg!(test),
             voices_req: None,
             first_voice_list: true,
             gpu: false,
