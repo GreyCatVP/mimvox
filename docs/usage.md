@@ -785,13 +785,14 @@ voice, also one recorded in another language: only the timbre comes from the ref
 HolosTTS on its own keeps less of a voice than the main speech model, so a voice that is not trained is run through the
 native-accent converter afterwards in Speak to bring its timbre back (a trained voice uses its own model, as always).
 That makes it about as fast as the main speech model. A book skips it by default and reads Ukrainian at about 20× real
-time; **Closer voice** under Output turns the converter on for a book (slower; for the chapters read after it is set). **Exact stress (HolosTTS)** in the Style panel turns it off for what you
-make next: Ukrainian is then read by the main speech model, which sounds closer to the voice but guesses the stress (a
-**+** fixes a word). A book keeps the setting it started with.
+time; **Closer voice** under Output turns the converter on for a book (slower; for the chapters read after it is set).
+HolosTTS is a choice of the **Model** menu for Ukrainian: pick **OmniVoice** there instead and Ukrainian is read by the
+main speech model, which sounds closer to the voice but guesses the stress (a **+** fixes a word). A book reads its
+next chapters with the model picked when they start.
 
 - If Mimvox stresses a word wrongly anyway (a rare word, a name, a heteronym whose grammar does not decide it, such
   as *за́мок* / *замо́к*), put **+** before the stressed vowel and that word is spoken so: `з+амок`, `зам+ок`.
-- It reads evenly, like a narrator: **Expressiveness** and **Quality** do not change it (they are dimmed), **Speed**
+- It reads evenly, like a narrator: **Expressiveness** and **Quality** do not change it, so they are not shown; **Speed**
   does. It is also fast: about a tenth of a second of work per second of speech.
 - A trained voice still gets its voice match (RVC) afterwards, as in any language.
 

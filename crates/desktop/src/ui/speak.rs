@@ -951,11 +951,6 @@ fn exact_ukrainian(s: &AppState) -> bool {
         && matches!(model_for(s, &lang).as_str(), "auto" | "omnivoice")
 }
 
-fn toggle_exact_stress(s: &mut AppState) {
-    s.speak.exact_stress = !s.speak.exact_stress;
-    super::onboarding::save_setting("exact_stress", serde_json::json!(s.speak.exact_stress));
-}
-
 pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     let trained = shell::active_voice(s).is_some_and(|v: &VoiceInfo| v.trained);
     let speed = Slider::new("speed", "Speed", s.speak.speed, 0.8, 1.3)
@@ -1085,6 +1080,9 @@ fn model_label(s: &AppState, id: &str) -> String {
     if id == "auto" {
         return "Auto".to_owned();
     }
+    if id == "holos" {
+        return "HolosTTS".to_owned();
+    }
     s.shell.speech_models.iter().find(|m| m.id == id).map_or_else(|| id.to_owned(), |m| m.name.clone())
 }
 
@@ -1096,12 +1094,17 @@ fn auto_help(s: &AppState) -> &'static str {
     }
 }
 
+/// HolosTTS is offered for Ukrainian when it is installed: it is picked as a model, not a checkbox.
+fn holos_offered(s: &AppState, code: &str) -> bool {
+    code == "uk" && s.screen == Screen::Speak && super::setuprun::has(s, "ukrainian")
+}
+
 fn model_row(s: &AppState, p: Palette) -> Option<El> {
-    if s.shell.speech_models.len() < 2 {
+    let code = model_language(s)?;
+    if s.shell.speech_models.len() < 2 && !holos_offered(s, &code) {
         return None;
     }
-    let code = model_language(s)?;
-    let chosen = model_for(s, &code);
+    let chosen = if exact_ukrainian(s) { "holos".to_owned() } else { model_for(s, &code) };
     let unsupported = (s.speak.model != "auto" && chosen == "auto")
         .then(|| s.shell.speech_models.iter().find(|m| m.id == s.speak.model))
         .flatten()
@@ -1118,7 +1121,7 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
                 .gap(1.0)
                 .min_w(0.0)
                 .child(text("Model").font(ty::LABEL).color(p.text))
-                .child(text("What clones the voice").font(ty::CAPTION).color(p.text_faint)),
+                .child(text("What reads the text in the voice").font(ty::CAPTION).color(p.text_faint)),
         )
         .child(dropdown_chip(
             p,
@@ -1145,13 +1148,18 @@ pub fn model_overlay(s: &AppState, p: Palette) -> Option<El> {
         .key("speak-model-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .on_press(|s: &mut AppState| s.speak.model_menu = false);
-    let chosen = model_for(s, &code);
-    let mut ids = vec!["auto".to_owned()];
+    let holos = holos_offered(s, &code);
+    let chosen = if exact_ukrainian(s) { "holos".to_owned() } else { model_for(s, &code) };
+    let mut ids = if holos { vec!["holos".to_owned()] } else { vec!["auto".to_owned()] };
     ids.extend(s.shell.speech_models.iter().map(|m| m.id.clone()));
     let mut list = col().w_full().gap(2.0);
     for id in ids {
         let on = chosen == id;
-        let help = if id == "auto" { auto_help(s) } else { model_help(&id) };
+        let help = match id.as_str() {
+            "auto" => auto_help(s),
+            "holos" => "Ukrainian with exact stress from the dictionary; a + before a vowel changes one",
+            _ => model_help(&id),
+        };
         let label = model_label(s, &id);
         let pick = id.clone();
         list = list.child(
@@ -1212,6 +1220,13 @@ pub fn model_languages(s: &AppState) -> Option<&[String]> {
 }
 
 fn pick_model(s: &mut AppState, id: &str) {
+    // HolosTTS is OmniVoice's place with exact stress on; another model turns exact stress off.
+    let holos = id == "holos";
+    if s.speak.exact_stress != holos && holos_offered(s, &style_language(s)) {
+        s.speak.exact_stress = holos;
+        super::onboarding::save_setting("exact_stress", serde_json::json!(holos));
+    }
+    let id = if holos { "omnivoice" } else { id };
     s.speak.model = id.to_owned();
     s.speak.model_dirty = true;
     if s.screen != Screen::Speak {
@@ -1249,19 +1264,6 @@ fn language_row(s: &AppState, p: Palette) -> El {
         )
         .child(lang::chip(&p, "speak-lang-chip", &lang::label(&code), lang::Target::Speak, voice.is_some()));
     let mut c = col().w_full().gap(8.0).child(head);
-    // With HolosTTS the engine reads Ukrainian with dictionary stress; without it OmniVoice guesses, and a "+"
-    // before a vowel is a hint it often follows.
-    if code == "uk"
-        && super::setuprun::has(s, "ukrainian")
-        && matches!(model_for(s, &code).as_str(), "auto" | "omnivoice")
-    {
-        c = c.child(el().key("speak-exact-stress").w_full().child(super::voices::kit::checkbox(
-            &p,
-            s.speak.exact_stress,
-            "Exact stress (HolosTTS)",
-            toggle_exact_stress,
-        )));
-    }
     if exact_ukrainian(s) {
         c = c.child(
             text("A + before a vowel changes a word's stress: співак+ом.").font(ty::CAPTION).color(p.text_faint).wrap(),
