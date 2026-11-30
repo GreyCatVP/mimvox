@@ -118,6 +118,8 @@ struct Cast {
     cancelling: bool,
     /// [`chapter_fingerprint`]s of the chapters the engine has searched (`book.cast_status`), in any grouping.
     searched: Vec<u64>,
+    /// Chapters without dialogue: nothing for Gemma to read, so they are not marked as read by it.
+    speechless: Vec<u64>,
     status_req: Option<u64>,
     /// [`included_key`] of the last search asked: its error goes once other chapters are picked.
     asked_key: u64,
@@ -347,6 +349,8 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
     let auto = file.parts.take().filter(|p| !p.chapters.is_empty()).map(|p| (p.how, draft_chapters(&p.chapters)));
     file.chapters.clear(); // the texts live in the draft chapters (edited there)
     s.book.draft = Some(Draft { file, chapters, auto, before_split: None, book_id: None });
+    // Another book: its speakers and voices are its own.
+    s.book.cast = Cast::default();
     s.book.renaming = None;
     s.book.show_project = false;
     s.book.shown = true;
@@ -1457,6 +1461,18 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                     .filter(|(_, yes)| yes.as_bool() == Some(true))
                     .map(|(c, _)| chapter_fingerprint(c))
                     .collect();
+                let speech = result.as_ref().ok().and_then(|v| v.get("speech")).and_then(Value::as_array);
+                s.book.cast.speechless = speech
+                    .filter(|l| l.len() == d.chapters.len())
+                    .map(|l| {
+                        d.chapters
+                            .iter()
+                            .zip(l)
+                            .filter(|(_, yes)| yes.as_bool() == Some(false))
+                            .map(|(c, _)| chapter_fingerprint(c))
+                            .collect()
+                    })
+                    .unwrap_or_default();
             }
             _ => s.book.cast.status_for = 0,
         }
@@ -2511,7 +2527,7 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
                 .help("Words, and about how long this chapter's audio will be"),
         );
     if s.book.voices > 1 {
-        r = r.child(if chapter_searched(s, c) {
+        r = r.child(if chapter_searched(s, c) && !s.book.cast.speechless.contains(&chapter_fingerprint(c)) {
             el().key(format!("book-searched{i}"))
                 .size(28.0, 28.0)
                 .center()

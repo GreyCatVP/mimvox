@@ -693,7 +693,8 @@ async def book_cast_status(ctx: Context, params: dict[str, Any]) -> dict[str, An
     mode = _cast_mode(params)
     texts = [str(c.get("text") or "").strip() if isinstance(c, dict) else "" for c in raw]
     index = await aio.run_io(_load_index, data, lang, mode)
-    return {"searched": [_chapter_cast(index, t) is not None for t in texts]}
+    speech = [any(cast.has_speech(p) for p in cast.paragraphs(t)) for t in texts]
+    return {"searched": [_chapter_cast(index, t) is not None for t in texts], "speech": speech}
 
 
 @method("book.cast_cancel")
