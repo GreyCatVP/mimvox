@@ -121,6 +121,9 @@ class FakeServer:
             return json.dumps({"first_person": False, "name": ""})
         if schema == "voices":
             return json.dumps({"narrator": {"gender": "female", "age": "middle-aged", "pitch": "low pitch"}})
+        if "copy each remark" in text:
+            lines = re.findall(r"^\[(\d+)\] ", text.split("Lines:")[-1], re.MULTILINE)
+            return "".join(f"[{n}] -\n" for n in lines)
         found = re.finditer(r"^\[(\d+)\] (.*)$", text, re.MULTILINE)
         out = [f"[{m.group(1)}] {'f Ruth' if 'Ruth' in m.group(2) else 'm Martin'}" for m in found]
         return "\n".join(out) + "\n"
@@ -204,7 +207,7 @@ def test_a_book_reads_each_line_in_its_voice(data, monkeypatch):
     }
     texts = ["Narration here.\n\n“Hello there, my friend,” said Ruth.\n\n“Hi to you too,” he said."]
     b = book._create(data, "Cast Book", None, None, [{"title": "One", "text": texts[0], "words": 12}], settings)
-    found = {"chapters": [{"roles": {"1": "f", "2": "m"}}]}
+    found = {"chapters": [{"roles": {"1": "f", "2": "m"}, "remarks": {}}]}
     book._save_cast(data, book._cast_key(b), found)
     ctx = Ctx()
 
@@ -217,3 +220,117 @@ def test_a_book_reads_each_line_in_its_voice(data, monkeypatch):
     assert ctx.names("book.done", "book.error") == ["book.done"]
     stats = json.loads((book.book_dir(data, b["id"]) / "stats" / "001.json").read_text(encoding="utf-8"))
     assert [s["voice"] for s in stats["segments"]] == ["narrator", "narrator", "narrator", "men", "narrator"]
+
+
+@pytest.mark.parametrize(
+    ("par", "remarks", "want"),
+    [
+        (
+            "— Pues yo he observado en la Nela — dijo Carlos — algo de inteligencia.",
+            ["dijo Carlos"],
+            [("Pues yo he observado en la Nela", "men"), ("dijo Carlos", "narrator"), ("algo de inteligencia.", "men")],
+        ),
+        (
+            "— ¡Lili, Lili!… — gritaba Sofía, esperando que se detuviera.",
+            ["gritaba Sofía, esperando que se detuviera."],
+            [("¡Lili, Lili!…", "men"), ("gritaba Sofía, esperando que se detuviera.", "narrator")],
+        ),
+        (
+            "— Eh! Monsieur, s'écria-t-il, monsieur, qui vous cachez là!",
+            ["s’écria-t-il,"],
+            [("Eh! Monsieur,", "men"), ("s'écria-t-il,", "narrator"), ("monsieur, qui vous cachez là!", "men")],
+        ),
+        (
+            "— Anche per questa volta ti perdono: — gli disse la Fata — ma guai a te!",
+            ["gli disse la Fata"],
+            [
+                ("Anche per questa volta ti perdono:", "men"),
+                ("gli disse la Fata", "narrator"),
+                ("ma guai a te!", "men"),
+            ],
+        ),
+    ],
+)
+def test_a_dash_line_is_cut_at_the_remarks_the_model_copied(par, remarks, want):
+    assert cast.pieces(par, "m", remarks) == want
+
+
+def test_a_remark_not_in_the_line_falls_back_to_the_dashes():
+    assert cast.pieces(UK, "m", ["сказала вона"]) == cast.pieces(UK, "m")
+
+
+def test_remarks_are_read_from_their_own_answer(monkeypatch):
+    class Remarks:
+        async def ask(self, messages, max_tokens, **extra):
+            assert "grammar" in extra
+            return "[1] | dijo Carlos | y se fue\n[2] -\n[3] | -\n"
+
+    got = asyncio.run(cast._remarks(Remarks(), ["Hola — dijo Carlos — y se fue.", "Bien.", "Sí."]))
+    assert got == [["dijo Carlos", "y se fue"], [], []]
+
+
+def test_german_quotes_are_speech():
+    par = "»Effi, komm«, sagte die Mama, »wir müssen gehen.«"
+    assert cast.has_speech(par)
+    assert cast.pieces(par, "f") == [
+        ("»Effi, komm«", "women"),
+        ("sagte die Mama,", "narrator"),
+        ("»wir müssen gehen.«", "women"),
+    ]
+
+
+def test_two_hyphens_open_a_dialogue_line():
+    assert narration.clean_text("--No puedo equivocarme — murmuró —. Me dijeron.").startswith("— No puedo")
+
+
+@pytest.mark.parametrize(
+    ("language", "par", "want"),
+    [
+        (
+            "es",
+            "— ¡Zapatos a la Nela! — exclamó Sofía riendo —. Y yo pregunto: ¿para qué?",
+            [
+                ("¡Zapatos a la Nela!", "men"),
+                ("exclamó Sofía riendo", "narrator"),
+                ("Y yo pregunto: ¿para qué?", "men"),
+            ],
+        ),
+        (
+            "fr",
+            "— Ce cheval est bouton d’or, reprit l’inconnu continuant ses investigations, voilà tout.",
+            [
+                ("Ce cheval est bouton d’or,", "men"),
+                ("reprit l’inconnu continuant ses investigations", "narrator"),
+                ("voilà tout.", "men"),
+            ],
+        ),
+        (
+            "fr",
+            "— Paie, maroufle», s’écria le voyageur toujours galopant.",
+            [("Paie, maroufle»", "men"), ("s’écria le voyageur toujours galopant.", "narrator")],
+        ),
+        (
+            "it",
+            "— Anche per questa volta ti perdono: — gli disse la Fata — ma guai a te!",
+            [
+                ("Anche per questa volta ti perdono:", "men"),
+                ("gli disse la Fata", "narrator"),
+                ("ma guai a te!", "men"),
+            ],
+        ),
+    ],
+)
+def test_without_the_models_remarks_the_languages_rules_cut_the_line(language, par, want):
+    assert cast.pieces(par, "m", (), language) == want
+    assert cast.pieces(par, "m", ["a remark that is not there"], language) == want
+
+
+def test_the_languages_rules_also_cut_what_the_model_left_as_speech():
+    par = "— ¡Zapatos a la Nela! — exclamó Sofía riendo —. Y yo pregunto — dijo luego — ¿para qué?"
+    assert cast.pieces(par, "f", ["dijo luego"], "es") == [
+        ("¡Zapatos a la Nela!", "women"),
+        ("exclamó Sofía riendo", "narrator"),
+        ("Y yo pregunto", "women"),
+        ("dijo luego", "narrator"),
+        ("¿para qué?", "women"),
+    ]

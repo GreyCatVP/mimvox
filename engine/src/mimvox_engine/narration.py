@@ -59,6 +59,7 @@ def clean_text(text: str) -> str:
         p = re.sub(r"(?<=\S) ?--+ ?(?=\S)", " — ", p)  # word--word / word -- word
         p = re.sub(r"(?<=\w) [-–] (?=\w)", " — ", p)  # spaced hyphen or en dash between words
         p = re.sub(r"^[-–]\s", "— ", p)  # a dialogue line opened with a hyphen
+        p = re.sub(r"^--+\s*", "— ", p)  # or with two (Project Gutenberg's Spanish)
         p = p.replace("―", "—").replace("``", "“").replace("''", "”")
         p = re.sub(r"!{2,}", "!", p)
         p = re.sub(r"\?{2,}", "?", p)

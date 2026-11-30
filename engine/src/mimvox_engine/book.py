@@ -897,7 +897,7 @@ def _prepare_chapter(
     book: dict[str, Any],
     state: dict[str, Any],
     count: Any,
-    roles: dict[str, str] | None = None,
+    roles: dict[str, Any] | None = None,
 ) -> list[Seg]:
     with _LOCK:
         return _prepare_chapter_locked(data, bid, k, book, state, count, roles)
@@ -910,8 +910,9 @@ def _prepare_chapter_locked(
     book: dict[str, Any],
     state: dict[str, Any],
     count: Any,
-    roles: dict[str, str] | None,
+    roles: dict[str, Any] | None,
 ) -> list[Seg]:
+    """roles: the chapter in the cast, its "roles" and "remarks" by paragraph."""
     path = _segs_path(data, bid, k)
     cs = state["chapters"][k]
     saved = _read_json(path)
@@ -927,7 +928,14 @@ def _prepare_chapter_locked(
         title = ch.get("title") if book["settings"].get("read_titles", True) else None
         if title and heading_in_text(str(title), text):
             title = None
-        split = None if roles is None else (lambda j, par: cast.pieces(par, roles.get(str(j), "n")))
+        found = roles or {}
+        said, cut = dict(found.get("roles") or {}), dict(found.get("remarks") or {})
+        lang = str(book["settings"].get("language") or "")
+        split = (
+            None
+            if roles is None
+            else (lambda j, par: cast.pieces(par, said.get(str(j), "n"), cut.get(str(j), ()), lang))
+        )
         segs = narration.voiced_segments(title, text, count, split)
         if not segs:
             segs = [(".", narration.PAUSES["end"], "end", "narrator")]
@@ -1320,8 +1328,8 @@ def _cast_key(book: dict[str, Any]) -> str:
 
 async def _cast_stage(
     ctx: Context, job: str, data: config.DataDir, bid: str, book: dict[str, Any], state: dict[str, Any]
-) -> list[dict[str, str]]:
-    """Each chapter's speech paragraphs and their roles, found once per book (and kept from book.cast)."""
+) -> list[dict[str, Any]]:
+    """Each chapter's speech paragraphs, their roles and remarks, found once per book (and kept from book.cast)."""
     key = _cast_key(book)
     found = await aio.run_io(_read_json, _cast_path(data, key))
     if found is None:
@@ -1337,7 +1345,7 @@ async def _cast_stage(
         progress(0.0)
         found = await _analyze(ctx, data, [str(c.get("text") or "") for c in book["chapters"]], book, progress, job)
         await aio.run_io(_save_cast, data, key, found)
-    return [dict(ch.get("roles") or {}) for ch in found.get("chapters") or []]
+    return list(found.get("chapters") or [])
 
 
 async def _analyze(

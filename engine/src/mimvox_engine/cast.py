@@ -41,14 +41,57 @@ TOKENS_PER_LINE = 14
 NARRATOR_SAMPLE = 6000
 OPENING = 3000
 MODES = ("fast", "careful")
-VERSION = 1
+VERSION = 2
 
-GRAMMAR = 'root ::= line+\nline ::= "[" [0-9]+ "] " [mfixtl] " " [^\\n\\[\\](]{1,40} "\\n"'
+GRAMMAR = 'root ::= line+\nline ::= "[" [0-9]+ "] " [mfixtl] " " [^\\n\\[\\](|]{1,40} "\\n"'
+# Remarks: the narrator's words copied out of a dash line; never a capital, a dash or a quote first, so that no spoken
+# words can be copied, and at most three, so that a loop cannot start.
+REMARK_GRAMMAR = (
+    'root ::= line+\nline ::= "[" [0-9]+ "]" (" -" | remark (remark remark?)?) "\\n"\n'
+    'remark ::= " | " [^\\n|—–«»"“”„「」『』A-ZÀ-ÖØ-ÞА-ЯЁІЇЄҐΑ-Ω] [^\\n|—–«»"“”„「」『』]{0,120}'
+)
+REMARK_LINE = re.compile(r"^\[(\d+)\]((?:\s*\|[^|\n]+)*)", re.MULTILINE)
+REMARKS_PER_REQUEST = 40
+TOKENS_PER_REMARK_LINE = 40
+REMARKS_ASK = (
+    "Each numbered line below is a line of dialogue from a book: it starts with a dash, then the spoken words, and it "
+    "may contain remarks of the narrator (who speaks and how: 'dijo Carlos con mal humor', 's’écria-t-il', 'мовив "
+    "він', 'disse Geppetto', 'he said, trying to hide it'). For every numbered line, copy each remark exactly as "
+    "written, after ' | ', in order; never copy the spoken words. Answer ' -' for a line that is all speech.\n"
+    "Example:\n[1] — Wait, Arthur,— he said, trying to hide it.— This is too much.\n"
+    "[2] — Good morning.\n[3] — ¡Eh! — gritó el viajero —. Buen amigo, sujeta ese perro.\n"
+    "Answer:\n[1] | he said, trying to hide it.\n[2] -\n[3] | gritó el viajero\n\nLines:\n"
+)
 LINE = re.compile(r"^\[(\d+)\] ([mfixtl]) (.+)$", re.MULTILINE)
-SPEECH = re.compile(r'^\s*[—–]|["“«„]')
+SPEECH = re.compile(r'^\s*[—–]|["“«»„‹「『]')
 DASH = re.compile(r"^\s*[—–]\s*")
 DASH_SPLIT = re.compile(r"(?<=[,.!?…])\s*[—–]\s*")
-QUOTE = re.compile(r'“[^”]*”|«[^»]*»|„[^“”]*[“”]|"[^"]*"')
+QUOTE = re.compile(r'“[^”]*”|«[^»]*»|»[^«]*«|„[^“”]*[“”]|‹[^›]*›|「[^」]*」|『[^』]*』|"[^"]*"')
+# The model copies remarks out of dash lines in any language; where it gave none, or one not in the line, these rules
+# for the languages the app is used most in cut the line, then any dash after punctuation does.
+# Spanish sets a remark off with a dash that need not follow punctuation: "—Hola —dijo él—. ¿Cómo estás?"
+DASH_LOOSE = re.compile(r"\s+[—–]\s*|[—–](?=[\s.,;:!?]|$)")
+# French puts the remark between commas: "— Eh! Monsieur, s’écria-t-il, monsieur, qui…", ", dit d’Artagnan."
+FR_VERBS = (
+    "dit|répondit|reprit|demanda|continua|ajouta|murmura|fit|répliqua|cria|poursuivit|interrompit|répéta|observa|"
+    "s’écria|s'écria|s’exclama|s'exclama|insista|balbutia|hasarda|objecta|conclut|songea|pensa|se dit|se demanda|"
+    "criait|disait|répondait|murmurait"
+)
+# Verbs a Spanish, Italian or Portuguese remark opens with, so that "— dijo Carlos — algo de…" is a remark although
+# the speech goes on in small letters after it.
+LOOSE_LANGUAGES = ("es", "it", "pt")
+SAY = re.compile(
+    r"^(?:(?:gli|le|lo|la|si|ne|mi|ti|ci|vi|se|me|te|nos|os|lhe)\s+)?"
+    r"(?:dijo|dice|murmuró|exclamó|gritó|preguntó|respondió|contestó|añadió|repuso|replicó|observó|continuó|"
+    r"interrumpió|afirmó|declaró|insistió|suspiró|pensó|indicó|manifestó|agregó|prosiguió|decía|preguntaba|"
+    r"disse|rispose|gridò|domandò|esclamò|soggiunse|replicò|continuò|aggiunse|chiese|osservò|urlò|mormorò|"
+    r"fece|ripeté|ripetè|borbottò|riprese|pensò|diceva|rispondeva|"
+    r"respondeu|perguntou|exclamou|gritou|murmurou|acrescentou|continuou|replicou|retrucou)\b"
+)
+FR_REMARK = re.compile(
+    rf"([,!?…])\s+((?:[\wàâçéèêëîïôûùüÿœ’'-]+-(?:t-\s?)?(?:il|elle|ils|elles|on)\b|(?:(?:avait|a)\s+)?(?:{FR_VERBS})\s+"
+    r"[^,.!?;]{1,40})[^,.!?;]*)([,.!?;]|$)"
+)
 QUOTE_MIN_WORDS = 3
 TITLES = {"mr", "mrs", "miss", "ms", "dr", "sir", "lady", "lord", "the", "містер", "місіс", "міс", "пан", "пані"}
 GENERIC = {"", "narrator", "i", "me", "the narrator", "none", "unknown", "оповідач"}
@@ -378,6 +421,23 @@ class Reader:
         return got
 
 
+async def _remarks(server: Server, lines: Sequence[str]) -> list[list[str]]:
+    """The narrator's remarks in each of these dash lines (without their opening dash), in one request with no other
+    task."""
+    text = "\n".join(f"[{n + 1}] — {_clip(line)}" for n, line in enumerate(lines))
+    answer = await server.ask(
+        [{"role": "user", "content": REMARKS_ASK + text}],
+        TOKENS_PER_REMARK_LINE * len(lines) + 40,
+        grammar=REMARK_GRAMMAR,
+    )
+    out: list[list[str]] = [[] for _ in lines]
+    for m in REMARK_LINE.finditer(answer):
+        n = int(m.group(1)) - 1
+        if 0 <= n < len(lines):
+            out[n] = [r.strip() for r in m.group(2).split("|")[1:] if len(re.findall(r"\w", r)) >= 3]
+    return out
+
+
 def _sample(chapters: Sequence[Sequence[str]], chars: int) -> str:
     text: list[str] = []
     for paras in chapters:
@@ -490,7 +550,8 @@ async def analyze(
     pars = [paragraphs(t) for t in chapters]
     passes = [(PROMPTS[0], 0)] + ([(PROMPTS[1], 1)] if mode == "careful" else [])
     plan = [[windows(p, offset) for p in pars] for _, offset in passes]
-    steps = sum(len(ws) for per in plan for ws in per) + 2
+    dashed = [(k, i) for k, p in enumerate(pars) for i, par in enumerate(p) if DASH.match(par)]
+    steps = sum(len(ws) for per in plan for ws in per) + 2 + -(-len(dashed) // REMARKS_PER_REQUEST)
     done = [0]
 
     def tick() -> None:
@@ -522,6 +583,15 @@ async def analyze(
                 other = roles(runs[1][k], narrator, gender_of)
                 mine = {i: (r if other.get(i, r) == r else "n") for i, r in mine.items()}
             chapter_roles.append(mine)
+        spoken = [(k, i) for k, i in dashed if chapter_roles[k].get(i) in ("m", "f", "e")]
+        chapter_remarks: list[dict[str, list[str]]] = [{} for _ in pars]
+        for start in range(0, len(spoken), REMARKS_PER_REQUEST):
+            batch = spoken[start : start + REMARKS_PER_REQUEST]
+            got = await _remarks(server, [DASH.sub("", pars[k][i], count=1) for k, i in batch])
+            for (k, i), found in zip(batch, got, strict=True):
+                if found:
+                    chapter_remarks[k][str(i)] = found
+            tick()
         voices = await _voices(server, pars, cast, narrator, language)
         tick()
     except LlmError as exc:
@@ -542,8 +612,9 @@ async def analyze(
             {
                 "roles": {str(i): r for i, r in sorted(ch.items())},
                 "speakers": {str(i): [ln.gender, ln.name] for i, ln in sorted(found.items())},
+                "remarks": remarks,
             }
-            for ch, found in zip(chapter_roles, runs[0], strict=True)
+            for ch, found, remarks in zip(chapter_roles, runs[0], chapter_remarks, strict=True)
         ],
     }
 
@@ -552,16 +623,84 @@ def _long_quote(q: str) -> bool:
     return len(q.split()) >= QUOTE_MIN_WORDS
 
 
-def pieces(par: str, role: str) -> list[tuple[str, str]]:
+def _find(body: str, remark: str, at: int) -> tuple[int, int] | None:
+    """Where the model's copy of a remark is in the line, its spaces and apostrophes as it pleases."""
+    words = [re.escape(w) for w in re.split(r"\s+", remark.replace("’", "'").strip()) if w]
+    if not words:
+        return None
+    m = re.compile(r"\s+".join(words).replace("'", "['’]")).search(body, at)
+    return (m.start(), m.end()) if m else None
+
+
+def _cut(body: str, remarks: Sequence[str], voice: str) -> list[tuple[str, str]] | None:
+    """The speech around the model's remarks, found in order in the line; None when one is not there."""
+    parts: list[tuple[str, str]] = []
+    at = 0
+    for r in remarks:
+        span = _find(body, r, at)
+        if span is None:
+            return None
+        k, end = span
+        parts += [(body[at:k].strip(" —–"), voice), (body[k:end].strip(" —–"), "narrator")]
+        at = end
+    return [*parts, (body[at:].strip(" —–"), voice)]
+
+
+def _loose_parts(body: str, voice: str) -> list[tuple[str, str]]:
+    """A remark starts with a small letter and opens with a verb of saying, ends the paragraph, or is closed by a dash
+    before punctuation or a new sentence ("—dijo él—. ¿Cómo…"); any other dash is a pause in the speech."""
+    cuts = list(DASH_LOOSE.finditer(body))
+    texts = [body[a:b] for a, b in zip([0] + [m.end() for m in cuts], [m.start() for m in cuts] + [len(body)])]
+    parts: list[tuple[str, str]] = []
+    for i, t in enumerate(texts):
+        text = t.strip()
+        if not text:
+            continue
+        nxt = texts[i + 1].lstrip() if i + 1 < len(texts) else ""
+        closed = i + 1 == len(texts) or nxt[:1] in ".,;:!?¡¿" or nxt[:1].isupper()
+        remark = bool(parts) and parts[-1][1] == voice and text[:1].islower() and (closed or bool(SAY.match(text)))
+        if remark:
+            parts.append((text, "narrator"))
+        elif parts and parts[-1][1] == voice:
+            parts[-1] = (f"{parts[-1][0]} — {text}", voice)
+        else:
+            parts.append((text.lstrip(".,;: "), voice))
+    return parts
+
+
+def _dash_parts(body: str, voice: str, language: str) -> list[tuple[str, str]]:
+    """A dash line's speech and remarks. A remark starts with a small letter; a piece that does not is the speech going
+    on after a pause dash."""
+    if language in LOOSE_LANGUAGES:
+        return _loose_parts(body, voice)
+    if language == "fr":
+        closed = re.match(r"([^«]*?»)\s*(\S.*)$", body, re.DOTALL)
+        if closed:
+            return [*_dash_parts(closed.group(1), voice, "fr"), (closed.group(2), "narrator")]
+        out, last = [], 0
+        for m in FR_REMARK.finditer(body):
+            out.append((body[last : m.start(1) + 1], voice))
+            out.append((m.group(2) + (m.group(3) if m.group(3) != "," else ""), "narrator"))
+            last = m.end()
+        return [*out, (body[last:], voice)]
+    return [(t, voice if k % 2 == 0 else "narrator") for k, t in enumerate(DASH_SPLIT.split(body))]
+
+
+def pieces(par: str, role: str, remarks: Sequence[str] = (), language: str = "") -> list[tuple[str, str]]:
     """A paragraph in voiced pieces: the speech in the role's voice, the author's words in the narrator's. The role is
-    one of roles(); a piece's voice is narrator, expressive, men or women."""
+    one of roles(); a piece's voice is narrator, expressive, men or women. A dash line is cut at the remarks the model
+    copied out of it, or else at every dash after punctuation; quoted speech is cut at its quotes."""
     if role not in ("m", "f", "e"):
         return [(par, "narrator")]
     voice = {"m": "men", "f": "women", "e": "expressive"}[role]
     parts: list[tuple[str, str]] = []
     if DASH.match(par):
-        for k, t in enumerate(DASH_SPLIT.split(DASH.sub("", par, count=1))):
-            parts.append((t, voice if k % 2 == 0 else "narrator"))
+        body = DASH.sub("", par, count=1)
+        cut = _cut(body, remarks, voice) if remarks else None
+        if cut is None:
+            parts = _dash_parts(body, voice, language)
+        else:
+            parts = [p for t, v in cut for p in (_dash_parts(t, voice, language) if v == voice else [(t, v)])]
     else:
         last = 0
         for k, m in enumerate(QUOTE.finditer(par)):
@@ -573,7 +712,7 @@ def pieces(par: str, role: str) -> list[tuple[str, str]]:
         parts.append((par[last:], "narrator"))
     merged: list[tuple[str, str]] = []
     for t, v in parts:
-        text = t.strip()
+        text = t.strip().lstrip(",;: ") if v == "narrator" else t.strip()
         if not re.search(r"\w", text):
             continue
         if merged and merged[-1][1] == v:

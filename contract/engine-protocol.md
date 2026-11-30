@@ -1528,10 +1528,16 @@ How a book with `voices` is read (`cast.py`):
 - **Roles.** The model is asked once whether the book is told in the first person and by whom; that character's lines
   are the narrator's. A letter whose writer speaks elsewhere in the book is read in the writer's voice; thoughts and
   other letters by the narrator, more expressively (`narration.EXPRESSIVE_NARRATOR`, 1.2; OmniVoice only).
-- **Pieces.** A paragraph with speech is split into the speech and the author's words: after a dash, every other
-  part split at a dash after punctuation (`— Wait,— he said.— Then…`); with quotes, the first quotation and every
-  quotation of three words or more (a word quoted in narration stays narration). Pieces of one paragraph are
-  separated by 260 ms. Character voices speak at `narration.CHARACTER_EXPRESSIVENESS` (0.85) or the book's, whichever
+- **Remarks.** For every dash line spoken by a man, a woman or a thought, the model is then asked, 40 lines a request
+  with no other task, to copy out the narrator's words in it (`[3] | dijo Carlos`); a grammar keeps it from copying
+  speech (a remark never starts with a capital, a dash or a quote) or looping (at most three, 120 characters each).
+- **Pieces.** A dash line is cut at those remarks, found in it however the model spaced them. Where the model gave none,
+  or one that is not in the line, and in the speech it left between them, rules for Spanish, Italian and Portuguese
+  (a remark after a dash opens with a small letter and a verb of saying, or is closed by a dash before punctuation or
+  a new sentence) and French (a remark between commas, `, s’écria-t-il,`, or after `»`) cut the line, else any dash
+  after punctuation does (`— Wait,— he said.— Then…`). Quoted speech (`"…"`, `“…”`, `«…»`, `»…«`, `„…“`, `「…」`) is
+  cut at the first quotation and every quotation of three words or more (a word quoted in narration stays narration).
+  Pieces of one paragraph are separated by 260 ms. Character voices speak at `narration.CHARACTER_EXPRESSIVENESS` (0.85) or the book's, whichever
   is higher.
 - Each voice has its own reference, voice conversion and outlier check; segment stats record the `voice`
   (`narrator`, `expressive`, `men`, `women`).
