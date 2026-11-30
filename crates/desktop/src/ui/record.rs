@@ -21,8 +21,8 @@ use widgets::Tone;
 pub use fixtures::{
     scene_files_ask, scene_files_done, scene_files_hover, scene_files_working, scene_import_checking,
     scene_import_drop, scene_import_saved, scene_language_menu, scene_language_uk, scene_mic_open, scene_mic_picker,
-    scene_mic_warning, scene_new_voice, scene_notice_saved, scene_own_text, scene_own_text_uk, scene_picker,
-    scene_quick_ready, scene_recording, scene_recording_loud, scene_rejected, scene_saved_with_issues,
+    scene_mic_warning, scene_new_voice, scene_notice_saved, scene_other_language, scene_own_text, scene_own_text_uk,
+    scene_picker, scene_quick_ready, scene_recording, scene_recording_loud, scene_rejected, scene_saved_with_issues,
     scene_session_uk, scene_summary_ready,
 };
 
@@ -287,6 +287,8 @@ pub struct RecordState {
     pub creating_voice: bool,
     new_voice_name: Option<String>,
     pub for_new: bool,
+    /// The active voice was picked although it has recordings in another language: they are replaced.
+    pub replace: bool,
     pub new_name: TextEdit,
     pub files: FilesFlow,
     pub import_over: bool,
@@ -1169,6 +1171,7 @@ pub fn set_language(s: &mut AppState, code: &str) {
     }
     s.record.language = code.to_owned();
     s.record.presets_stale = true;
+    s.record.replace = false;
     if !s.shell.scripted() {
         super::onboarding::save_setting("record_language", json!(code));
     }
@@ -1179,31 +1182,30 @@ pub fn kept_voice(s: &AppState) -> Option<&shell::VoiceInfo> {
     shell::active_voice(s).filter(|v| v.lang() != s.record.lang() && v.parts > 0)
 }
 
+/// "My voice (French) #2": the name of a new voice nobody typed a name for.
+pub fn plain_name(s: &AppState, lang: &str) -> String {
+    let base = format!("My voice ({})", super::lang::name(lang));
+    let n = s.shell.voices.iter().filter(|v| v.name.starts_with(&base)).count() + 1;
+    format!("{base} #{n}")
+}
+
 fn begin_in_language(s: &mut AppState, plan: Plan) {
     let lang = plan.language.clone();
     let active = shell::active_voice(s).cloned();
-    let kept = active.as_ref().filter(|v| v.lang() != lang && v.parts > 0);
-    if s.record.for_new || active.is_none() || kept.is_some() {
+    let kept = active.as_ref().filter(|v| v.lang() != lang && v.parts > 0).cloned();
+    let new = active.is_none() || if kept.is_some() { !s.record.replace } else { s.record.for_new };
+    s.record.for_new = false;
+    s.record.replace = false;
+    if new {
         let typed = s.record.new_name.text.trim().to_owned();
-        let name = if !typed.is_empty() {
-            typed
-        } else if s.shell.voices.is_empty() {
-            "My voice".to_owned()
-        } else {
-            format!("Voice {}", s.shell.voices.len() + 1)
-        };
-        let notice = kept.filter(|_| !s.record.for_new).map(|v| {
-            let text = format!(
-                "Recording into “{name}”, a new {} voice: “{}” keeps its {} recordings.",
-                super::lang::name(&lang),
-                v.name,
-                super::lang::name(v.lang())
-            );
+        let name = if typed.is_empty() { plain_name(s, &lang) } else { typed };
+        let notice = kept.map(|v| {
+            let text =
+                format!("“{}” keeps its {} recordings; this goes into “{name}”.", v.name, super::lang::name(v.lang()));
             (text, Tone::Neutral)
         });
         s.record.voice_id = None;
         s.record.new_voice_name = Some(name);
-        s.record.for_new = false;
         s.record.new_name = TextEdit::default();
         s.record.begin(plan);
         if notice.is_some() {
@@ -1211,15 +1213,22 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
         }
         return;
     }
-    match active {
-        Some(v) if v.lang() != lang && v.parts == 0 => {
-            shell::request(s, "voices.rename", json!({ "id": v.id, "language": lang }));
-            if let Some(info) = s.shell.voices.iter_mut().find(|x| x.id == v.id) {
-                info.language = lang.clone();
-            }
-            s.record.begin(plan);
-        }
-        _ => s.record.begin(plan),
+    let Some(v) = active.filter(|v| v.lang() != lang) else {
+        s.record.begin(plan);
+        return;
+    };
+    if kept.is_some() {
+        s.record.request("dataset.remove", json!({ "voice_id": v.id, "all": true }), Pending::Summary);
+    }
+    shell::request(s, "voices.rename", json!({ "id": v.id, "language": lang }));
+    if let Some(info) = s.shell.voices.iter_mut().find(|x| x.id == v.id) {
+        info.language = lang.clone();
+        info.parts = 0;
+    }
+    s.record.begin(plan);
+    if kept.is_some() {
+        let text = format!("Recording over “{}”: its {} recordings are removed.", v.name, super::lang::name(v.lang()));
+        s.record.notice = Some((text, Tone::Neutral));
     }
 }
 
@@ -1371,10 +1380,20 @@ mod language_tests {
         let (method, params, _) = s.record.outbox.last().expect("a voice is created");
         assert_eq!(
             (method.as_str(), &params["name"], &params["language"]),
-            ("voices.create", &json!("Voice 2"), &json!("es"))
+            ("voices.create", &json!("My voice (Spanish) #1"), &json!("es"))
         );
         assert_eq!(s.record.voice_id, None);
         assert!(s.record.notice.as_ref().is_some_and(|(t, _)| t.contains("“HUYANG” keeps its English recordings")));
+    }
+
+    #[test]
+    fn the_voice_can_be_recorded_over_in_another_language() {
+        let mut s = state(3);
+        s.record.replace = true;
+        begin_in_language(&mut s, plan());
+        assert!(s.record.outbox.iter().any(|(m, p, _)| m == "dataset.remove" && p["all"] == json!(true)));
+        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.create"));
+        assert_eq!((s.shell.voices[0].language.as_str(), s.shell.voices[0].parts), ("es", 0));
     }
 
     #[test]
@@ -1382,7 +1401,15 @@ mod language_tests {
         let mut s = state(0);
         assert!(kept_voice(&s).is_none());
         begin_in_language(&mut s, plan());
-        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.create"));
+        assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.create" && m != "dataset.remove"));
         assert_eq!(s.shell.voices[0].language, "es");
+    }
+
+    #[test]
+    fn plain_names_count_up() {
+        let mut s = state(0);
+        assert_eq!(plain_name(&s, "fr"), "My voice (French) #1");
+        s.shell.voices[0].name = "My voice (French) #1".into();
+        assert_eq!(plain_name(&s, "fr"), "My voice (French) #2");
     }
 }

@@ -48,9 +48,9 @@ fn own_language_strip(r: &RecordState, p: Pal) -> El {
 
 fn target_strip(s: &AppState, p: Pal) -> El {
     let r = &s.record;
+    let active = crate::ui::shell::active_voice(s);
     let kept = super::kept_voice(s);
-    let active = crate::ui::shell::active_voice(s).filter(|_| kept.is_none());
-    let new = r.for_new || active.is_none();
+    let new = active.is_none() || if kept.is_some() { !r.replace } else { r.for_new };
     // As tall as the name field, so the field appearing does not push the page down.
     let mut line = row().key("record-for").w_full().min_h(42.0).gap(12.0).center_y().flex_wrap().child(txt(
         "This is for",
@@ -61,28 +61,29 @@ fn target_strip(s: &AppState, p: Pal) -> El {
     if let Some(v) = active {
         let labels = [v.name.as_str(), "A new voice"];
         line = line.child(segmented(p, "record-for-pick", &labels, usize::from(new), |s: &mut AppState, i| {
-            s.record.for_new = i == 1
+            s.record.for_new = i == 1;
+            s.record.replace = i == 0;
         }));
     } else {
         line = line.child(txt("a new voice", 13.0, 600.0, p.text));
     }
     if new {
+        let hint = super::plain_name(s, r.lang());
         line = line.child(el().w(260.0).child(crate::ui::voices::kit::field(
             &p,
             &r.new_name,
-            "Its name, for example \"My voice\"",
+            &hint,
             |s: &mut AppState| &mut s.record.new_name,
         )));
     }
-    if let Some(v) = kept {
-        line = line.child(txt(
-            format!("“{}” keeps its {} recordings.", v.name, crate::ui::lang::name(v.lang())),
-            13.0,
-            400.0,
-            p.text_dim,
-        ));
-    }
-    line
+    let Some(v) = kept else { return line };
+    let (old, read) = (crate::ui::lang::name(v.lang()), crate::ui::lang::name(r.lang()));
+    let (note, color) = if new {
+        (format!("“{}” keeps its {} recordings.", v.name, old), p.text_faint)
+    } else {
+        (format!("Its {} recordings are replaced by {} ones.", old, read), p.warn)
+    };
+    col().w_full().gap(6.0).child(line).child(txt(note, 13.0, 400.0, color))
 }
 
 pub fn presets(s: &AppState, p: Pal) -> El {
@@ -125,7 +126,7 @@ pub fn presets(s: &AppState, p: Pal) -> El {
             .wrap(),
         ),
     );
-    c = c.child(target_strip(s, p)).child(language_strip(r, p));
+    c = c.child(language_strip(r, p)).child(target_strip(s, p));
     if let Some(plan) = &r.plan {
         let done = r.saved_count();
         let whose = crate::ui::shell::active_voice(s).map_or(String::new(), |v| format!(" of “{}”", v.name));

@@ -385,14 +385,17 @@ def dataset_add(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 @method("dataset.remove")
 def dataset_remove(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     vdir = _voice_dir(ctx, params)
-    n = _part_index(params)
+    every = params.get("all") is True
+    one = None if every else _part_index(params)
     with _LOCK:
-        path = _part_path(vdir, n)
-        if path.is_file():
-            path.unlink()
         meta = _load_meta(vdir)
-        meta["parts"].pop(str(n), None)
-        _refresh_reference(vdir, meta, changed_part=n)
+        numbers = [one] if one is not None else sorted(set(_existing_parts(vdir)) | {int(k) for k in meta["parts"]})
+        for n in numbers:
+            path = _part_path(vdir, n)
+            if path.is_file():
+                path.unlink()
+            meta["parts"].pop(str(n), None)
+        _refresh_reference(vdir, meta, changed_part=one)
         _save_meta(vdir, meta)
         return {"summary": _summary(vdir, meta)}
 

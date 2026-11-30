@@ -1540,7 +1540,7 @@
     {
       "name": "dataset.remove",
       "summary": "Remove a dataset part",
-      "description": "Removes a recorded part; removing a missing part is not an error.",
+      "description": "Removes a recorded part, or with all every one of them; removing a missing part is not an error.",
       "job": false,
       "params": {
         "type": "object",
@@ -1551,13 +1551,16 @@
           },
           "part_index": {
             "type": "integer",
-            "description": "Part number (from 1)",
+            "description": "Part number (from 1); not needed with all",
             "minimum": 1
+          },
+          "all": {
+            "type": "boolean",
+            "description": "Remove every recording of the voice"
           }
         },
         "required": [
-          "voice_id",
-          "part_index"
+          "voice_id"
         ]
       },
       "result": {

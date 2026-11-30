@@ -642,8 +642,8 @@ coverage:
   speech model speaks, remembered as `record_language` in `settings.json`); "Use my own text" offers "Detect" or one
   of them (`text.analyze` `language`). A new voice is made
   in the language that is read; an empty active voice in another language is switched to it (`voices.rename`
-  `language`); one with recordings in another language is kept, "This is for" offers only a new voice, and that
-  voice gets the name typed or a plain one ("Voice 3").
+  `language`); one with recordings in another language is kept ("This is for" defaults to a new voice, named as
+  typed or "My voice (French) #1"), or, when picked, recorded over: `dataset.remove` `all` and `voices.rename`.
 
 ### `presets.list`
 `{"language"?}` -> `{"language":"uk","languages":[{"code":"en","name":"English","native":"English"},
@@ -696,7 +696,8 @@ Errors: `not_found` (no such file), `bad_request` (unreadable or empty audio).
   manual choice is kept). The verdict is about the trimmed take.
   -> `{"part":{"index","duration_s","verdict","issues"},"summary":{...}}`. `bad_request` for takes under 0.3 s or below
   16 kHz; `not_found` for an unknown voice or file.
-- `dataset.remove {"voice_id","part_index"}` -> `{"summary":{...}}` (removing a missing part is not an error).
+- `dataset.remove {"voice_id","part_index"}` or `{"voice_id","all":true}` (every recording of the voice) ->
+  `{"summary":{...}}` (removing a missing part is not an error).
 - `dataset.summary {"voice_id"}` -> `{"total_minutes","usable_minutes","parts":[{"index","duration_s","verdict","issues"}],
   "level":"too_short|zero_shot|trainable|great","message","recommended_epochs","has_reference","reference"?}`
   - `usable_minutes` counts only parts whose verdict is not `bad`; `level` is computed from it (under 0.5 min

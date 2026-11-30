@@ -458,8 +458,9 @@ empty active voice set its language the same way; a voice that already has recor
 
 Reading aloud goes into the voice chosen under **This is for**: the active voice, or **A new voice** (type its name;
 left empty it is "My voice", then "Voice 2", ...). If you have no voice yet, a new one is made. If the active voice
-already has recordings in another language than the **Reading language**, only a new voice is offered, and the active
-one keeps its recordings.
+already has recordings in another language than the **Reading language**, **A new voice** is chosen (left unnamed it
+is "My voice (French) #1"), and the active voice keeps its recordings; pick the active voice instead to record over
+it: its old recordings are removed and it takes the new language.
 
 At the top, choose the **Reading language** (the menu has a search field): every language an installed speech model
 speaks, 67 in all. Each language has its own texts, written for that language, in `presets/<lang>/` (`quick.md`,
