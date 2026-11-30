@@ -1211,9 +1211,9 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
     let active = shell::active_voice(s).cloned();
     let kept = active.as_ref().filter(|v| v.lang() != lang && (v.parts > 0 || v.trained)).cloned();
     let new = active.is_none() || if kept.is_some() { !s.record.replace } else { s.record.for_new };
-    s.record.for_new = false;
-    s.record.replace = false;
     if new {
+        s.record.for_new = false;
+        s.record.replace = false;
         let typed = s.record.new_name.text.trim().to_owned();
         let name = if typed.is_empty() { plain_name(s, &lang) } else { typed };
         let notice = kept.map(|v| {
@@ -1241,6 +1241,7 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
 pub fn record_over(s: &mut AppState) {
     let Some(plan) = s.record.confirm_over.take() else { return };
     let Some(v) = shell::active_voice(s).cloned() else { return };
+    s.record.replace = false;
     s.record.voice_id = Some(v.id.clone());
     s.record.over = true;
     s.record.begin(plan);
@@ -1255,6 +1256,7 @@ pub fn record_over(s: &mut AppState) {
 /// "Add to it" in the dialog (same language only): the new parts join the voice's recordings.
 pub fn add_to_voice(s: &mut AppState) {
     let Some(plan) = s.record.confirm_over.take() else { return };
+    s.record.replace = false;
     s.record.begin(plan);
 }
 
@@ -1437,8 +1439,8 @@ mod language_tests {
         assert!(s.record.confirm_over.is_none() && s.record.plan.is_none());
         assert_eq!(s.shell.voices[0].language, "en");
 
-        s.record.replace = true;
         begin_in_language(&mut s, plan());
+        assert!(s.record.confirm_over.is_some(), "a cancelled dialog asks again");
         record_over(&mut s);
         assert!(s.record.outbox.iter().all(|(m, ..)| m != "voices.rename" && m != "voices.create"));
         assert_eq!(s.shell.voices[0].language, "en");

@@ -3,7 +3,7 @@
 use super::widgets::*;
 use super::{Analysis, Level, Load, Phase, Preset, RecordState};
 use crate::state::AppState;
-use crate::ui::components::{TextArea, segmented};
+use crate::ui::components::TextArea;
 use crate::ui::lang;
 use crate::ui::theme::ty;
 use rune::{El, ScrollSpec, col, el, row};
@@ -46,15 +46,15 @@ fn own_language_strip(r: &RecordState, p: Pal) -> El {
         .child(lang::chip(&p, "own-lang-pick", &label, lang::Target::RecordText, true))
 }
 
-/// The new voice's name, built like the voice switch beside it: a 3-point well around a 28-point line.
+/// The new voice's name, built like the voice switch beside it: a 1-point well around a 32-point line.
 fn name_field(p: Pal, edit: &rune::TextEdit, hint: &str) -> El {
     // Focus shows on the inner line, as the switch shows its choice, so both keep the same dark rim.
-    let line = row().w_full().h(28.0).px(11.0).center_y().radius(14.0);
+    let line = row().w_full().h(32.0).px(13.0).center_y().radius(16.0);
     let line = if edit.focused { line.fill(p.accent.alpha(0.12)).border(1.0, p.accent.alpha(0.5)) } else { line };
     row()
         .key("record-name")
         .w(260.0)
-        .padding(3.0)
+        .padding(1.0)
         .radius(17.0)
         .fill(p.well)
         .border_gradient(1.0, rune::Color::BLACK.alpha(0.35), p.well_rim)
@@ -86,10 +86,16 @@ fn target_strip(s: &AppState, p: Pal) -> El {
     ));
     if let Some(v) = active {
         let labels = [v.name.as_str(), "A new voice"];
-        line = line.child(segmented(p, "record-for-pick", &labels, usize::from(new), |s: &mut AppState, i| {
-            s.record.for_new = i == 1;
-            s.record.replace = i == 0;
-        }));
+        line = line.child(crate::ui::components::segmented_tall(
+            p,
+            "record-for-pick",
+            &labels,
+            usize::from(new),
+            |s: &mut AppState, i| {
+                s.record.for_new = i == 1;
+                s.record.replace = i == 0;
+            },
+        ));
     } else {
         line = line.child(txt("a new voice", 13.0, 600.0, p.text));
     }
