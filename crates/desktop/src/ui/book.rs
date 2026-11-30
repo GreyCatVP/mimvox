@@ -1899,7 +1899,7 @@ fn roles_view(s: &AppState, p: Palette) -> El {
     for role in roles {
         c = c.child(role_row(s, p, role, found && blocker.is_none()));
     }
-    if found && let Some(why) = blocker {
+    if found && let Some(why) = blocker.filter(|why| start_blocker(s).as_ref() != Some(why)) {
         c = c.child(text(why).font(ty::CAPTION).color(p.warn).wrap());
     }
     c
