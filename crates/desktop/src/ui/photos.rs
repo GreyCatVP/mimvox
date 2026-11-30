@@ -353,8 +353,12 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
             .h(28.0)
             .px(10.0)
             .center_y()
+            .radius(radius::CONTROL)
+            .fill(p.well)
+            .border(1.0, p.well_rim)
+            .opacity(0.6)
             .help("The first photo shows from the start")
-            .child(text("0:00").font(ty::NUM).color(p.text_dim))
+            .child(text("0:00").font(ty::NUM).color(p.text))
     } else {
         let empty_ok = duration <= 0.0 && ph.start.text.trim().is_empty();
         let bad = !empty_ok && parse_start(&ph.start.text).is_none();
