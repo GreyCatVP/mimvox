@@ -73,7 +73,7 @@ pub struct Component {
     pub what: &'static str,
 }
 
-pub const COMPONENTS: [Component; 10] = [
+pub const COMPONENTS: [Component; 11] = [
     Component {
         id: "speech",
         label: "Speech engine",
@@ -128,6 +128,12 @@ pub const COMPONENTS: [Component; 10] = [
         label: "Ukrainian speech",
         gb: 1.5,
         what: "Ukrainian with exact word stress in Speak, Book and Redub (HolosTTS): every word as the dictionary and the sentence say.",
+    },
+    Component {
+        id: "cast",
+        label: "Character voices",
+        gb: 7.4,
+        what: "Book reads men's and women's lines in their own voices: finds who speaks each line (Gemma 4 12B on the GPU). Needs a GPU with 10 GB or a Mac.",
     },
 ];
 

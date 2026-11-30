@@ -89,6 +89,178 @@
       }
     },
     {
+      "name": "book.cast",
+      "summary": "Find who speaks each line of a book",
+      "description": "Finds who speaks each line before a book is read (Character voices component): the cast, the lines per voice and design terms for the voices. The result is kept: book.start of the same chapters, language and mode uses it, and asking again answers at once with job null. Holds the generation slot while it runs. Errors: not_ready without the component, busy while any generation runs.",
+      "job": true,
+      "events": [
+        "book.cast_progress",
+        "book.cast_done",
+        "book.cast_error"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "description": "Chapters to read; empty ones are skipped",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text"
+                }
+              },
+              "required": [
+                "title",
+                "text"
+              ]
+            }
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code of the text"
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ],
+            "default": "fast",
+            "description": "How the speakers are found: careful reads the book twice and leaves lines the two readings disagree on to the narrator"
+          }
+        },
+        "required": [
+          "chapters"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the cast was found before"
+          },
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "mode": {
+            "type": "string",
+            "description": "fast or careful"
+          },
+          "narrator": {
+            "type": "object",
+            "properties": {
+              "first_person": {
+                "type": "boolean",
+                "description": "The book is told by an I who is a character"
+              },
+              "name": {
+                "type": "string",
+                "description": "That narrator's name"
+              }
+            }
+          },
+          "characters": {
+            "type": "array",
+            "description": "The speaking characters, most lines first (at most 30)",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name"
+                },
+                "gender": {
+                  "type": "string",
+                  "enum": [
+                    "m",
+                    "f"
+                  ],
+                  "description": "m or f"
+                },
+                "lines": {
+                  "type": "integer",
+                  "description": "Lines"
+                }
+              }
+            }
+          },
+          "lines": {
+            "type": "object",
+            "properties": {
+              "men": {
+                "type": "integer",
+                "description": "Lines read by the men's voice"
+              },
+              "women": {
+                "type": "integer",
+                "description": "Lines read by the women's voice"
+              },
+              "narrator": {
+                "type": "integer",
+                "description": "Speech lines left to the narrator"
+              }
+            }
+          },
+          "voices": {
+            "type": "object",
+            "description": "OmniVoice design terms for a voice of each role (voices.design description)",
+            "properties": {
+              "narrator": {
+                "type": "string",
+                "description": "The narrator's voice"
+              },
+              "men": {
+                "type": "string",
+                "description": "The men's voice"
+              },
+              "women": {
+                "type": "string",
+                "description": "The women's voice"
+              }
+            }
+          }
+        },
+        "required": [
+          "key",
+          "job"
+        ]
+      }
+    },
+    {
+      "name": "book.cast_cancel",
+      "summary": "Stop finding who speaks",
+      "description": "Stops a running book.cast; book.cast_error with code cancelled follows.",
+      "job": false,
+      "events": [
+        "book.cast_error"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "A book.cast was running"
+          }
+        }
+      }
+    },
+    {
       "name": "book.delete",
       "summary": "Forget a book project",
       "description": "Forgets the project (texts, progress, segment timing); the output files stay. busy while it is being read.",
@@ -1208,6 +1380,35 @@
             "type": "string",
             "description": "Voice-cloning model: auto (OmniVoice, or an installed model for a language OmniVoice does not speak), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox)",
             "default": "auto"
+          },
+          "voices": {
+            "type": "object",
+            "description": "Character voices: the voice ids that read the men's and the women's lines (the narrator reads the rest); needs the Character voices component",
+            "properties": {
+              "men": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Voice id for every male character"
+              },
+              "women": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Voice id for every female character"
+              }
+            }
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ],
+            "default": "fast",
+            "description": "How the speakers are found: careful reads the book twice and leaves lines the two readings disagree on to the narrator"
           }
         },
         "required": [
@@ -7591,6 +7792,137 @@
           "code",
           "message"
         ]
+      }
+    },
+    {
+      "name": "book.cast_progress",
+      "job": true,
+      "description": "Progress of book.cast.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "pct": {
+            "type": "number",
+            "description": "0-100"
+          }
+        }
+      }
+    },
+    {
+      "name": "book.cast_done",
+      "job": true,
+      "description": "book.cast found the speakers.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "mode": {
+            "type": "string",
+            "description": "fast or careful"
+          },
+          "narrator": {
+            "type": "object",
+            "properties": {
+              "first_person": {
+                "type": "boolean",
+                "description": "The book is told by an I who is a character"
+              },
+              "name": {
+                "type": "string",
+                "description": "That narrator's name"
+              }
+            }
+          },
+          "characters": {
+            "type": "array",
+            "description": "The speaking characters, most lines first (at most 30)",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name"
+                },
+                "gender": {
+                  "type": "string",
+                  "enum": [
+                    "m",
+                    "f"
+                  ],
+                  "description": "m or f"
+                },
+                "lines": {
+                  "type": "integer",
+                  "description": "Lines"
+                }
+              }
+            }
+          },
+          "lines": {
+            "type": "object",
+            "properties": {
+              "men": {
+                "type": "integer",
+                "description": "Lines read by the men's voice"
+              },
+              "women": {
+                "type": "integer",
+                "description": "Lines read by the women's voice"
+              },
+              "narrator": {
+                "type": "integer",
+                "description": "Speech lines left to the narrator"
+              }
+            }
+          },
+          "voices": {
+            "type": "object",
+            "description": "OmniVoice design terms for a voice of each role (voices.design description)",
+            "properties": {
+              "narrator": {
+                "type": "string",
+                "description": "The narrator's voice"
+              },
+              "men": {
+                "type": "string",
+                "description": "The men's voice"
+              },
+              "women": {
+                "type": "string",
+                "description": "The women's voice"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "book.cast_error",
+      "job": true,
+      "description": "book.cast failed or was cancelled.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "code": {
+            "type": "string",
+            "description": "Error code (cancelled, not_ready, internal)"
+          },
+          "message": {
+            "type": "string",
+            "description": "What went wrong"
+          }
+        }
       }
     },
     {

@@ -1397,8 +1397,8 @@ only shows it.
 ### `book.start`
 `{"title","source"?,"format"?,"chapters":[{"title","text"}],"voice_id","language"?,"expressiveness"?:0.6,
 "voice_match"?:1.0,"quality"?:"best","speed"?:1.0,"accent"?,"native_voice"?,"output_format"?:"wav","m4b"?:false,
-"read_titles"?:true,"ref"?,"model"?:"auto"}` -> `{"id","job","folder","chapters","words","ref","existing","status", ...accent and reference
-fields as tts.generate}`
+"read_titles"?:true,"ref"?,"model"?:"auto","voices"?:{"men"?,"women"?},"cast"?:"fast"}` -> `{"id","job","folder","chapters","words","ref",
+"existing","status", ...accent and reference fields as tts.generate}`
 - Creates a book project and starts reading it at once. The voice settings mean what they mean for `tts.generate` and
   are checked the same way (`not_found`, `not_ready`, `bad_request`), before anything is written. `expressiveness`
   defaults to **0.6** for a book (a steadier narrator than Speak's 0.8); a given value is used as is. Empty chapters
@@ -1417,9 +1417,31 @@ fields as tts.generate}`
   `error`, `cancelled`) is resumed as by `book.resume`, with the accent and reference fields. `existing` is then
   `true` (`false` for a new project); `status` is `running` or `done`. A second `book.start` with the same
   `ref` while the first is still answering gets `busy`.
+- `voices` (Character voices): `{"men": voice id, "women": voice id}`, either may be left out or null. The engine finds
+  who speaks each line (as `book.cast`, with `cast` `fast` or `careful`; a result `book.cast` found for the same
+  chapters, language and mode is used, else this is the job's first stage, `book.progress` `stage: "cast"` with
+  `stage_pct`), then reads a man's line in the `men` voice and a woman's in the `women` voice; the narrator (`voice_id`)
+  reads the rest, the author's words between the speech too. `not_ready` without the component; `not_found` for a
+  voice without a reference. See [Character voices](#character-voices).
 - `busy` while any generation runs (only one at a time). **While a book is read it holds the generation slot**:
   `tts.generate`, Redub, `voices.warm` and reference changes answer `busy` with the message "a book is being read;
   pause it (Speak, Book) to use speech, Redub or training" (training answers `busy` too). Nothing pre-empts a book.
+
+### `book.cast` / `book.cast_cancel` (who speaks each line)
+`{"chapters":[{"title","text"}],"language"?,"cast"?:"fast"}` -> `{"key","job", ...summary}`
+- Finds who speaks each line of a book before it is read (the optional **Character voices** component, `cast`:
+  llama.cpp's `llama-server` and Gemma 4 12B, started only for this). The speech models leave the GPU while it runs and
+  load again after. It holds the generation slot like a book (`busy` for others, the message "the speakers of a book
+  are being found; wait for it or cancel it").
+- The result is kept in `<data>/cast/<key>.json` (`key`: the chapters' texts, the language and the mode); asking again
+  answers at once with `job: null` and the summary, and `book.start` of the same chapters uses it.
+- Summary: `{"mode","narrator":{"first_person","name"},"characters":[{"name","gender":"m|f","lines"}],"lines":{"men",
+  "women","narrator"},"voices":{"narrator","men","women"}}`: the first 30 characters by lines; `voices` are OmniVoice
+  design terms for a voice of each role (`voices.design` `description`).
+- Events: `book.cast_progress {"key","pct"}` (0-100), then `book.cast_done {"key", ...summary}` or
+  `book.cast_error {"key","code","message"}` (`cancelled` after `book.cast_cancel`, `internal` when the model failed).
+- `book.cast_cancel {}` -> `{"cancelled"}`.
+- `not_ready` without the component, `bad_request` for a `cast` other than `fast` or `careful`.
 
 ### `book.resume` / `book.pause` / `book.cancel`
 - `book.resume {"id"}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
@@ -1493,6 +1515,26 @@ The pipeline is `tts.generate`'s (backend, native accent and its converter, RVC)
   words) is made again once and the closer take is kept; a level step over 1.5 dB is pulled back to 1.5 dB. Each
   finished chapter is normalized as a whole to **-18 LUFS** with sample peaks under **-1 dBFS** (two streamed passes).
   Per-segment measures are kept in `<data>/books/<id>/stats/<NNN>.json`.
+
+### Character voices
+How a book with `voices` is read (`cast.py`):
+- **Who speaks.** A chapter is read in requests of about 8,000 characters of text whose paragraphs with speech (one
+  starting with a dash, or with `"`, `“`, `«` or `„` in it) are numbered, with about 3,000 characters before and 2,000
+  after as context. A llama.cpp grammar makes the model answer one line per number, `[12] f Ruth`: `m`/`f` a man's or a
+  woman's speech, `i` the first-person narrator's, `t` a thought, `l` a letter or note with its writer, `x` none of
+  these. A number left out is asked again in two smaller requests. The characters named so far go with every request,
+  so one person keeps one name. `careful` reads every chapter twice, with other request bounds and wording; a line
+  the two readings disagree on is the narrator's.
+- **Roles.** The model is asked once whether the book is told in the first person and by whom; that character's lines
+  are the narrator's. A letter whose writer speaks elsewhere in the book is read in the writer's voice; thoughts and
+  other letters by the narrator, more expressively (`narration.EXPRESSIVE_NARRATOR`, 1.2; OmniVoice only).
+- **Pieces.** A paragraph with speech is split into the speech and the author's words: after a dash, every other
+  part split at a dash after punctuation (`— Wait,— he said.— Then…`); with quotes, the first quotation and every
+  quotation of three words or more (a word quoted in narration stays narration). Pieces of one paragraph are
+  separated by 260 ms. Character voices speak at `narration.CHARACTER_EXPRESSIVENESS` (0.85) or the book's, whichever
+  is higher.
+- Each voice has its own reference, voice conversion and outlier check; segment stats record the `voice`
+  (`narrator`, `expressive`, `men`, `women`).
 
 ### Resume (what is on disk)
 - After every segment its audio (44.1 kHz, 16-bit, mono) is appended to `work/<NNN>.pcm` and fsynced, then
