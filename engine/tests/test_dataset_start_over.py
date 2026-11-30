@@ -48,3 +48,13 @@ def test_a_plain_take_keeps_the_others(tmp_path):
     tone(store._part_path(vdir, 2))
     store.dataset_add(ctx, {"voice_id": vid, "part_index": 1, "path": str(tone(tmp_path / "t.wav", 3.0))})
     assert store._existing_parts(vdir) == [1, 2]
+
+
+def test_an_empty_voice_takes_the_language_of_its_first_part_only(tmp_path):
+    ctx = Ctx(tmp_path / "data")
+    vid = voices.voices_create(ctx, {"name": "Nova", "language": "zh"})["voice"]["id"]
+    vdir = store._voice_dir(ctx, {"voice_id": vid})
+    take = tone(tmp_path / "t.wav", 3.0)
+    store.dataset_add(ctx, {"voice_id": vid, "part_index": 1, "path": str(take), "language": "fr"})
+    store.dataset_add(ctx, {"voice_id": vid, "part_index": 2, "path": str(take), "language": "de"})
+    assert json.loads((vdir / "voice.json").read_text(encoding="utf-8"))["language"] == "fr"

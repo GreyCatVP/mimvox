@@ -809,11 +809,12 @@ pub fn segmented_help(
     selected: usize,
     on_pick: impl Fn(&mut AppState, usize) + Clone + 'static,
 ) -> El {
-    let mut strip = row().key(key.to_owned()).padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
-        1.0,
-        Color::BLACK.alpha(0.35),
-        p.well_rim,
-    );
+    let mut strip =
+        row().key(key.to_owned()).center_y().padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
+            1.0,
+            Color::BLACK.alpha(0.35),
+            p.well_rim,
+        );
     for (i, name) in options.iter().enumerate() {
         let on = i == selected;
         let pick = on_pick.clone();
@@ -852,11 +853,12 @@ pub fn segmented_fill(
     enabled: bool,
     on_pick: impl Fn(&mut AppState, usize) + Clone + 'static,
 ) -> El {
-    let mut strip = row().key(key.to_owned()).w_full().padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
-        1.0,
-        Color::BLACK.alpha(0.35),
-        p.well_rim,
-    );
+    let mut strip =
+        row().key(key.to_owned()).w_full().center_y().padding(3.0).gap(2.0).radius(17.0).fill(p.well).border_gradient(
+            1.0,
+            Color::BLACK.alpha(0.35),
+            p.well_rim,
+        );
     for (i, name) in options.iter().enumerate() {
         let on = i == selected;
         let mut opt = row()

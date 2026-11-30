@@ -46,18 +46,16 @@ fn own_language_strip(r: &RecordState, p: Pal) -> El {
         .child(lang::chip(&p, "own-lang-pick", &label, lang::Target::RecordText, true))
 }
 
-/// The new voice's name, shaped like the voice switch beside it.
+/// The new voice's name, built like the voice switch beside it: a 3-point well around a 28-point line.
 fn name_field(p: Pal, edit: &rune::TextEdit, hint: &str) -> El {
-    row()
-        .key("record-name")
-        .w(260.0)
-        .h(34.0)
-        .px(14.0)
-        .center_y()
-        .radius(17.0)
-        .fill(p.well)
-        .border(1.0, if edit.focused { p.accent.alpha(0.8) } else { p.well_rim })
-        .child(
+    let well = row().key("record-name").w(260.0).padding(3.0).radius(17.0).fill(p.well);
+    let well = if edit.focused {
+        well.border(1.0, p.accent.alpha(0.8))
+    } else {
+        well.border_gradient(1.0, rune::Color::BLACK.alpha(0.35), p.well_rim)
+    };
+    well.child(
+        row().w_full().h(28.0).px(11.0).center_y().child(
             rune::text_input(edit, ty::LABEL)
                 .key("record-name-input")
                 .single_line()
@@ -66,7 +64,8 @@ fn name_field(p: Pal, edit: &rune::TextEdit, hint: &str) -> El {
                 .placeholder(hint.to_owned(), p.text_faint)
                 .caret(p.accent, p.accent.alpha(0.35))
                 .on_edit(|s: &mut AppState| &mut s.record.new_name),
-        )
+        ),
+    )
 }
 
 fn target_strip(s: &AppState, p: Pal) -> El {
@@ -97,9 +96,9 @@ fn target_strip(s: &AppState, p: Pal) -> El {
     let Some(v) = kept else { return line };
     let (old, read) = (crate::ui::lang::name(v.lang()), crate::ui::lang::name(r.lang()));
     let (note, color) = if new {
-        (format!("“{}” keeps its {} recordings.", v.name, old), p.text_faint)
+        (format!("“{}” stays in {}.", v.name, old), p.text_faint)
     } else {
-        (format!("Its {} recordings are replaced by {} ones.", old, read), p.warn)
+        (format!("“{}” switches to {}: its {} recordings and trained model are replaced.", v.name, read, old), p.warn)
     };
     col().w_full().gap(6.0).child(line).child(txt(note, 13.0, 400.0, color))
 }
@@ -356,9 +355,8 @@ pub fn over_dialog(s: &AppState, p: &crate::ui::theme::Palette) -> Option<El> {
     let v = crate::ui::shell::active_voice(s)?;
     let (old, read) = (lang::name(v.lang()), lang::name(&plan.language));
     let body = format!(
-        "Its {} {old} recordings, its reference clips and its trained model are replaced by the {read} ones you record. \
-         Nothing changes until you save the first part.",
-        v.parts
+        "Its {old} recordings, reference clips and trained model are replaced by the {read} ones you record. \
+         Nothing changes until you save the first part."
     );
     let card = col()
         .key("over-dialog")

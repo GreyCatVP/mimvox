@@ -344,6 +344,23 @@ def _summary(vdir: str | Path, meta: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _write_voice_meta(vdir: Path, meta: dict[str, Any]) -> None:
+    path = vdir / "voice.json"
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=1)
+    tmp.replace(path)
+
+
+def _set_language(vdir: Path, language: str) -> None:
+    """The first part read into an empty voice gives it the reading language."""
+    with (vdir / "voice.json").open(encoding="utf-8") as f:
+        meta = json.load(f)
+    if language and meta.get("language") != language and not _existing_parts(vdir):
+        meta["language"] = language
+        _write_voice_meta(vdir, meta)
+
+
 def _start_over(vdir: Path, language: Any) -> None:
     """Recording over a voice: it keeps its id and name; recordings, references and the trained model go."""
     meta_path = vdir / "voice.json"
@@ -356,10 +373,7 @@ def _start_over(vdir: Path, language: Any) -> None:
             p.unlink()
     meta = {k: old[k] for k in ("id", "name", "created") if k in old}
     meta["language"] = language if isinstance(language, str) and language else old.get("language")
-    tmp = meta_path.with_name(meta_path.name + ".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
-        json.dump(meta, f, indent=1)
-    tmp.replace(meta_path)
+    _write_voice_meta(vdir, meta)
 
 
 @method("dataset.add")
@@ -383,6 +397,8 @@ def dataset_add(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     with _LOCK:
         if params.get("start_over") is True:
             _start_over(vdir, params.get("language"))
+        elif isinstance(params.get("language"), str):
+            _set_language(vdir, params["language"])
         _ddir(vdir).mkdir(parents=True, exist_ok=True)
         write_wav(_part_path(vdir, n), y, sr)
         meta = _load_meta(vdir)
