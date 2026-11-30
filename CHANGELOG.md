@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+* **A voice can be in any language the speech models speak:** keeping a Design take in Italian, Portuguese, Japanese
+  and the other languages without reading texts, or switching a voice to one, no longer fails with "Unsupported
+  language". Opening a book detects its language among all of them too, so a Japanese or Arabic book is no longer
+  taken for English.
+* **Redub's fourth mode is called Add subtitles,** so its card fits the narrowest window.
+
 ## 0.8.0
 
 * **Redub's Video with subtitles mode:** any audio or video file gets subtitles with its own sound. Mimvox transcribes
