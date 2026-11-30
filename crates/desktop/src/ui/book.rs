@@ -133,6 +133,8 @@ struct Cast {
 
 pub struct BookState {
     pub shown: bool,
+    /// A book from "Your books" is shown over the draft, which stays to come back to.
+    pub show_project: bool,
     /// Generation seconds per audio second this computer has measured, for Best and for Fast.
     measured_rtf: [Option<f32>; 2],
     picking: bool,
@@ -194,6 +196,7 @@ impl Default for BookState {
     fn default() -> Self {
         BookState {
             shown: false,
+            show_project: false,
             measured_rtf: [None, None],
             picking: false,
             importing: None,
@@ -343,6 +346,7 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
     file.chapters.clear(); // the texts live in the draft chapters (edited there)
     s.book.draft = Some(Draft { file, chapters, auto, before_split: None });
     s.book.renaming = None;
+    s.book.show_project = false;
     s.book.shown = true;
 }
 
@@ -1095,7 +1099,7 @@ fn reset_partial(p: &mut BookSummary) {
 fn open_book(s: &mut AppState, id: &str) {
     let (m, p) = protocol::book_id_request("book.get", id);
     s.book.get_req = shell::request(s, m, p);
-    s.book.draft = None;
+    s.book.show_project = true;
     s.book.shown = true;
 }
 
@@ -1112,6 +1116,13 @@ fn forget_book(s: &mut AppState, id: &str) {
 fn close(s: &mut AppState) {
     s.book.renaming = None;
     s.book.adding = None;
+    if s.book.show_project && s.book.draft.is_some() && s.book.project.is_some() {
+        s.book.show_project = false;
+        if !s.book.running() {
+            s.book.project = None;
+        }
+        return;
+    }
     if s.book.draft.take().is_none() && !s.book.running() {
         s.book.project = None;
     }
@@ -1792,7 +1803,7 @@ pub fn panel(s: &AppState, p: Palette) -> El {
     let head =
         row().key("book-head").pin(None, Some(14.5), Some(22.0), None).gap(10.0).center_y().child(mode_switch(s, p));
     let mut c = section_panel(p, "Book").key("book-panel").grow(1.0).min_w(0.0).h_full().gap(12.0).child(head);
-    c = if let Some(d) = &s.book.draft {
+    c = if let Some(d) = s.book.draft.as_ref().filter(|_| !(s.book.show_project && s.book.project.is_some())) {
         c.child(draft_view(s, p, d))
     } else if let Some(b) = &s.book.project {
         c.child(project_view(s, p, b))
@@ -2840,7 +2851,8 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         ).child(keep));
     }
     let mut list = col().w_full().gap(6.0);
-    let shown = s.book.project.as_ref().map(|b| b.id.as_str());
+    let draft_shown = s.book.draft.is_some() && !(s.book.show_project && s.book.project.is_some());
+    let shown = s.book.project.as_ref().filter(|_| !draft_shown).map(|b| b.id.as_str());
     let mut books: Vec<&BookSummary> =
         s.book.recent.iter().map(|b| s.book.project.as_ref().filter(|p| p.id == b.id).unwrap_or(b)).collect();
     books.sort_by_key(|b| !of_active_voice(s, b));
@@ -2887,7 +2899,44 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         }
         list = list.child(card);
     }
-    let books = if books.is_empty() {
+    if let Some(d) = s.book.draft.as_ref() {
+        let picked = d.chapters.iter().filter(|c| c.include).count();
+        list = list.child(
+            row()
+                .key("book-recent-draft")
+                .w_full()
+                .px(10.0)
+                .py(8.0)
+                .gap(8.0)
+                .center_y()
+                .radius(radius::CONTROL)
+                .fill(if draft_shown { p.accent.alpha(0.12) } else { p.glass_hover.alpha(0.0) })
+                .hover(p.glass_hover)
+                .focusable(true)
+                .role("button")
+                .label("Back to the book being set up")
+                .on_press(|s: &mut AppState| {
+                    s.book.show_project = false;
+                    s.book.shown = true;
+                })
+                .child(
+                    col()
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(2.0)
+                        .child(text(book_title(d)).font(ty::LABEL).color(p.text).truncate())
+                        .child(
+                            row().gap(6.0).center_y().child(status_dot(p, Tone::Neutral, false)).child(
+                                text(format!("Draft · {picked} of {} chapters picked", d.chapters.len()))
+                                    .font(ty::CAPTION)
+                                    .color(p.text_faint)
+                                    .truncate(),
+                            ),
+                        ),
+                ),
+        );
+    }
+    let books = if books.is_empty() && s.book.draft.is_none() {
         col().key("book-recent-empty").w_full().child(
             text("Books you read appear here, so you can come back to them.")
                 .font(ty::CAPTION)
@@ -3531,6 +3580,16 @@ mod cast_tests {
             s.book.cast.req.is_some() || s.book.cast.error.is_some(),
             "book.cast is asked, and answers from what the engine kept"
         );
+    }
+
+    #[test]
+    fn a_book_opened_from_the_list_keeps_the_draft_to_come_back_to() {
+        let mut s = state(3, Role::Men);
+        s.book.project = Some(BookSummary { id: "b".into(), status: "done".into(), ..Default::default() });
+        open_book(&mut s, "b");
+        assert!(s.book.draft.is_some() && s.book.show_project);
+        close(&mut s);
+        assert!(s.book.draft.is_some() && !s.book.show_project && s.book.project.is_none());
     }
 
     #[test]
