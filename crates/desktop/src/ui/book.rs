@@ -2160,7 +2160,7 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
                 .center()
                 .label("Speakers found")
                 .help("Speakers found: Gemma has read this chapter, so it needs no new search")
-                .child(icon_el(&icons::NEURAL, 14.0, p.accent))
+                .child(icon_el(&icons::BRAIN, 15.0, p.accent))
         } else {
             el().size(28.0, 28.0)
         });
