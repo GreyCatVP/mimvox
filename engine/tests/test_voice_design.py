@@ -174,14 +174,10 @@ def test_ukrainian_is_read_again_by_holos(tmp_path, ctx, monkeypatch):
         sf.write(params.out_path, np.zeros(48000, np.float32), 24000)
         return str(params.out_path)
 
-    async def no_converter(*_a):
-        return None
-
     monkeypatch.setattr(OMNIVOICE, "_status", "ready")
     monkeypatch.setattr(OMNIVOICE, "design", fake_design([]))
     monkeypatch.setattr(HOLOS, "_status", "ready")
     monkeypatch.setattr(HOLOS, "synthesize", holos_says)
-    monkeypatch.setattr(tts, "holos_timbre", no_converter)
     res = run(ctx, model="omnivoice", language="uk", text="Привіт", description="male")
     assert res["exact_stress"] is True and res["duration_s"] == 2.0
     assert res["path"].endswith("speech.wav") and res["reference"].endswith("voice.wav")

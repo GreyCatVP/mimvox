@@ -947,12 +947,8 @@ the clip's language does not matter (only timbre and manner are taken, never the
 for OmniVoice. Measured on an RTX 4070: about 0.1 s per second of speech (10x OmniVoice), 2.3 GB of VRAM.
 
 - **Timbre.** HolosTTS's voice encoder keeps little of a voice: speaker similarity to the reference clip (ECAPA) was
-  0.76, against 0.94 for OmniVoice from the same clip. A trained voice goes through RVC as always; for a voice that is
-  not trained, every HolosTTS segment goes through the zero-shot converter (Seed-VC, the `native_accent` component)
-  toward the reference clip, which brings it to 0.88. `quality` sets the converter's steps (12 Best, 8 Fast). Without
-  the converter the segment is used as HolosTTS made it. The conversion costs about as much time as OmniVoice itself
-  (about 4-5x real time instead of about 20x), so it depends on `keep_voice`: default `true` in `tts.generate`,
-  `false` in `book.start` (a book stores it with its settings).
+  0.76, against 0.94 for OmniVoice from the same clip. A trained voice goes through RVC as always; a voice that is not
+  trained is used as HolosTTS made it (the zero-shot converter made the Ukrainian "р" burr, so it is not used here).
 - **`exact_stress`** (`tts.generate`, `book.start`; default `true`): `false` speaks Ukrainian with OmniVoice even when
   HolosTTS is installed. A book keeps the value it started with.
 
@@ -1453,8 +1449,7 @@ only shows it.
 - `not_ready` without the component, `bad_request` for a `cast` other than `fast` or `careful`.
 
 ### `book.add` (more chapters for a book)
-`{"id","chapters":[{"title","text","number"?}],"voice_id"?,"voices"?,"cast"?,"keep_voice"?,"m4b"?,"read_titles"?,
-"exact_stress"?}` -> as `book.get`: adds the chapters the book lacks (one with the same text is skipped;
+`{"id","chapters":[{"title","text","number"?}],"voice_id"?,"voices"?,"cast"?,"m4b"?,"read_titles"?,"exact_stress"?}` -> as `book.get`: adds the chapters the book lacks (one with the same text is skipped;
 `bad_request` when none is new), numbered in the files by `number` (the chapter's place in the source, also accepted by
 `book.start`), and leaves the book `paused`. `voice_id`, `voices`, `cast` and the flags replace the book's from now on,
 as in `book.start`; `book.resume` reads the new chapters into its folder (the speakers of their lines are found first
@@ -1462,7 +1457,7 @@ when it is read with several voices). `busy` while it is read.
 
 ### `book.resume` / `book.pause` / `book.cancel`
 `book.resume`, `book.reread` and `book.add` take the settings to read on with: `voice_id`, `voices` (the roles given),
-`cast`, `keep_voice`, `m4b`, `read_titles` and `exact_stress` replace the book's for the chapters read from then on.
+`cast`, `m4b`, `read_titles` and `exact_stress` replace the book's for the chapters read from then on.
 - `book.resume {"id", ...}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
   with the settings it was started with, from the next unfinished segment (see Resume); a chapter whose segments were
   all made before the stop but whose file was not written is finished first (`book.chapter`). `bad_request` for a

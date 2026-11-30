@@ -1483,7 +1483,6 @@ pub struct BookParams<'a> {
     pub m4b: bool,
     pub read_titles: bool,
     pub exact_stress: bool,
-    pub keep_voice: bool,
     /// `auto` or a `SpeechModel` id.
     pub model: &'a str,
     /// Character voices: the men's and the women's lines; the narrator reads the rest.
@@ -1584,7 +1583,6 @@ pub struct BookCastProgress {
 pub fn book_start(p: &BookParams<'_>) -> Request {
     let params = json!({
         "exact_stress": p.exact_stress,
-        "keep_voice": p.keep_voice,
         "model": p.model,
         "title": p.title,
         "source": p.source,

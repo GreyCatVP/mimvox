@@ -335,9 +335,8 @@ def _settings(params: dict[str, Any]) -> dict[str, Any]:
     lang, _ = tts.speech_language(params)
     m4b = params.get("m4b", False)
     titles = params.get("read_titles", True)
-    keep_voice = params.get("keep_voice", False)
-    if not isinstance(m4b, bool) or not isinstance(titles, bool) or not isinstance(keep_voice, bool):
-        raise EngineError("bad_request", "'m4b', 'read_titles' and 'keep_voice' must be true or false")
+    if not isinstance(m4b, bool) or not isinstance(titles, bool):
+        raise EngineError("bad_request", "'m4b' and 'read_titles' must be true or false")
     chosen = params.get("voices") or {}
     if (
         not isinstance(chosen, dict)
@@ -361,7 +360,6 @@ def _settings(params: dict[str, Any]) -> dict[str, Any]:
         "output_format": params.get("output_format") or "wav",
         "m4b": m4b,
         "read_titles": titles,
-        "keep_voice": keep_voice,
         "voices": roles,
         "cast": mode if any(roles.values()) else None,
     }
@@ -406,8 +404,6 @@ async def _voice(ctx: Context, data: config.DataDir, st: dict[str, Any], voice_i
         requested, st.get("native_voice") or "auto", lang, has_pth, voice_match, zs_worker is not None
     )
     zs = tts.zero_shot(ctx, choice, zs_worker, ref, st["quality"])
-    if zs is None and not use_rvc and st.get("keep_voice", False):
-        zs = await tts.holos_timbre(ctx, backend, data, ref, st["quality"])
     ref_fields = await aio.run_io(reflang.fields, ref, lang, choice.accent == "native-us")
     return _Voice(
         backend,
@@ -725,7 +721,7 @@ async def _overrides(data: config.DataDir, params: dict[str, Any]) -> dict[str, 
         out["voices"] = {r: v for r, v in roles.items() if v is None or isinstance(v, str)}
     if params.get("cast") is not None:
         out["cast"] = _cast_mode(params)
-    for flag in ("keep_voice", "m4b", "read_titles", "exact_stress"):
+    for flag in ("m4b", "read_titles", "exact_stress"):
         if params.get(flag) is not None:
             if not isinstance(params[flag], bool):
                 raise EngineError("bad_request", f"'{flag}' must be true or false")

@@ -166,8 +166,6 @@ pub struct BookState {
     pub recent: Vec<BookSummary>,
     pub m4b: bool,
     pub read_titles: bool,
-    /// Ukrainian with exact stress through the voice converter: closer to the voice, about four times slower.
-    pub keep_voice: bool,
     pub expressiveness: f32,
     settings_loaded: bool,
     draft_restored: bool,
@@ -223,7 +221,6 @@ impl Default for BookState {
             recent: Vec::new(),
             m4b: false,
             read_titles: true,
-            keep_voice: false,
             expressiveness: EXPRESSIVENESS,
             settings_loaded: false,
             draft_restored: false,
@@ -947,7 +944,6 @@ fn start(s: &mut AppState) {
         m4b: s.book.m4b,
         read_titles: s.book.read_titles,
         exact_stress: s.speak.exact_stress,
-        keep_voice: s.book.keep_voice,
         model: &super::speak::model(s),
         men: cast_voice(s, Role::Men),
         women: cast_voice(s, Role::Women),
@@ -1167,12 +1163,8 @@ fn settings_now(s: &AppState, params: &mut Value) {
         params["voices"] = json!({ "men": cast_voice(s, Role::Men), "women": cast_voice(s, Role::Women) });
         params["cast"] = json!(s.book.cast_mode.as_str());
     }
-    for (key, on) in [
-        ("keep_voice", s.book.keep_voice),
-        ("m4b", s.book.m4b),
-        ("read_titles", s.book.read_titles),
-        ("exact_stress", s.speak.exact_stress),
-    ] {
+    for (key, on) in [("m4b", s.book.m4b), ("read_titles", s.book.read_titles), ("exact_stress", s.speak.exact_stress)]
+    {
         params[key] = json!(on);
     }
 }
@@ -1920,8 +1912,6 @@ pub fn settle(s: &mut AppState) -> bool {
             s.book.m4b = super::onboarding::setting("book_m4b").and_then(|v| v.as_bool()).unwrap_or(false);
             s.book.read_titles =
                 super::onboarding::setting("book_read_titles").and_then(|v| v.as_bool()).unwrap_or(true);
-            s.book.keep_voice =
-                super::onboarding::setting("book_keep_voice").and_then(|v| v.as_bool()).unwrap_or(false);
             s.book.expressiveness = super::onboarding::setting("book_expressiveness")
                 .and_then(|v| v.as_f64())
                 .map(|v| v as f32)
@@ -1944,7 +1934,6 @@ pub fn settle(s: &mut AppState) -> bool {
             s.book.settings_dirty = false;
             super::onboarding::save_setting("book_m4b", json!(s.book.m4b));
             super::onboarding::save_setting("book_read_titles", json!(s.book.read_titles));
-            super::onboarding::save_setting("book_keep_voice", json!(s.book.keep_voice));
             super::onboarding::save_setting(
                 "book_expressiveness",
                 json!((s.book.expressiveness * 100.0).round() / 100.0),
@@ -3031,7 +3020,7 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         s.book.settings_dirty = true;
     });
     // Keyed slots: both checkboxes have the same own key. The inset keeps the scroll area's clip off their border.
-    let mut opts = col()
+    let opts = col()
         .key("book-opts")
         .w_full()
         .pl(2.0)
@@ -3040,16 +3029,6 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         .child(
             el().key("book-opt-titles").w_full().help("Each chapter starts with its title read aloud").child(titles),
         );
-    if super::speak::language(s) == "uk" && super::setuprun::has(s, "ukrainian") && s.speak.exact_stress {
-        let keep = kit::checkbox(&p, s.book.keep_voice, "Closer voice (slower)", |s| {
-            s.book.keep_voice = !s.book.keep_voice;
-            s.book.settings_dirty = true;
-        });
-        opts = opts.child(el().key("book-opt-keep-voice").w_full().help(
-            "Ukrainian with exact stress goes through the voice converter: more like the voice, but slower. It applies \
-             to the chapters read after it is set.",
-        ).child(keep));
-    }
     let mut list = col().w_full().gap(6.0);
     let draft_shown = s.book.draft.is_some() && !(s.book.show_project && s.book.project.is_some());
     let shown = s.book.project.as_ref().filter(|_| !draft_shown).map(|b| b.id.as_str());

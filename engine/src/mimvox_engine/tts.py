@@ -514,11 +514,6 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     # native-us: RVC for a trained voice, else the zero-shot converter; without either the voice's own reference
     choice = accent.choose(requested, native_voice, lang, has_pth, index_rate, zs_worker is not None)
     zs = zero_shot(ctx, choice, zs_worker, ref, quality)
-    keep_voice = params.get("keep_voice", True)
-    if not isinstance(keep_voice, bool):
-        raise EngineError("bad_request", "'keep_voice' must be true or false")
-    if zs is None and not use_rvc and keep_voice:
-        zs = await holos_timbre(ctx, backend, data, ref, quality)
     # The clip that will speak and its real language (a foreign one carries its accent into `lang`).
     ref_fields = await aio.run_io(reflang.fields, ref, lang, choice.accent == "native-us")
     segs = segment_text(text, backend.count_tokens)
@@ -565,20 +560,6 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
         **choice.fields(),
         **ref_fields,
     }
-
-
-async def holos_timbre(
-    ctx: Context, backend: backends.TtsBackend, data: config.DataDir, ref: str, quality: str
-) -> zsvc.Bound | None:
-    """HolosTTS keeps little of an untrained voice's timbre (ECAPA 0.76 to the reference, against 0.94 for OmniVoice);
-    the zero-shot converter brings it back to 0.88. None for another backend or without the converter."""
-    if backend.name != "holos":
-        return None
-    worker = await aio.run_io(zsvc.get, ctx.runtime, data.root)
-    if worker is None:
-        return None
-    vram = float((getattr(ctx, "device", None) or {}).get("vram_gb") or 0.0)
-    return zsvc.Bound(worker, ref, zsvc.turn_lock(vram), quality)
 
 
 def zero_shot(

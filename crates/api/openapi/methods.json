@@ -4629,11 +4629,6 @@
             ],
             "default": "auto"
           },
-          "keep_voice": {
-            "type": "boolean",
-            "description": "Run HolosTTS (Ukrainian) segments of an untrained voice through the zero-shot converter",
-            "default": true
-          },
           "exact_stress": {
             "type": "boolean",
             "description": "false speaks Ukrainian with OmniVoice even when HolosTTS is installed",
