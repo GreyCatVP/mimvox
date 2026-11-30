@@ -1760,6 +1760,10 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
                     Some(v) => *v = info,
                     None => s.shell.voices.push(info),
                 }
+                // The clip is replaced in place: the player would resume the old one at the same path.
+                if let Some(path) = role_audio(s, role) {
+                    playbar::stop_path(s, &[path.as_path()]);
+                }
                 set_role_voice(s, role, &voice);
                 shell::refresh_voices(s);
             }
