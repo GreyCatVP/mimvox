@@ -1533,8 +1533,8 @@ def _cached_cast(data: config.DataDir, texts: list[str], language: str, mode: st
         return None
     keys = Counter(str(p["book"]) for p in parts if p.get("book"))
     books = [b for k, _ in keys.most_common() if (b := _read_json(_cast_path(data, k)))]
-    if not books:
-        return None
+    if not books:  # no speech in any of them: nothing to search, every line is the narrator's
+        books = [{"version": cast.VERSION, "mode": mode, "language": language, "narrator": {}, "characters": []}]
     chapters = [p["chapter"] for p in parts]
     counts = Counter(r for ch in chapters for r in (ch.get("roles") or {}).values())
     found = {
@@ -1587,8 +1587,9 @@ async def _search(
     """Searches only the chapters never searched (`todo`), then puts the result for `texts` together."""
     st = book["settings"]
     lang, mode = str(st.get("language")), str(st["cast"])
-    found = await _analyze(ctx, data, todo, book, progress, job)
-    await aio.run_io(_save_cast, data, cast.key(todo, lang, mode), found, todo)
+    if todo:
+        found = await _analyze(ctx, data, todo, book, progress, job)
+        await aio.run_io(_save_cast, data, cast.key(todo, lang, mode), found, todo)
     whole = await aio.run_io(_cached_cast, data, texts, lang, mode)
     if whole is None:
         raise EngineError("internal", "the speakers found could not be put together")

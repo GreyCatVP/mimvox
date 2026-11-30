@@ -282,6 +282,12 @@ def test_more_chapters_join_the_book_in_their_place(data):
     assert st["voices"] == {"men": "a", "women": "w"} and st["m4b"] is True
 
 
+def test_chapters_without_speech_need_no_search(data):
+    found = book._cached_cast(data, ["Title page.", "An epigraph."], "en", "careful")
+    assert found is not None and found["characters"] == []
+    assert [c["roles"] for c in found["chapters"]] == [{}, {}]
+
+
 def test_settings_change_while_a_book_waits(data):
     settings = {"voice_id": "v", "language": "uk", "read_titles": True, "output_format": "wav", "m4b": False}
     b = book._create(data, "Book", None, None, [{"title": "One", "text": "Text.", "words": 1}], settings)

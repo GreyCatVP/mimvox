@@ -2745,13 +2745,18 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
                 .help("Words, and about how long this chapter's audio will be"),
         );
     if s.book.voices > 1 {
-        r = r.child(if chapter_searched(s, c) && !s.book.cast.speechless.contains(&chapter_fingerprint(c)) {
-            el().key(format!("book-searched{i}"))
-                .size(28.0, 28.0)
-                .center()
-                .label("Speakers found")
-                .help("Speakers found: Gemma has read this chapter, so it needs no new search")
-                .child(icon_el(&icons::BRAIN, 15.0, p.accent))
+        let speechless = s.book.cast.speechless.contains(&chapter_fingerprint(c));
+        r = r.child(if chapter_searched(s, c) {
+            let (help, color) = if speechless {
+                ("No dialogue: the narrator reads it all, so it needs no search", p.warn)
+            } else {
+                ("Speakers found: Gemma has read this chapter, so it needs no new search", p.accent)
+            };
+            el().key(format!("book-searched{i}")).size(28.0, 28.0).center().label(help).help(help).child(icon_el(
+                &icons::BRAIN,
+                15.0,
+                color,
+            ))
         } else {
             el()
         });
