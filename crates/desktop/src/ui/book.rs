@@ -116,6 +116,8 @@ struct Cast {
     /// [`chapter_fingerprint`]s of the chapters last asked about, and the mode: any of them can be read without asking again.
     asked: Vec<u64>,
     asked_mode: CastMode,
+    /// What `asked` becomes once the search running now ends well.
+    asking: Option<(Vec<u64>, CastMode)>,
     found: Option<BookCast>,
     error: Option<String>,
     men: Option<String>,
@@ -630,6 +632,18 @@ fn cast_covers(s: &AppState) -> bool {
         && s.book.draft.as_ref().is_some_and(|d| included_fingerprints(d).iter().all(|f| c.asked.contains(f)))
 }
 
+/// The engine keeps each chapter's result: the chapters searched before stay searched.
+fn searched(c: &mut Cast) {
+    if let Some((asked, mode)) = c.asking.take() {
+        (c.asked, c.asked_mode) = (asked, mode);
+    }
+}
+
+/// Gemma has read this chapter for the mode picked now.
+fn chapter_searched(s: &AppState, c: &DraftChapter) -> bool {
+    s.book.cast.asked_mode == s.book.cast_mode && s.book.cast.asked.contains(&chapter_fingerprint(c))
+}
+
 fn cast_running(s: &AppState) -> bool {
     s.book.cast.req.is_some() || s.book.cast.job.is_some()
 }
@@ -657,13 +671,15 @@ fn find_speakers(s: &mut AppState) {
     let Some(d) = s.book.draft.as_ref() else { return };
     let lang = book_language(s);
     let mode = s.book.cast_mode;
-    let asked = included_fingerprints(d);
+    let mut asked = included_fingerprints(d);
+    if s.book.cast.asked_mode == mode {
+        asked.extend(s.book.cast.asked.iter().filter(|f| !asked.contains(f)).copied().collect::<Vec<_>>());
+    }
     let (m, p) = protocol::book_cast(&included(d), &lang, mode);
     let req = shell::request(s, m, p);
     let c = &mut s.book.cast;
     c.req = req;
-    c.asked = asked;
-    c.asked_mode = mode;
+    c.asking = Some((asked, mode));
     c.found = None;
     c.pct = 0.0;
     c.error = req.is_none().then(|| "Could not reach the engine.".to_owned());
@@ -1114,6 +1130,7 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
             Ok(c) if c.job.is_some() => b.cast.job = Some(c.key),
             Ok(c) => {
                 b.cast.found = Some(c);
+                searched(&mut b.cast);
                 reuse_book_voices(s);
             }
             Err(e) => b.cast.error = Some(friendly(&e)),
@@ -1282,7 +1299,10 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
             let c = &mut s.book.cast;
             (c.req, c.job, c.cancelling) = (None, None, false);
             match serde_json::from_value::<BookCast>(data.clone()) {
-                Ok(found) => c.found = Some(found),
+                Ok(found) => {
+                    c.found = Some(found);
+                    searched(c);
+                }
                 Err(e) => c.error = Some(e.to_string()),
             }
         }
@@ -2082,6 +2102,18 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
         .child(text(format!("{}", i + 1)).font(ty::NUM).color(p.text_faint).w(26.0))
         .child(el().grow(1.0).min_w(0.0).child(title))
         .child(text(meta).font(ty::CAPTION).color(p.text_faint));
+    if s.book.voices > 1 {
+        r = r.child(if chapter_searched(s, c) {
+            el().key(format!("book-searched{i}"))
+                .size(28.0, 28.0)
+                .center()
+                .label("Speakers found")
+                .help("Speakers found: Gemma has read this chapter, so it needs no new search")
+                .child(icon_el(&icons::USER, 14.0, p.accent))
+        } else {
+            el().size(28.0, 28.0)
+        });
+    }
     r = r.child(small_icon(p, format!("book-split{i}"), &SPLIT, "Split this chapter in two", move |s| split(s, i)));
     r = r.child(if last {
         el().size(28.0, 28.0)
@@ -3163,6 +3195,32 @@ mod cast_tests {
         assert!(role_audio(&s, Role::Women).is_some_and(|p| p.ends_with("reference.wav")));
         s.book.cast.samples.push((Role::Women, json!({"path": "/t/a.wav", "reference": "/t/r.wav"})));
         assert_eq!(role_audio(&s, Role::Women), Some(PathBuf::from("/t/a.wav")));
+    }
+
+    #[test]
+    fn chapters_stay_marked_searched_across_searches() {
+        let mut s = state(3, Role::Men);
+        s.book.cast_mode = CastMode::Careful;
+        for (i, c) in s.book.draft.as_mut().unwrap().chapters.iter_mut().enumerate() {
+            c.text = format!("Chapter {i} text.");
+            c.include = i == 1;
+        }
+        find_speakers(&mut s);
+        let id = s.book.cast.req.unwrap_or(1);
+        s.book.cast.req = Some(id);
+        assert!(!chapter_searched(&s, &s.book.draft.as_ref().unwrap().chapters[1]), "not before the answer");
+        on_response(&mut s, id, &Ok(json!({"key": "k", "job": null})));
+        toggle_include(&mut s, 1);
+        toggle_include(&mut s, 2);
+        find_speakers(&mut s);
+        let id = s.book.cast.req.unwrap_or(2);
+        s.book.cast.req = Some(id);
+        on_response(&mut s, id, &Ok(json!({"key": "k", "job": null})));
+        let d = s.book.draft.as_ref().unwrap();
+        assert!(chapter_searched(&s, &d.chapters[1]) && chapter_searched(&s, &d.chapters[2]));
+        assert!(!chapter_searched(&s, &d.chapters[3]));
+        s.book.cast_mode = CastMode::Fast;
+        assert!(!chapter_searched(&s, &s.book.draft.as_ref().unwrap().chapters[1]), "only for the mode searched");
     }
 
     #[test]
