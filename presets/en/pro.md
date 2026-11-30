@@ -17,7 +17,7 @@ There's something generous about a day like this. It does not ask for much. It s
 ## Numbers, dates and times
 Let me read some numbers the way people actually say them. My flat is on the fourteenth floor of building two hundred and seven. The meeting starts at a quarter past nine and ends at ten forty five. The train leaves at six fifty, but it is usually about eight minutes late.
 
-I was born on the third of March, nineteen ninety four. My grandmother was born in nineteen sixty one, and my little cousin will turn twelve on the twenty ninth of August. The next leap year is two thousand twenty eight, and the one after that is two thousand thirty two.
+I was born on the third of March, nineteen ninety four. My grandmother was born in nineteen forty one, and my little cousin will turn twelve on the twenty ninth of August. The next leap year is two thousand twenty eight, and the one after that is two thousand thirty two.
 
 A coffee costs three dollars and fifty cents. This jacket was nineteen ninety nine, but it is on sale for just thirty percent less. The flight to Oslo takes two hours and fifteen minutes, and the ticket was four hundred and eighty six euros.
 
@@ -84,7 +84,7 @@ Juggling jolly jellyfish just gently jostles joyful jackals. Gentle giraffes gig
 Now a few easy ones to finish: toy boat, toy boat, toy boat. Unique, unique, unique. Red leather, yellow leather. Good, better, best.
 
 ## Under the hood
-Let me explain how a voice model works, in simple words. First, a microphone converts the vibrations in the air into an electrical signal. A tiny chip then measures that signal thousands of times every second, and turns it into a long list of numbers. That process is called digital sampling.
+Let me explain how a voice model works, in simple words. First, a microphone converts the vibrations in the air into an electrical signal. A tiny chip then measures that signal tens of thousands of times every second, and turns it into a long list of numbers. That process is called digital sampling.
 
 The computer takes those numbers and cuts them into short frames. For each frame, an algorithm calculates a spectrogram: a picture of which frequencies are loud and which are quiet at that exact moment. A neural network studies thousands of these pictures, and slowly learns the patterns that make your voice sound like you.
 
@@ -113,11 +113,11 @@ Wait. Calm down. Take a deep breath. It's only a sandwich. In a week, nobody wil
 What a strange thing a human heart is. It can feel joy, grief, fear, and anger, all before breakfast. And yet, when somebody kind says, "I understand," all of it gets a little lighter. Thank you for being there. I really mean that.
 
 ## A journey across Europe
-Last summer I traveled across Europe by train. I began in Lisbon, where yellow trams climb the steep hills and the pastries are warm and sweet. From there I went to Madrid, then Barcelona, and then north through the mountains to Zurich.
+Last autumn I traveled across Europe by train. I began in Lisbon, where yellow trams climb the steep hills and the pastries are warm and sweet. From there I went to Madrid, then Barcelona, and then north through the mountains to Zurich.
 
 In Vienna I met a friendly violinist named Elisabeth Hoffmann, who played Mozart on a quiet bridge at midnight. In Prague, I shared a table with a retired engineer called Jonathan Kowalski, who spoke five languages and told wonderful stories about Warsaw, Budapest, and Krakow.
 
-The longest ride was from Munich to Copenhagen. We crossed rivers, forests, and tiny villages with names I could not pronounce. Near Hamburg, a conductor named Matthias handed me a hot chocolate and a map, and said, "Young man, you are going the right way."
+The longest ride was from Munich to Copenhagen. We crossed rivers, forests, and tiny villages with names I could not pronounce. Near Hamburg, a conductor named Matthias handed me a hot chocolate and a map, and said, "Don't worry, you are going the right way."
 
 The most beautiful moment came in Reykjavik, where the northern lights danced over the harbor in green and violet. I stood there in the freezing air, speechless. Sometimes the world is simply bigger and kinder than you expect.
 

@@ -18,7 +18,7 @@ O asemenea zi nu-ți cere nimic. Îți dă doar timp și te lasă pe tine să ho
 ## Numere, date și ore
 Citesc acum câteva numere, așa cum le spunem în fiecare zi. Locuiesc la etajul paisprezece, în blocul cu numărul două sute șapte. Ședința începe la nouă și un sfert și se termină la unsprezece fără un sfert. Trenul pleacă la șase și cincizeci, dar are de obicei opt minute întârziere.
 
-M-am născut pe trei martie o mie nouă sute nouăzeci și patru. Bunica s-a născut în o mie nouă sute șaizeci și unu, iar vărul meu mai mic împlinește doisprezece ani pe douăzeci și nouă august.
+M-am născut pe trei martie o mie nouă sute nouăzeci și patru. Bunica s-a născut în o mie nouă sute patruzeci și unu, iar vărul meu mai mic împlinește doisprezece ani pe douăzeci și nouă august.
 
 O cafea costă paisprezece lei și cincizeci de bani. Geaca aceasta a costat trei sute nouăzeci și nouă de lei, dar acum e cu treizeci la sută mai ieftină. Zborul până la Viena durează o oră și patruzeci de minute.
 

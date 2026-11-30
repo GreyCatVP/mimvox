@@ -18,7 +18,7 @@ Il y a quelque chose de généreux dans une journée pareille. Elle ne demande p
 ## Chiffres, dates et heures
 Lisons quelques nombres comme on les prononce vraiment. J'habite au quatorzième étage du bâtiment deux cent sept. La réunion commence à neuf heures et quart et se termine à onze heures moins le quart. Le train part à six heures cinquante, mais il a presque toujours huit minutes de retard.
 
-Je suis né le trois mars mille neuf cent quatre-vingt-quatorze. Ma grand-mère est née en mille neuf cent soixante et un, et ma petite cousine fêtera ses douze ans le vingt-neuf août. La prochaine année bissextile sera deux mille vingt-huit, et la suivante, deux mille trente-deux. Mon frère, lui, est né un vingt-neuf février : il ne fête son vrai anniversaire qu'une fois tous les quatre ans.
+Je suis né le trois mars mille neuf cent quatre-vingt-quatorze. Ma grand-mère est née en mille neuf cent quarante et un, et ma petite cousine fêtera ses douze ans le vingt-neuf août. La prochaine année bissextile sera deux mille vingt-huit, et la suivante, deux mille trente-deux. Mon frère, lui, est né un vingt-neuf février : il ne fête son vrai anniversaire qu'une fois tous les quatre ans.
 
 Un café coûte deux euros cinquante. Ce manteau valait quatre-vingt-dix-neuf euros, mais il est soldé à moins trente pour cent. Le vol pour Lisbonne dure deux heures et quart, et le billet m'a coûté trois cent quatre-vingt-six euros.
 

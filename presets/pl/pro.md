@@ -18,7 +18,7 @@ Taki dzień niczego nie żąda. Po prostu daje ci czas i pozwala zdecydować, co
 ## Liczby, daty i godziny
 Przeczytam teraz kilka liczb tak, jak mówimy je na co dzień. Mieszkam na czternastym piętrze w bloku numer dwieście siedem. Zebranie zaczyna się kwadrans po dziewiątej i kończy za piętnaście jedenasta. Pociąg odjeżdża o szóstej pięćdziesiąt, ale zwykle ma osiem minut spóźnienia.
 
-Urodziłem się trzeciego marca tysiąc dziewięćset dziewięćdziesiątego czwartego roku. Babcia urodziła się w tysiąc dziewięćset sześćdziesiątym pierwszym, a mój młodszy kuzyn skończy dwanaście lat dwudziestego dziewiątego sierpnia.
+Urodziłem się trzeciego marca tysiąc dziewięćset dziewięćdziesiątego czwartego roku. Babcia urodziła się w tysiąc dziewięćset czterdziestym pierwszym, a mój młodszy kuzyn skończy dwanaście lat dwudziestego dziewiątego sierpnia.
 
 Kawa kosztuje czternaście złotych pięćdziesiąt groszy. Ta kurtka kosztowała trzysta dziewięćdziesiąt dziewięć złotych, ale teraz jest o trzydzieści procent tańsza. Lot do Oslo trwa godzinę i czterdzieści minut.
 
