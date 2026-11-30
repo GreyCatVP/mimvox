@@ -540,9 +540,23 @@ fn cast_voice(s: &AppState, role: Role) -> Option<&str> {
     role_voice(s, role).map(|v| v.id.as_str())
 }
 
+/// The language the book is read in: the active voice's choice, else the one found in the book.
+fn book_language(s: &AppState) -> String {
+    match s.book.draft.as_ref().filter(|d| !d.file.language.is_empty()) {
+        Some(d) if shell::active_voice(s).is_none() => d.file.language.clone(),
+        _ => super::speak::language(s),
+    }
+}
+
 fn set_role_voice(s: &mut AppState, role: Role, id: &str) {
     match role {
-        Role::Narrator => super::voices::select(s, id),
+        Role::Narrator => {
+            super::voices::select(s, id);
+            let found = s.book.draft.as_ref().map(|d| d.file.language.clone()).unwrap_or_default();
+            if s.shell.languages.iter().any(|l| l.code == found) {
+                super::speak::set_language(s, &found);
+            }
+        }
         Role::Men => s.book.cast.men = Some(id.to_owned()),
         Role::Women => s.book.cast.women = Some(id.to_owned()),
     }
@@ -577,7 +591,7 @@ fn drop_stale_cast(s: &mut AppState) -> bool {
     if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
         return false;
     }
-    let now = s.book.draft.as_ref().map(|d| cast_fingerprint(d, &super::speak::language(s), s.book.cast_mode));
+    let now = s.book.draft.as_ref().map(|d| cast_fingerprint(d, &book_language(s), s.book.cast_mode));
     if now == Some(s.book.cast.asked) {
         return false;
     }
@@ -589,7 +603,7 @@ fn drop_stale_cast(s: &mut AppState) -> bool {
 fn find_speakers(s: &mut AppState) {
     commit_rename(s);
     let Some(d) = s.book.draft.as_ref() else { return };
-    let lang = super::speak::language(s);
+    let lang = book_language(s);
     let mode = s.book.cast_mode;
     let asked = cast_fingerprint(d, &lang, mode);
     let (m, p) = protocol::book_cast(&included(d), &lang, mode);
@@ -656,7 +670,7 @@ fn generate_role(s: &mut AppState, role: Role) {
 fn request_design(s: &mut AppState, role: Role) {
     let Some(voices) = s.book.cast.found.as_ref().and_then(|c| c.voices.as_ref()) else { return };
     let Some(d) = s.book.draft.as_ref() else { return };
-    let lang = super::speak::language(s);
+    let lang = book_language(s);
     let params = json!({
         "model": "omnivoice",
         "language": lang,
@@ -734,7 +748,7 @@ fn start(s: &mut AppState) {
         return;
     }
     let (Some(d), Some(voice)) = (s.book.draft.as_ref(), shell::active_voice(s)) else { return };
-    let lang = super::speak::language(s);
+    let lang = book_language(s);
     let out = super::formats::output_format(s);
     let title = book_title(d);
     let req = protocol::book_start(&BookParams {
@@ -2671,7 +2685,7 @@ pub fn scene_cast_found(s: &mut AppState) {
         lines,
     };
     if let Some(d) = s.book.draft.as_ref() {
-        s.book.cast.asked = cast_fingerprint(d, &crate::ui::speak::language(s), s.book.cast_mode);
+        s.book.cast.asked = cast_fingerprint(d, &book_language(s), s.book.cast_mode);
     }
     s.book.cast.found = Some(BookCast {
         key: "k".into(),
@@ -2865,7 +2879,7 @@ mod cast_tests {
 
     fn take_found(s: &mut AppState) {
         let d = s.book.draft.as_ref().unwrap();
-        s.book.cast.asked = cast_fingerprint(d, &crate::ui::speak::language(s), s.book.cast_mode);
+        s.book.cast.asked = cast_fingerprint(d, &book_language(s), s.book.cast_mode);
         s.book.cast.found = Some(found());
     }
 
@@ -2881,6 +2895,27 @@ mod cast_tests {
             assert!(s.book.cast.import.is_none());
         }
         assert!(s.book.cast.made.is_empty());
+    }
+
+    #[test]
+    fn the_book_language_is_used_until_the_narrator_takes_it() {
+        let mut s = state(3, Role::Men);
+        let first = s.shell.voices[0].id.clone();
+        s.shell.active_voice = None;
+        s.book.draft.as_mut().unwrap().file.language = "uk".into();
+        assert_eq!(book_language(&s), "uk");
+        s.shell.languages = ["en", "uk"]
+            .iter()
+            .map(|c| crate::engine::protocol::SpeechLanguage {
+                code: (*c).into(),
+                name: String::new(),
+                native: String::new(),
+                common: true,
+            })
+            .collect();
+        set_role_voice(&mut s, Role::Narrator, &first);
+        assert_eq!(crate::ui::speak::language(&s), "uk");
+        assert_eq!(book_language(&s), "uk");
     }
 
     #[test]
