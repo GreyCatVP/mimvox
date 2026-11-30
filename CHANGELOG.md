@@ -7,6 +7,15 @@
   language". Opening a book detects its language among all of them too, so a Japanese or Arabic book is no longer
   taken for English.
 * **Redub's fourth mode is called Subtitle video,** so its card fits the narrowest window.
+* **Reading texts in all 67 languages the speech models speak:** Quick, Standard and Pro are now written for 60 more
+  languages, each for its own language and culture rather than translated. Record's **Reading language** is a menu
+  with search, and text in Punjabi, Tamil, Telugu, Kannada, Malayalam, Georgian, Lao, Khmer and Burmese now shows in
+  the system's fonts. **Use my own text** counts characters for Chinese, Japanese, Thai and the other languages
+  written without spaces, and no longer splits Hindi, Bengali or Tamil words apart.
+* **Recording into a voice that already has recordings asks first:** read in another language, **This is for**
+  offers a new voice named "My voice (French) #1" or recording over the old one; in the same language, adding to it
+  or recording over it. Nothing changes until the first part is saved, and recording over also replaces the voice's
+  reference clips and trained model. The **Continue** box has an × that drops an unfinished reading.
 
 ## 0.8.0
 
