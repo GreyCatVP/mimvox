@@ -415,6 +415,11 @@ def speech_language(params: dict[str, Any], key: str = "language") -> tuple[str,
     if not isinstance(exact, bool):
         raise EngineError("bad_request", "'exact_stress' must be true or false")
     model = params.get("model") or "auto"
+    if model == "omnivoice" and exact:
+        # OmniVoice with exact stress: Ukrainian is read by HolosTTS, as with "auto"; it fell back to OmniVoice before.
+        holos = backends.by_name("holos")
+        if holos is not None and lang in holos.languages and holos.available():
+            return lang, holos
     if model != "auto":
         return lang, named_model(model, lang)
     backend = backends.for_language(lang, skip=() if exact else ("holos",))

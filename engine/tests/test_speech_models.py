@@ -64,6 +64,13 @@ def test_a_model_that_does_not_speak_the_language_is_refused(tmp_path):
     assert e.value.code == "bad_request" and "Ukrainian" in e.value.message
 
 
+def test_omnivoice_with_exact_stress_reads_ukrainian_with_holos(monkeypatch):
+    holos = backends.by_name("holos")
+    monkeypatch.setattr(holos, "available", lambda: True)
+    assert tts.speech_language({"language": "uk", "model": "omnivoice"})[1] is holos
+    assert tts.speech_language({"language": "uk", "model": "omnivoice", "exact_stress": False})[1] is not holos
+
+
 def test_an_unknown_or_missing_model(tmp_path):
     probe(install(tmp_path))
     with pytest.raises(EngineError) as e:

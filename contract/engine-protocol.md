@@ -968,8 +968,8 @@ environment (`backends/voxcpm_worker.py`, `backends/chatterbox_worker.py`, shari
 `load`, `synth`, `release`, `status`).
 
 - **`model`** (`tts.generate`, `book.start`; default `"auto"`): `"auto"` is the first installed model that speaks the
-  language, OmniVoice first (HolosTTS for Ukrainian with `exact_stress`); `"omnivoice"`, `"voxcpm"`
-  or `"chatterbox"` names one. A named model that is not installed is `not_ready`, one that does not speak
+  language, OmniVoice first (HolosTTS for Ukrainian with `exact_stress`, for `"omnivoice"` too); `"omnivoice"`,
+  `"voxcpm"` or `"chatterbox"` names one. A named model that is not installed is `not_ready`, one that does not speak
   `language` is `bad_request`, any other value is `bad_request`. A book keeps the value it started with. The reply
   of `tts.generate` and `tts.done` say which model spoke (`model`). Redub always speaks with `"auto"`.
 - **Languages.** VoxCPM2: ar da de el en es fi fr he hi id it ja km ko lo ms my nl no pl pt ru sv sw th tl tr vi zh.
