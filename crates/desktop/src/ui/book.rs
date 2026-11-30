@@ -1680,6 +1680,19 @@ fn keep_draft(s: &mut AppState) -> bool {
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = drop_stale_cast(s);
     ask_status(s);
+    // Every picked chapter was searched before: the engine answers from what it kept, without Gemma.
+    if s.book.voices > 1
+        && s.book.adding.is_none()
+        && s.book.cast.found.is_none()
+        && s.book.cast.error.is_none()
+        && !cast_running(s)
+        && status_known(s)
+        && s.book.draft.as_ref().is_some_and(|d| d.chapters.iter().any(|c| c.include))
+        && unsearched_note(s).is_none()
+    {
+        find_speakers(s);
+        changed = true;
+    }
     if s.book.adding.is_some() && !s.book.in_book_applied && !s.book.in_book.is_empty() && s.book.draft.is_some() {
         s.book.in_book_applied = true;
         let have = s.book.in_book.clone();
@@ -3503,6 +3516,21 @@ mod cast_tests {
         b.voices = Some([("men".to_owned(), Some("m".to_owned())), ("women".to_owned(), None)].into_iter().collect());
         assert_eq!(book_roles(&b), vec![Role::Narrator, Role::Men]);
         assert_eq!(book_role_voice(&b, Role::Men), Some("m"));
+    }
+
+    #[test]
+    fn chapters_searched_before_bring_their_speakers_back_by_themselves() {
+        let mut s = state(3, Role::Men);
+        s.shell.components = None;
+        let d = s.book.draft.as_ref().unwrap();
+        s.book.cast.searched = d.chapters.iter().map(chapter_fingerprint).collect();
+        s.book.cast.status_for = status_key(&s);
+        assert!(s.book.cast.found.is_none());
+        settle(&mut s);
+        assert!(
+            s.book.cast.req.is_some() || s.book.cast.error.is_some(),
+            "book.cast is asked, and answers from what the engine kept"
+        );
     }
 
     #[test]
