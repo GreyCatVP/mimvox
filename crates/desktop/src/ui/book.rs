@@ -369,6 +369,9 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
 }
 
 fn toggle_include(s: &mut AppState, i: usize) {
+    if reading_locked(s) {
+        return;
+    }
     if let Some(c) = s.book.draft.as_mut().and_then(|d| d.chapters.get_mut(i)) {
         c.include = !c.include;
     }
@@ -394,6 +397,9 @@ fn commit_rename(s: &mut AppState) {
 }
 
 fn auto_split(s: &mut AppState) {
+    if reading_locked(s) {
+        return;
+    }
     commit_rename(s);
     let Some(d) = s.book.draft.as_mut() else { return };
     let Some((_, parts)) = d.auto.as_ref() else { return };
@@ -403,6 +409,9 @@ fn auto_split(s: &mut AppState) {
 }
 
 fn undo_split(s: &mut AppState) {
+    if reading_locked(s) {
+        return;
+    }
     s.book.renaming = None;
     if let Some(d) = s.book.draft.as_mut()
         && let Some(before) = d.before_split.take()
@@ -463,6 +472,9 @@ fn split_line(p: Palette, d: &Draft) -> Option<El> {
 
 /// Joins chapter `i + 1` into chapter `i`; its title becomes a paragraph of the text.
 fn merge_next(s: &mut AppState, i: usize) {
+    if reading_locked(s) {
+        return;
+    }
     commit_rename(s);
     let Some(d) = s.book.draft.as_mut() else { return };
     if i + 1 >= d.chapters.len() {
@@ -478,6 +490,9 @@ fn merge_next(s: &mut AppState, i: usize) {
 
 /// Cuts chapter `i` in two at the paragraph break nearest its middle.
 fn split(s: &mut AppState, i: usize) {
+    if reading_locked(s) {
+        return;
+    }
     commit_rename(s);
     let Some(d) = s.book.draft.as_mut() else { return };
     let Some(c) = d.chapters.get(i).cloned() else { return };
@@ -1092,6 +1107,9 @@ fn draft_status(s: &AppState) -> (&'static str, Tone, bool) {
 
 /// Takes a chapter out of the draft (the file is not changed).
 fn remove_chapter(s: &mut AppState, i: usize) {
+    if reading_locked(s) {
+        return;
+    }
     commit_rename(s);
     if let Some(d) = s.book.draft.as_mut()
         && i < d.chapters.len()
@@ -1185,6 +1203,11 @@ fn send_settings(s: &mut AppState) {
 /// A chapter of the draft's book is read and its file is there.
 fn has_files(s: &AppState) -> bool {
     linked(s).is_some_and(|b| b.chapter_list.iter().any(|c| c.path.as_ref().is_some_and(|p| p.is_file())))
+}
+
+/// While the draft's book is read, its chapters and voices stay as they are: Pause unlocks them.
+fn reading_locked(s: &AppState) -> bool {
+    linked(s).is_some_and(|b| b.status == "running") || s.book.start_req.is_some() || s.book.add_req.is_some()
 }
 
 /// The ticked chapters the book does not have yet, with their place in the draft.
@@ -2355,16 +2378,21 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
 fn cast_view(s: &AppState, p: Palette) -> El {
     let b = &s.book;
     let label = |t: &str| text(t.to_owned()).font(ty::LABEL).color(p.text);
-    let count = segmented(
+    let locked = reading_locked(s);
+    let lock = |e: El| if locked { e.disabled(true).opacity(0.42) } else { e };
+    let count = lock(segmented(
         p,
         "book-voices",
         &["One voice", "Two voices", "Three voices"],
         usize::from(b.voices.clamp(1, 3) - 1),
         |s, i| {
+            if reading_locked(s) {
+                return;
+            }
             s.book.voices = i as u8 + 1;
             s.book.settings_dirty = true;
         },
-    );
+    ));
     let c = col()
         .key("book-cast")
         .w_full()
@@ -2381,10 +2409,14 @@ fn cast_view(s: &AppState, p: Palette) -> El {
     }
     let mut c = c;
     if b.voices == 2 {
-        let second = segmented(p, "book-second", &["Men", "Women"], usize::from(b.second == Role::Women), |s, i| {
-            s.book.second = if i == 1 { Role::Women } else { Role::Men };
-            s.book.settings_dirty = true;
-        });
+        let second =
+            lock(segmented(p, "book-second", &["Men", "Women"], usize::from(b.second == Role::Women), |s, i| {
+                if reading_locked(s) {
+                    return;
+                }
+                s.book.second = if i == 1 { Role::Women } else { Role::Men };
+                s.book.settings_dirty = true;
+            }));
         c = c.child(
             row()
                 .key("book-second-row")
@@ -2395,11 +2427,19 @@ fn cast_view(s: &AppState, p: Palette) -> El {
                 .child(second),
         );
     }
-    let mode =
-        segmented(p, "book-accuracy", &["Fast", "Careful"], usize::from(b.cast_mode == CastMode::Careful), |s, i| {
+    let mode = lock(segmented(
+        p,
+        "book-accuracy",
+        &["Fast", "Careful"],
+        usize::from(b.cast_mode == CastMode::Careful),
+        |s, i| {
+            if reading_locked(s) {
+                return;
+            }
             s.book.cast_mode = if i == 1 { CastMode::Careful } else { CastMode::Fast };
             s.book.settings_dirty = true;
-        });
+        },
+    ));
     let hint = if b.cast_mode == CastMode::Careful {
         "Careful reads the book twice, so it takes about twice as long, and leaves the lines it is unsure of to the narrator."
     } else {
@@ -2440,7 +2480,7 @@ fn find_action(s: &AppState, p: Palette) -> Option<El> {
                 .build(p),
         );
     }
-    if c.found.is_some() && unsearched_note(s).is_none() {
+    if (c.found.is_some() && unsearched_note(s).is_none()) || reading_locked(s) {
         return None;
     }
     let none = s.book.draft.as_ref().is_none_or(|d| !d.chapters.iter().any(|c| c.include));
@@ -2478,6 +2518,14 @@ fn roles_view(s: &AppState, p: Palette) -> El {
     for role in roles {
         c = c.child(role_row(s, p, role, found && blocker.is_none()));
     }
+    if reading_locked(s) {
+        return c.child(
+            text("Voices, accuracy and chapters stay as they are while the book is read: pause it to change them.")
+                .font(ty::CAPTION)
+                .color(p.text_faint)
+                .wrap(),
+        );
+    }
     if found && let Some(why) = blocker.filter(|why| start_blocker(s).as_ref() != Some(why)) {
         c = c.child(text(why).font(ty::CAPTION).color(p.warn).wrap());
     }
@@ -2498,7 +2546,7 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         &icons::USER,
         name,
         format!("{} voice: {name}", role.name()),
-        true,
+        !reading_locked(s),
         move |s| s.book.role_menu = Some(role),
     );
     let making = c.design.is_some_and(|(_, r)| r == role) || c.imports.iter().any(|(_, r)| *r == role);
@@ -2603,6 +2651,9 @@ fn chapter_scroller(p: Palette, head: Option<El>, list: El) -> El {
 }
 
 fn toggle_all(s: &mut AppState) {
+    if reading_locked(s) {
+        return;
+    }
     if let Some(d) = s.book.draft.as_mut() {
         let all = d.chapters.iter().all(|c| c.include);
         for c in &mut d.chapters {
