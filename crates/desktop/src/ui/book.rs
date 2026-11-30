@@ -1543,7 +1543,10 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .child(stat(format!("{} of {}", inc.len(), d.chapters.len()), "chapters"))
         .child(stat(group(words), "words"))
         .child(stat(format!("~{}", fmt_len(audio)), "of audio"))
-        .children(make.map(|m| stat(format!("~{}", fmt_len(m)), "to make")));
+        .child(match make {
+            Some(m) => stat(format!("~{}", fmt_len(m)), "to make"),
+            None => stat("After chapter 1".to_owned(), "time to make"),
+        });
     let list = col()
         .w_full()
         .gap(2.0)
