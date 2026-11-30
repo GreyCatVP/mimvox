@@ -122,6 +122,8 @@ struct Cast {
     men: Option<String>,
     women: Option<String>,
     design: Option<(u64, Role)>,
+    /// Takes of this Generate that Design found unclear (noise instead of the words).
+    unclear: u8,
     import: Option<(u64, Role, PathBuf)>,
     /// Voices made here: the role, the voice id and the take to play.
     made: Vec<(Role, String, PathBuf)>,
@@ -640,10 +642,18 @@ fn sample_text(lang: &str, d: &Draft) -> String {
     out
 }
 
+/// Design now and then makes noise for a description; such a take is made again this many times before giving up.
+const UNCLEAR_TRIES: u8 = 3;
+
 fn generate_role(s: &mut AppState, role: Role) {
     if generate_blocker(s).is_some() || s.book.cast.design.is_some() || s.book.cast.import.is_some() {
         return;
     }
+    s.book.cast.unclear = 0;
+    request_design(s, role);
+}
+
+fn request_design(s: &mut AppState, role: Role) {
     let Some(voices) = s.book.cast.found.as_ref().and_then(|c| c.voices.as_ref()) else { return };
     let Some(d) = s.book.draft.as_ref() else { return };
     let lang = super::speak::language(s);
@@ -1012,6 +1022,14 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
     } else if let Some((_, role)) = b.cast.design.filter(|(r, _)| *r == id) {
         b.cast.design = None;
         match result {
+            Ok(take) if take.get("clear").and_then(Value::as_bool) == Some(false) => {
+                s.book.cast.unclear += 1;
+                if s.book.cast.unclear < UNCLEAR_TRIES {
+                    request_design(s, role);
+                } else {
+                    shell::toast(s, Tone::Warning, "The voice came out as noise three times. Press Generate again.");
+                }
+            }
             Ok(take) => import_take(s, role, take),
             Err(e) => shell::toast(s, Tone::Danger, friendly(e)),
         }
@@ -2799,6 +2817,20 @@ mod cast_tests {
         let d = s.book.draft.as_ref().unwrap();
         s.book.cast.asked = cast_fingerprint(d, &crate::ui::speak::language(s), s.book.cast_mode);
         s.book.cast.found = Some(found());
+    }
+
+    #[test]
+    fn a_noise_take_is_not_kept_as_a_voice() {
+        let mut s = state(3, Role::Men);
+        take_found(&mut s);
+        let noise = json!({"clear": false, "path": "/t/a.wav", "reference": "/t/voice.wav", "language": "en"});
+        for tries in 1..=UNCLEAR_TRIES {
+            s.book.cast.design = Some((7, Role::Men));
+            on_response(&mut s, 7, &Ok(noise.clone()));
+            assert_eq!(s.book.cast.unclear, tries);
+            assert!(s.book.cast.import.is_none());
+        }
+        assert!(s.book.cast.made.is_empty());
     }
 
     #[test]
