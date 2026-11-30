@@ -152,6 +152,8 @@ pub enum Target {
     MediaRef,
     Import,
     Design,
+    Record,
+    RecordText,
 }
 
 #[derive(Default)]
@@ -184,6 +186,8 @@ fn pick(s: &mut AppState, target: Target, code: &str) {
         Target::MediaRef => super::refmedia::set_language(s, code),
         Target::Import => super::voiceimport::set_language(s, code),
         Target::Design => super::design::set_language(s, code),
+        Target::Record => super::record::set_language(s, code),
+        Target::RecordText => super::record::set_text_language(s, code),
     }
 }
 
@@ -196,6 +200,30 @@ fn current(s: &AppState, target: Target) -> String {
         Target::MediaRef => super::refmedia::language(s),
         Target::Import => super::voiceimport::language(s),
         Target::Design => super::design::language(s),
+        Target::Record => s.record.lang().to_owned(),
+        Target::RecordText => s.record.own_language.clone().unwrap_or_else(|| "auto".into()),
+    }
+}
+
+/// The languages with reading texts that an installed speech model speaks (all of them when none does).
+pub fn record_options(s: &AppState) -> Vec<SpeechLanguage> {
+    let common = all(s);
+    let with_texts: Vec<SpeechLanguage> = s
+        .record
+        .languages
+        .iter()
+        .map(|l| SpeechLanguage {
+            code: l.code.clone(),
+            name: if l.name.is_empty() { name(&l.code) } else { l.name.clone() },
+            native: l.native.clone(),
+            common: common.iter().any(|c| c.code == l.code && c.common),
+        })
+        .collect();
+    let spoken: Vec<SpeechLanguage> = with_texts.iter().filter(|l| is_spoken(s, &l.code)).cloned().collect();
+    match (with_texts.is_empty(), spoken.is_empty()) {
+        (true, _) => common,
+        (false, true) => with_texts,
+        (false, false) => spoken,
     }
 }
 
@@ -211,6 +239,14 @@ fn options(s: &AppState, target: Target) -> Vec<SpeechLanguage> {
                 common: true,
             },
         ),
+        Target::Record => list = record_options(s),
+        Target::RecordText => {
+            list = record_options(s);
+            list.insert(
+                0,
+                SpeechLanguage { code: "auto".into(), name: "Detect".into(), native: "Detect".into(), common: true },
+            );
+        }
         Target::Speak => {
             if let Some(langs) = super::speak::model_languages(s) {
                 list.retain(|l| langs.contains(&l.code));
@@ -299,6 +335,8 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         Target::Reference => "Add a reference for",
         Target::MediaRef => "Media reference for",
         Target::Import | Target::Design => "Voice language",
+        Target::Record => "Reading language",
+        Target::RecordText => "Language of the text",
     };
     let search = kit::submit_field(
         p,
@@ -312,6 +350,7 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
             }
         },
     );
+    let align = if matches!(target, Target::Record | Target::RecordText) { Align::Start } else { Align::End };
     let panel = col()
         .key("lang-menu")
         .w(330.0)
@@ -323,7 +362,8 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
         .backdrop_blur(28.0)
-        .anchored(anchor, Side::Bottom, Align::End, 8.0)
+        .min_h(0.0)
+        .anchored_fit(anchor, Side::Bottom, align, 8.0)
         .transition(rune::Transition::scale(0.98))
         .child(text(title).font(ty::TITLE).color(p.text).px(4.0))
         .child(row().w_full().child(search))
@@ -332,6 +372,8 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
                 .key("lang-list")
                 .w_full()
                 .h(330.0)
+                .shrink()
+                .min_h(0.0)
                 .scroll(ScrollSpec { stick_bottom: false })
                 .scroll_edge_fade(12.0)
                 .child(list),
@@ -353,3 +395,49 @@ pub static GLOBE: rune::Icon = rune::Icon {
         "</g>"
     ),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::record::RecLang;
+
+    fn rec(codes: &[&str]) -> Vec<RecLang> {
+        codes.iter().map(|c| RecLang { code: (*c).into(), name: name(c), native: String::new() }).collect()
+    }
+
+    fn spoken(codes: &[&str]) -> Vec<SpeechLanguage> {
+        codes
+            .iter()
+            .map(|c| SpeechLanguage { code: (*c).into(), name: name(c), native: String::new(), common: *c == "en" })
+            .collect()
+    }
+
+    fn codes(list: &[SpeechLanguage]) -> Vec<&str> {
+        list.iter().map(|l| l.code.as_str()).collect()
+    }
+
+    #[test]
+    fn record_offers_the_languages_with_texts_that_a_model_speaks() {
+        let mut s = AppState::default();
+        s.record.languages = rec(&["en", "he", "ja", "km"]);
+        s.shell.languages = spoken(&["en", "ja", "uk"]);
+        let list = record_options(&s);
+        assert_eq!(codes(&list), ["en", "ja"]);
+        assert!(list[0].common && !list[1].common);
+        s.shell.languages = spoken(&["uk"]);
+        assert_eq!(codes(&record_options(&s)), ["en", "he", "ja", "km"]);
+    }
+
+    #[test]
+    fn the_text_language_can_be_detected() {
+        let mut s = AppState::default();
+        s.record.languages = rec(&["en", "ja"]);
+        s.shell.languages = spoken(&["en", "ja"]);
+        assert_eq!(codes(&options(&s, Target::RecordText)), ["auto", "en", "ja"]);
+        pick(&mut s, Target::RecordText, "ja");
+        assert_eq!(s.record.own_language.as_deref(), Some("ja"));
+        assert_eq!(current(&s, Target::RecordText), "ja");
+        pick(&mut s, Target::RecordText, "auto");
+        assert_eq!((s.record.own_language.as_deref(), current(&s, Target::RecordText).as_str()), (None, "auto"));
+    }
+}
