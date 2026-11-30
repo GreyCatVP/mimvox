@@ -16,6 +16,9 @@
   offers a new voice named "My voice (French) #1" or recording over the old one; in the same language, adding to it
   or recording over it. Nothing changes until the first part is saved, and recording over also replaces the voice's
   reference clips and trained model. The **Continue** box has an × that drops an unfinished reading.
+* **A video made with photos is no longer squeezed:** a tall picture gave the video its own pixel shape, and players
+  that honour it drew the whole frame narrow. Videos now have square pixels. The first photo's start, always 0:00, looks
+  like the other start fields, dimmed.
 
 ## 0.8.0
 
