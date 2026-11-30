@@ -116,6 +116,8 @@ struct Cast {
     /// [`chapter_fingerprint`]s of the chapters the engine has searched (`book.cast_status`), in any grouping.
     searched: Vec<u64>,
     status_req: Option<u64>,
+    /// [`included_key`] of the last search asked: its error goes once other chapters are picked.
+    asked_key: u64,
     /// [`status_key`] of the chapters `searched` answers for.
     status_for: u64,
     found: Option<BookCast>,
@@ -651,6 +653,28 @@ fn status_key(s: &AppState) -> u64 {
     h.finish()
 }
 
+fn included_key(s: &AppState) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for c in s.book.draft.iter().flat_map(|d| &d.chapters).filter(|c| c.include) {
+        chapter_fingerprint(c).hash(&mut h);
+    }
+    s.book.cast_mode.as_str().hash(&mut h);
+    h.finish()
+}
+
+/// Every picked chapter was searched before: the engine answers from what it kept, without Gemma.
+fn fetch_kept_cast(s: &AppState) -> bool {
+    s.book.voices > 1
+        && s.book.adding.is_none()
+        && s.book.cast.found.is_none()
+        && s.book.cast.error.is_none()
+        && !cast_running(s)
+        && status_known(s)
+        && s.book.draft.as_ref().is_some_and(|d| d.chapters.iter().any(|c| c.include))
+        && unsearched_note(s).is_none()
+}
+
 fn status_known(s: &AppState) -> bool {
     s.book.cast.status_req.is_none() && s.book.cast.status_for == status_key(s)
 }
@@ -716,6 +740,10 @@ fn drop_stale_cast(s: &mut AppState) -> bool {
     if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
         return false;
     }
+    if c.error.is_some() && c.asked_key != included_key(s) {
+        s.book.cast.error = None;
+        return true;
+    }
     if c.found.as_ref().is_none_or(|f| f.mode.is_empty() || f.mode == s.book.cast_mode.as_str()) {
         return false;
     }
@@ -730,8 +758,10 @@ fn find_speakers(s: &mut AppState) {
     let lang = book_language(s);
     let mode = s.book.cast_mode;
     let (m, p) = protocol::book_cast(&included(d), &lang, mode);
+    let key = included_key(s);
     let req = shell::request(s, m, p);
     let c = &mut s.book.cast;
+    c.asked_key = key;
     c.req = req;
     c.found = None;
     c.pct = 0.0;
@@ -1691,16 +1721,7 @@ fn keep_draft(s: &mut AppState) -> bool {
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = drop_stale_cast(s);
     ask_status(s);
-    // Every picked chapter was searched before: the engine answers from what it kept, without Gemma.
-    if s.book.voices > 1
-        && s.book.adding.is_none()
-        && s.book.cast.found.is_none()
-        && s.book.cast.error.is_none()
-        && !cast_running(s)
-        && status_known(s)
-        && s.book.draft.as_ref().is_some_and(|d| d.chapters.iter().any(|c| c.include))
-        && unsearched_note(s).is_none()
-    {
+    if fetch_kept_cast(s) && s.book.importing.is_none() && shell::engine_ready(s) {
         find_speakers(s);
         changed = true;
     }
@@ -3574,12 +3595,13 @@ mod cast_tests {
         let d = s.book.draft.as_ref().unwrap();
         s.book.cast.searched = d.chapters.iter().map(chapter_fingerprint).collect();
         s.book.cast.status_for = status_key(&s);
-        assert!(s.book.cast.found.is_none());
-        settle(&mut s);
-        assert!(
-            s.book.cast.req.is_some() || s.book.cast.error.is_some(),
-            "book.cast is asked, and answers from what the engine kept"
-        );
+        assert!(fetch_kept_cast(&s), "book.cast is asked, and answers from what the engine kept");
+        s.book.cast.error = Some("busy".into());
+        s.book.cast.asked_key = included_key(&s);
+        assert!(!fetch_kept_cast(&s), "not again after an error for the same chapters");
+        toggle_include(&mut s, 1);
+        assert!(drop_stale_cast(&mut s), "the error goes with other chapters picked");
+        assert!(fetch_kept_cast(&s));
     }
 
     #[test]
