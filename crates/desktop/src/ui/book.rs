@@ -609,14 +609,15 @@ fn book_title(d: &Draft) -> String {
 }
 
 /// Lengths and openings stand for the texts: the draft changes a text only by splitting or joining chapters.
-fn cast_fingerprint(d: &Draft, language: &str, mode: CastMode) -> u64 {
+/// Without the language: it settles only after the voices load, and a passing value dropped the speakers found.
+fn cast_fingerprint(d: &Draft, mode: CastMode) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     for c in d.chapters.iter().filter(|c| c.include) {
         c.text.len().hash(&mut h);
         c.text.chars().take(32).for_each(|ch| ch.hash(&mut h));
     }
-    (language, mode.as_str()).hash(&mut h);
+    mode.as_str().hash(&mut h);
     h.finish()
 }
 
@@ -634,7 +635,7 @@ fn drop_stale_cast(s: &mut AppState) -> bool {
     if cast_running(s) || (c.found.is_none() && c.error.is_none()) {
         return false;
     }
-    let now = s.book.draft.as_ref().map(|d| cast_fingerprint(d, &book_language(s), s.book.cast_mode));
+    let now = s.book.draft.as_ref().map(|d| cast_fingerprint(d, s.book.cast_mode));
     if now == Some(s.book.cast.asked) {
         return false;
     }
@@ -648,7 +649,7 @@ fn find_speakers(s: &mut AppState) {
     let Some(d) = s.book.draft.as_ref() else { return };
     let lang = book_language(s);
     let mode = s.book.cast_mode;
-    let asked = cast_fingerprint(d, &lang, mode);
+    let asked = cast_fingerprint(d, mode);
     let (m, p) = protocol::book_cast(&included(d), &lang, mode);
     let req = shell::request(s, m, p);
     let c = &mut s.book.cast;
@@ -2885,7 +2886,7 @@ pub fn scene_cast_found(s: &mut AppState) {
         lines,
     };
     if let Some(d) = s.book.draft.as_ref() {
-        s.book.cast.asked = cast_fingerprint(d, &book_language(s), s.book.cast_mode);
+        s.book.cast.asked = cast_fingerprint(d, s.book.cast_mode);
     }
     s.book.cast.found = Some(BookCast {
         key: "k".into(),
@@ -3079,7 +3080,7 @@ mod cast_tests {
 
     fn take_found(s: &mut AppState) {
         let d = s.book.draft.as_ref().unwrap();
-        s.book.cast.asked = cast_fingerprint(d, &book_language(s), s.book.cast_mode);
+        s.book.cast.asked = cast_fingerprint(d, s.book.cast_mode);
         s.book.cast.found = Some(found());
     }
 
@@ -3240,7 +3241,7 @@ mod cast_tests {
     }
 
     #[test]
-    fn a_result_goes_stale_with_other_chapters_language_or_mode() {
+    fn a_result_goes_stale_with_other_chapters_or_mode_but_not_language() {
         let mut s = state(2, Role::Men);
         take_found(&mut s);
         assert!(!drop_stale_cast(&mut s));
@@ -3254,7 +3255,7 @@ mod cast_tests {
 
         take_found(&mut s);
         crate::ui::speak::set_language(&mut s, "de");
-        assert!(drop_stale_cast(&mut s));
+        assert!(!drop_stale_cast(&mut s), "the language settles only after the voices load");
 
         take_found(&mut s);
         s.book.cast.error = Some("busy".into());
