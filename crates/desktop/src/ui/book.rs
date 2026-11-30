@@ -1203,7 +1203,15 @@ fn read_book(s: &mut AppState) {
         return;
     }
     let voice = role_voice(s, Role::Narrator).map(|v| v.id.clone());
-    let mut params = json!({ "id": id, "chapters": chapters, "voice_id": voice });
+    let mut params = json!({
+        "id": id,
+        "chapters": chapters,
+        "voice_id": voice,
+        "keep_voice": s.book.keep_voice,
+        "m4b": s.book.m4b,
+        "read_titles": s.book.read_titles,
+        "exact_stress": s.speak.exact_stress,
+    });
     if s.book.voices > 1 {
         params["voices"] = json!({
             "men": cast_voice(s, Role::Men),
@@ -3023,13 +3031,13 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
             el().key("book-opt-titles").w_full().help("Each chapter starts with its title read aloud").child(titles),
         );
     if super::speak::language(s) == "uk" && super::setuprun::has(s, "ukrainian") && s.speak.exact_stress {
-        let keep = kit::checkbox(&p, s.book.keep_voice, "Closer voice (4× slower)", |s| {
+        let keep = kit::checkbox(&p, s.book.keep_voice, "Closer voice (slower)", |s| {
             s.book.keep_voice = !s.book.keep_voice;
             s.book.settings_dirty = true;
         });
         opts = opts.child(el().key("book-opt-keep-voice").w_full().help(
-            "Ukrainian with exact stress through the voice converter: more like the voice, about 4× slower. Off, a book \
-             is read at about 20× real time and sounds less like the original.",
+            "Ukrainian with exact stress goes through the voice converter: more like the voice, but slower. It applies \
+             to the chapters read after it is set.",
         ).child(keep));
     }
     let mut list = col().w_full().gap(6.0);

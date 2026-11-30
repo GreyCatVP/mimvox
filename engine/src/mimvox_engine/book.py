@@ -730,6 +730,11 @@ async def book_add(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
             raise EngineError("bad_request", '\'voices\' must be {"men"?, "women"?}')
         overrides["voices"] = {"men": roles.get("men"), "women": roles.get("women")}
         overrides["cast"] = _cast_mode(params)
+    for flag in ("keep_voice", "m4b", "read_titles", "exact_stress"):
+        if params.get(flag) is not None:
+            if not isinstance(params[flag], bool):
+                raise EngineError("bad_request", f"'{flag}' must be true or false")
+            overrides[flag] = params[flag]
     added = await aio.run_io(_add_chapters, data, bid, chapters, overrides)
     if not added:
         raise EngineError("bad_request", "these chapters are in the book already")

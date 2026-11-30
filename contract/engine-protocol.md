@@ -1453,11 +1453,12 @@ only shows it.
 - `not_ready` without the component, `bad_request` for a `cast` other than `fast` or `careful`.
 
 ### `book.add` (more chapters for a book)
-`{"id","chapters":[{"title","text","number"?}],"voice_id"?,"voices"?,"cast"?}` -> as `book.get`: adds the chapters
-the book lacks (one with the same text is skipped; `bad_request` when none is new), numbered in the files by `number`
-(the chapter's place in the source, also accepted by `book.start`), and leaves the book `paused`. `voice_id`, `voices`
-and `cast` replace its voices from now on, as in `book.start`; `book.resume` reads the new chapters into its folder (the
-speakers of their lines are found first when it is read with several voices). `busy` while it is read.
+`{"id","chapters":[{"title","text","number"?}],"voice_id"?,"voices"?,"cast"?,"keep_voice"?,"m4b"?,"read_titles"?,
+"exact_stress"?}` -> as `book.get`: adds the chapters the book lacks (one with the same text is skipped;
+`bad_request` when none is new), numbered in the files by `number` (the chapter's place in the source, also accepted by
+`book.start`), and leaves the book `paused`. `voice_id`, `voices`, `cast` and the flags replace the book's from now on,
+as in `book.start`; `book.resume` reads the new chapters into its folder (the speakers of their lines are found first
+when it is read with several voices). `busy` while it is read.
 
 ### `book.resume` / `book.pause` / `book.cancel`
 - `book.resume {"id"}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
