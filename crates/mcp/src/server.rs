@@ -101,6 +101,22 @@ pub enum Quality {
     Fast,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Cast {
+    Fast,
+    Careful,
+}
+
+impl Cast {
+    fn as_str(self) -> &'static str {
+        match self {
+            Cast::Fast => "fast",
+            Cast::Careful => "careful",
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct EngineCallArgs {
     /// Engine method, e.g. "voices.list" or "audio.export".
@@ -239,6 +255,42 @@ pub struct StartBookArgs {
     /// Voice-cloning model: omnivoice, voxcpm or chatterbox when installed; default: the engine's choice.
     #[serde(default)]
     pub model: Option<String>,
+    /// Voice id or name that reads every male character's lines; voice then reads the narration. Needs the
+    /// Character voices component.
+    #[serde(default)]
+    pub men_voice: Option<String>,
+    /// Voice id or name that reads every female character's lines, as men_voice.
+    #[serde(default)]
+    pub women_voice: Option<String>,
+    /// How the speakers are found with men_voice or women_voice: "fast" (default) or "careful" (reads the book
+    /// twice and leaves the lines the two readings disagree on to the narrator).
+    #[serde(default)]
+    pub cast: Option<Cast>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct FindSpeakersArgs {
+    /// A document on the API's machine (imported as import_text does). Give this or chapters.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// The chapters, instead of a document.
+    #[serde(default)]
+    pub chapters: Option<Vec<Chapter>>,
+    /// Only these chapters of the document (0-based indexes, as import_text lists them).
+    #[serde(default)]
+    pub chapter_indexes: Option<Vec<usize>>,
+    /// Language code of the text; default: the document's detected language. Use the same as start_book.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// "fast" (default) or "careful", as start_book's cast.
+    #[serde(default)]
+    pub cast: Option<Cast>,
+    /// Search every chapter again, even one searched before (default false).
+    #[serde(default)]
+    pub again: Option<bool>,
+    /// Seconds to wait for the result (default 1800); after that the job goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -855,6 +907,15 @@ impl Progress {
     }
 }
 
+#[derive(Default)]
+struct BookText {
+    chapters: Vec<Value>,
+    title: Option<String>,
+    language: Option<String>,
+    /// The document's path and format.
+    source: Option<(Value, Value)>,
+}
+
 enum Ran {
     Done(Value),
     Running,
@@ -1197,7 +1258,20 @@ impl Mimvox {
         self.events_ready().await?;
         let started = self.api.rpc(method, params).await?;
         let job = started["job"].as_str().unwrap_or_default().to_string();
-        let ran = match self.wait(&job, timeout, progress, None, cancel).await {
+        let ran = self.follow(&job, cancel_method, timeout, progress, cancel).await?;
+        Ok((job, ran))
+    }
+
+    /// Waits for a started job's end; a cancelled call cancels the job with `cancel_method`.
+    async fn follow(
+        &self,
+        job: &str,
+        cancel_method: &str,
+        timeout: Duration,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<Ran, ApiError> {
+        Ok(match self.wait(job, timeout, progress, None, cancel).await {
             Waited::Ended(st) => {
                 let result = st.result.unwrap_or(Value::Null);
                 if st.state != State::Done {
@@ -1211,8 +1285,7 @@ impl Mimvox {
                 let _ = self.api.rpc(cancel_method, json!({ "job": job })).await;
                 return Err(ApiError::new("cancelled", "the request was cancelled, and so was the job"));
             }
-        };
-        Ok((job, ran))
+        })
     }
 
     /// A video path that no file has yet, as `video_place` picks it (`_2`, `_3`, ... on a clash).
@@ -1824,20 +1897,22 @@ impl Mimvox {
         Ok(Fetched::Bytes(bytes))
     }
 
-    async fn start_book_inner(&self, args: StartBookArgs) -> Result<Value, ApiError> {
-        let mut params = Map::new();
-        let mut detected = None;
-        let mut title = args.title;
-        let chapters: Vec<Value> = match (args.path, args.chapters) {
+    async fn book_text(
+        &self,
+        path: Option<String>,
+        chapters: Option<Vec<Chapter>>,
+        indexes: Option<&[usize]>,
+    ) -> Result<BookText, ApiError> {
+        let mut text = BookText::default();
+        text.chapters = match (path, chapters) {
             (Some(path), None) => {
                 let doc = self.api.rpc("text.import", json!({ "path": path, "language": "auto" })).await?;
-                detected = doc["language"].as_str().map(str::to_string);
-                title = title.or_else(|| doc["title"].as_str().filter(|t| !t.is_empty()).map(str::to_string));
-                title = title.or_else(|| doc["name"].as_str().map(str::to_string));
-                params.insert("source".into(), doc["path"].clone());
-                params.insert("format".into(), doc["format"].clone());
+                text.language = doc["language"].as_str().map(str::to_string);
+                text.title = doc["title"].as_str().filter(|t| !t.is_empty()).map(str::to_string);
+                text.title = text.title.or_else(|| doc["name"].as_str().map(str::to_string));
+                text.source = Some((doc["path"].clone(), doc["format"].clone()));
                 let all = doc["chapters"].as_array().cloned().unwrap_or_default();
-                let picked = match &args.chapter_indexes {
+                let picked = match indexes {
                     Some(idx) => idx.iter().filter_map(|i| all.get(*i).cloned()).collect(),
                     None => all,
                 };
@@ -1848,14 +1923,30 @@ impl Mimvox {
             }
             _ => return Err(ApiError::new("bad_request", "give either path or chapters")),
         };
-        if chapters.is_empty() {
+        if text.chapters.is_empty() {
             return Err(ApiError::new("bad_request", "no chapters to read"));
         }
+        Ok(text)
+    }
+
+    async fn start_book_inner(&self, args: StartBookArgs) -> Result<Value, ApiError> {
+        let mut params = Map::new();
+        let text = self.book_text(args.path, args.chapters, args.chapter_indexes.as_deref()).await?;
+        if let Some((source, format)) = text.source {
+            params.insert("source".into(), source);
+            params.insert("format".into(), format);
+        }
         let voice = self.voice(args.voice.as_deref()).await?;
-        params.insert("title".into(), json!(title.unwrap_or_else(|| "Untitled".into())));
-        params.insert("chapters".into(), json!(chapters));
+        let mut voices = Map::new();
+        for (role, wanted) in [("men", args.men_voice), ("women", args.women_voice)] {
+            if let Some(w) = wanted.filter(|w| !w.trim().is_empty()) {
+                voices.insert(role.into(), self.voice(Some(&w)).await?["id"].clone());
+            }
+        }
+        params.insert("title".into(), json!(args.title.or(text.title).unwrap_or_else(|| "Untitled".into())));
+        params.insert("chapters".into(), json!(text.chapters));
         params.insert("voice_id".into(), voice["id"].clone());
-        if let Some(lang) = args.language.or(detected).or_else(|| voice["language"].as_str().map(str::to_string)) {
+        if let Some(lang) = args.language.or(text.language).or_else(|| voice["language"].as_str().map(str::to_string)) {
             params.insert("language".into(), json!(lang));
         }
         let optional = [
@@ -1866,6 +1957,8 @@ impl Mimvox {
             ("expressiveness", args.expressiveness.map(Value::from)),
             ("quality", args.quality.map(|q| json!(if matches!(q, Quality::Fast) { "fast" } else { "best" }))),
             ("model", args.model.map(Value::from)),
+            ("voices", Some(Value::Object(voices)).filter(|v| v.as_object().is_some_and(|m| !m.is_empty()))),
+            ("cast", args.cast.map(|c| json!(c.as_str()))),
         ];
         for (key, value) in optional {
             if let Some(v) = value {
@@ -1875,6 +1968,37 @@ impl Mimvox {
         let mut started = self.api.rpc("book.start", Value::Object(params)).await?;
         started["voice"] = voice["name"].clone();
         Ok(started)
+    }
+
+    async fn find_speakers_inner(
+        &self,
+        args: FindSpeakersArgs,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let text = self.book_text(args.path, args.chapters, args.chapter_indexes.as_deref()).await?;
+        let mut params = json!({ "chapters": text.chapters });
+        put(
+            &mut params,
+            [
+                ("language", args.language.or(text.language).map(Value::from)),
+                ("cast", args.cast.map(|c| json!(c.as_str()))),
+                ("again", args.again.map(Value::from)),
+            ],
+        );
+        self.events_ready().await?;
+        let mut found = self.api.rpc("book.cast", params).await?;
+        let Some(job) = found["job"].as_str().map(str::to_string) else {
+            found["state"] = json!("done");
+            return Ok(ok(found));
+        };
+        let timeout = timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+        let Ran::Done(mut found) = self.follow(&job, "book.cast_cancel", timeout, progress, cancel).await? else {
+            return Ok(still_running(&job, "still finding the speakers: follow it with wait_job"));
+        };
+        found["job"] = json!(job);
+        found["state"] = json!("done");
+        Ok(ok(found))
     }
 
     async fn download_inner(&self, args: DownloadArgs) -> Result<Value, ApiError> {
@@ -2016,11 +2140,28 @@ impl Mimvox {
     }
 
     #[tool(description = "Start reading an audiobook: a document (path) or given chapters, one audio file per \
-                          chapter in <data>/outputs/books/<title>/. Returns the book id and its job; follow it with \
+                          chapter in <data>/outputs/books/<title>/, in one voice or with men_voice and women_voice \
+                          reading the characters' lines. Returns the book id and its job; follow it with \
                           wait_job (progress in percent) or book_status. Only one generation runs at a time: while \
                           a book is read, speak answers busy until it is paused.")]
     async fn start_book(&self, Parameters(args): Parameters<StartBookArgs>) -> Result<CallToolResult, ErrorData> {
         Ok(reply(self.start_book_inner(args).await))
+    }
+
+    #[tool(description = "Find who speaks each line of a book before it is read (Character voices component, a \
+                          local model): the narrator, the speaking characters with gender and lines, how many lines \
+                          the men's, the women's voice and the narrator read, and a design_voice description for a \
+                          voice of each role. Waits with progress; the result is kept, so start_book of the same \
+                          chapters, language and cast uses it at once. Cancelling the call stops the search.")]
+    async fn find_speakers(
+        &self,
+        Parameters(args): Parameters<FindSpeakersArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.find_speakers_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
     }
 
     #[tool(

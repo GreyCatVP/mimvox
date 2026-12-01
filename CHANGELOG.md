@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **The MCP server reads books in character voices:** `start_book` takes `men_voice`, `women_voice` and `cast`, and
+  the new `find_speakers` tool says who speaks each line (the narrator, the characters, the lines per voice and a
+  description for a voice of each role) before the book is read.
+
 ## 0.9.0
 
 * **Books read in one, two or three voices:** with **Three voices**, the narrator, the men and the women each have

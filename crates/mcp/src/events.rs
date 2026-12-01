@@ -58,14 +58,14 @@ impl JobState {
 
 /// How an event ends its job, if it does.
 pub fn end_state(event: &str) -> Option<State> {
-    if event == "redub.transcript" || event.ends_with(".done") {
-        Some(State::Done)
-    } else if event.ends_with(".paused") {
-        Some(State::Paused)
-    } else if event.ends_with(".error") {
-        Some(State::Error)
-    } else {
-        None
+    if event == "redub.transcript" {
+        return Some(State::Done);
+    }
+    match event.rsplit(['.', '_']).next() {
+        Some("done") => Some(State::Done),
+        Some("paused") => Some(State::Paused),
+        Some("error") => Some(State::Error),
+        _ => None,
     }
 }
 
@@ -305,6 +305,9 @@ mod tests {
             ("train.paused", Some(State::Paused)),
             ("book.error", Some(State::Error)),
             ("job.error", Some(State::Error)),
+            ("book.cast_done", Some(State::Done)),
+            ("book.cast_error", Some(State::Error)),
+            ("book.cast_progress", None),
             ("tts.chunk", None),
             ("book.chapter", None),
         ] {
