@@ -479,7 +479,7 @@ fn on_picked(s: &mut AppState, choice: Option<PathBuf>) {
     if let Phase::Picking(job) = std::mem::take(&mut s.formats.phase)
         && let Some(dest) = choice
     {
-        finish_pick(s, job, dest);
+        finish_pick(s, *job, dest);
     }
 }
 
