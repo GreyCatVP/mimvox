@@ -128,7 +128,7 @@ struct VideoRun {
 enum Phase {
     #[default]
     Idle,
-    Picking(Job),
+    Picking(Box<Job>),
     Exporting {
         req: u64,
         dest: PathBuf,
@@ -595,7 +595,7 @@ fn start_export(s: &mut AppState) {
         _ => "Export audio",
     };
     let dir = menu.src.parent().map(Path::to_path_buf).filter(|d| d.is_dir());
-    s.formats.phase = Phase::Picking(Job { menu, format, quality: s.formats.quality, video });
+    s.formats.phase = Phase::Picking(Box::new(Job { menu, format, quality: s.formats.quality, video }));
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new().set_title(title).set_file_name(name).add_filter(label, &[ext]);
         if let Some(d) = dir {
