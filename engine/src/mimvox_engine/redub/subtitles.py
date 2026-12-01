@@ -633,18 +633,54 @@ def ass(items: list[Cue], width_px: int, height_px: int, position: str = "bottom
     return "\n".join([*head, *events]) + "\n"
 
 
-def _srt_time(t: float) -> str:
+def _ms(t: float) -> tuple[int, int, int, int]:
     ms = max(round(t * 1000), 0)
-    return f"{ms // 3600000:02d}:{ms // 60000 % 60:02d}:{ms // 1000 % 60:02d},{ms % 1000:03d}"
+    return ms // 3600000, ms // 60000 % 60, ms // 1000 % 60, ms % 1000
+
+
+def _srt_time(t: float) -> str:
+    h, m, s, ms = _ms(t)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _vtt_time(t: float) -> str:
+    h, m, s, ms = _ms(t)
+    return f"{h:02d}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def _sbv_time(t: float) -> str:
+    h, m, s, ms = _ms(t)
+    return f"{h}:{m:02d}:{s:02d}.{ms:03d}"
+
+
+def _plain(line: str) -> str:
+    return re.sub(r"\s+", " ", line).strip()
 
 
 def srt(items: list[Cue]) -> str:
     """For MP4 and WebM tracks: ffmpeg keeps an escaped ASS brace escaped in them, while an SRT brace stays a brace."""
     blocks = []
     for k, c in enumerate(items, 1):
-        text = "\n".join(re.sub(r"\s+", " ", ln.replace("\\", "\\\u200b")).strip() for ln in c.lines)
+        text = "\n".join(_plain(ln.replace("\\", "\\\u200b")) for ln in c.lines)
         blocks.append(f"{k}\n{_srt_time(c.start)} --> {_srt_time(c.end)}\n{text}\n")
     return "\n".join(blocks)
+
+
+def vtt(items: list[Cue]) -> str:
+    blocks = ["WEBVTT\n"]
+    for c in items:
+        lines = (_plain(ln).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;") for ln in c.lines)
+        blocks.append(f"{_vtt_time(c.start)} --> {_vtt_time(c.end)}\n" + "\n".join(lines) + "\n")
+    return "\n".join(blocks)
+
+
+def sbv(items: list[Cue]) -> str:
+    return "\n".join(
+        f"{_sbv_time(c.start)},{_sbv_time(c.end)}\n" + "\n".join(_plain(ln) for ln in c.lines) + "\n" for c in items
+    )
+
+
+WRITERS: dict[str, Callable[[list[Cue]], str]] = {"srt": srt, "vtt": vtt, "sbv": sbv}
 
 
 def write(plan: Plan, items: list[Cue], width_px: int, height_px: int) -> tuple[Path, Path]:

@@ -35,6 +35,7 @@ const TOOLS: [&str; 30] = [
     "wait_job",
     "export_video",
     "subtitle_video",
+    "export_subtitles",
     "dub_video",
     "create_voice",
     "manage_voice",
@@ -599,6 +600,42 @@ async fn videos() {
     assert_eq!((&params["subtitles"], &params["subtitle_position"]), (&json!(true), &json!("bottom")));
     let res = mcp.err("dub_video", json!({ "path": clip, "voice": "nobody" })).await;
     assert_eq!(res["structuredContent"]["error"]["code"], "not_found");
+}
+
+#[tokio::test]
+async fn subtitle_files() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+    let clip = api.data.join("outputs").join("clip.wav");
+    write_wav(&clip, 2.0);
+
+    let args = json!({ "path": clip, "format": "vtt" });
+    let req = json!({ "name": "export_subtitles", "arguments": args, "_meta": { "progressToken": "p-file" } });
+    let res = mcp.request("tools/call", req).await;
+    let done = &res["result"]["structuredContent"];
+    let dest = clip.with_extension("vtt");
+    assert_eq!(Path::new(done["path"].as_str().unwrap()), dest, "{res}");
+    assert!(dest.is_file());
+    assert_eq!((&done["transcribed"], &done["language"], &done["cues"]), (&json!(true), &json!("en"), &json!(2)));
+    let link = res["result"]["content"].as_array().unwrap().iter().find(|c| c["type"] == "resource_link").cloned();
+    assert_eq!(link.expect("a link")["mimeType"], "text/plain");
+    assert!(!mcp.progress("p-file").is_empty());
+    let params = sent(&api.data, "subtitles.export");
+    assert_eq!((&params["format"], &params["dest"]), (&json!("vtt"), &json!(dest)));
+    assert_eq!(params["segments"], done["segments"]);
+    assert!(done["segments"][0]["words"].is_array());
+    let again = mcp.ok("export_subtitles", json!({ "path": clip, "format": "vtt" })).await;
+    assert_eq!(Path::new(again["path"].as_str().unwrap()), dest.with_file_name("clip_2.vtt"));
+
+    let given = json!([{ "start": 3700.0, "end": 3702.5, "text": "Over an hour." }]);
+    let mine = home.path().join("mine.srt");
+    let done = mcp.ok("export_subtitles", json!({ "segments": given, "dest": mine })).await;
+    assert_eq!((&done["transcribed"], done.get("segments")), (&json!(false), None));
+    let params = sent(&api.data, "subtitles.export");
+    assert_eq!((&params["format"], &params["segments"]), (&json!("srt"), &given));
+    assert!(std::fs::read_to_string(&mine).unwrap().contains("01:01:40,000 --> 01:01:42,500"));
+    assert_eq!(code(&mcp.err("export_subtitles", json!({ "segments": given })).await), "bad_request");
 }
 
 fn code(res: &Value) -> &Value {

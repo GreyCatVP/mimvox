@@ -1438,6 +1438,7 @@ fn export_menu(r: &Redub, anchor: String) -> formats::Menu {
         video: r.video.clone(),
         duration_s: r.duration_s,
         sidecar: None,
+        lines: None,
     }
 }
 
@@ -2272,11 +2273,14 @@ fn review_table(s: &AppState, p: Palette) -> El {
     if let Some(l) = r.lang_label() {
         head = head.child(badge(p, &l, Tone::Neutral));
     }
-    head = head.child(el().grow(1.0)).child(
-        text(format!("{n} line{} · {} of speech", if n == 1 { "" } else { "s" }, fmt_time(total)))
-            .font(ty::CAPTION)
-            .color(p.text_faint),
-    );
+    head = head
+        .child(el().grow(1.0))
+        .child(
+            text(format!("{n} line{} · {} of speech", if n == 1 { "" } else { "s" }, fmt_time(total)))
+                .font(ty::CAPTION)
+                .color(p.text_faint),
+        )
+        .child(subtitles_file_button(s, p));
     let cols = row()
         .w_full()
         .gap(10.0)
@@ -2512,6 +2516,25 @@ fn transcribe_row(s: &AppState, p: Palette) -> El {
         .child(el().grow(1.0).min_w(0.0).child(hint.wrap()))
 }
 
+const SUBTITLES_FILE: &str = "redub-subtitles-file";
+
+fn subtitles_file_button(s: &AppState, p: Palette) -> El {
+    Button::new("Save subtitles…")
+        .small()
+        .icon(&formats::DOWNLOAD)
+        .key(SUBTITLES_FILE)
+        .disabled(s.redub.file.is_none() || s.redub.kept_segments().next().is_none())
+        .on_press(open_subtitles_file)
+        .build(p)
+}
+
+fn open_subtitles_file(s: &mut AppState) {
+    let Some(src) = s.redub.file.as_ref().map(|f| f.path.clone()) else { return };
+    let menu =
+        formats::Menu { anchor: SUBTITLES_FILE.into(), src, lines: Some(segments_in(&s.redub)), ..Default::default() };
+    formats::toggle_menu(s, menu);
+}
+
 fn transcript_list(s: &AppState, p: Palette) -> El {
     let r = &s.redub;
     let total: f32 = r.kept_segments().map(|g| (g.end - g.start).max(0.0)).sum();
@@ -2537,6 +2560,7 @@ fn transcript_list(s: &AppState, p: Palette) -> El {
             .font(ty::CAPTION)
             .color(p.text_faint),
     );
+    head = head.child(subtitles_file_button(s, p));
     let busy = r.busy();
     let rows =
         r.segments.iter().enumerate().map(|(i, g)| segment_row(p, i, g, busy, false, r.mode == RedubMode::Subtitles));
@@ -3558,6 +3582,11 @@ fn scene_subtitles_transcript(s: &mut AppState) {
     s.redub.mode = RedubMode::Subtitles;
 }
 
+fn scene_subtitles_file(s: &mut AppState) {
+    scene_subtitles_transcript(s);
+    open_subtitles_file(s);
+}
+
 fn scene_subtitles_photos(s: &mut AppState) {
     scene_transcript(s);
     s.redub.mode = RedubMode::Subtitles;
@@ -3656,6 +3685,7 @@ pub fn scenes() -> &'static [super::Scene] {
         ("redub_subtitles_transcript", scene_subtitles_transcript),
         ("redub_subtitles_done", scene_subtitles_done),
         ("redub_subtitles_photos", scene_subtitles_photos),
+        ("redub_subtitles_file", scene_subtitles_file),
     ]
 }
 
@@ -3807,6 +3837,21 @@ mod tests {
         s.redub.subtitles_top = false;
         assert_eq!(subtitles_request(&s, Path::new("/tmp/a.wav")).unwrap().1["subtitle_position"], "bottom");
         assert!(p.get("images").is_none());
+    }
+
+    #[test]
+    fn a_transcript_saves_its_kept_lines_as_subtitles() {
+        let mut s = AppState::default();
+        scene_subtitles_transcript(&mut s);
+        s.redub.segments[2].edit = TextEdit::new("  ");
+        open_subtitles_file(&mut s);
+        let m = s.formats.menu.clone().unwrap();
+        assert_eq!((m.anchor.as_str(), m.src.clone()), (SUBTITLES_FILE, s.redub.file.as_ref().unwrap().path.clone()));
+        let texts: Vec<_> = m.lines.unwrap().into_iter().map(|g| g.text).collect();
+        assert_eq!(texts, segments_in(&s.redub).into_iter().map(|g| g.text).collect::<Vec<_>>());
+        assert_eq!(texts.len(), 3);
+        open_subtitles_file(&mut s);
+        assert!(s.formats.menu.is_none());
     }
 
     #[test]

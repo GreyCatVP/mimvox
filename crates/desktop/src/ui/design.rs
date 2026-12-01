@@ -925,6 +925,7 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
         video: None,
         duration_s: t.duration,
         sidecar: t.path.parent().map(|d| d.join("take.json")),
+        lines: None,
     };
     r = r.child(super::formats::export_button(*p, menu, false)).child(super::components::icon_button(
         *p,

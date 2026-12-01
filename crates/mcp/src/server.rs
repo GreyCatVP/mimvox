@@ -48,7 +48,7 @@ voice from recordings of the speaker (voice_recordings adds more, train_voice tr
 manage_voice renames, deletes or exports it); design_voice makes a new voice from a description instead. \
 export_video turns results into a video (one result, or book chapters joined into one episode with a picture and \
 subtitles per chapter), transcribe turns speech into timed lines, subtitle_video burns subtitles into a video, \
-dub_video translates a video and dubs it in a voice, respeak speaks a file's (edited) lines again in a voice and \
+export_subtitles saves them as a subtitle file (SRT, WebVTT, SBV), dub_video translates a video and dubs it in a voice, respeak speaks a file's (edited) lines again in a voice and \
 convert_voice turns its speech into a trained voice. list_results, export_audio and delete_result handle the saved \
 results. This server is a client of the Mimvox local HTTP API (on in Mimvox Settings, API, or `mimvox serve`). \
 Paths in requests and answers are on the API's machine: with a remote API, upload_file a local file first and \
@@ -59,7 +59,7 @@ const ENGINE_CALL: &str = "Call any Mimvox engine method through the API's /rpc 
 everything the app can do. Method families: hello, components.set; voices.* (list, create, rename, delete, import, \
 export, warm, reference_candidates, set_reference, add_reference, remove_reference, reference_from_media, \
 media_cancel, clear_media, design, design_cancel, design_takes, design_delete); media.combine; video.export, \
-video.cancel; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, dataset.remove, \
+video.cancel, subtitles.export; presets.list; text.analyze, text.import, text.stress; recording.check; dataset.add, dataset.remove, \
 dataset.summary; train.start, train.pause, train.resume, train.cancel; tts.generate, tts.cancel, tts.languages; \
 outputs.list, outputs.play, outputs.delete; formats.list, audio.export; book.start, book.resume, book.pause, \
 book.cancel, book.list, book.get, book.delete, book.reread, book.play; redub.probe, redub.prepare, redub.transcribe, \
@@ -343,6 +343,25 @@ impl VideoFormat {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
+pub enum SubtitleFormat {
+    #[default]
+    Srt,
+    Vtt,
+    Sbv,
+}
+
+impl SubtitleFormat {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Srt => "srt",
+            Self::Vtt => "vtt",
+            Self::Sbv => "sbv",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
 pub enum Position {
     #[default]
     Bottom,
@@ -458,6 +477,30 @@ pub struct SubtitleVideoArgs {
     #[serde(default)]
     pub transitions: Option<bool>,
     /// Seconds to wait for both steps (default 1800); after that the job goes on and wait_job follows it.
+    #[serde(default)]
+    pub timeout_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ExportSubtitlesArgs {
+    /// The lines to save (seconds), such as transcribe's segments; given, nothing is transcribed.
+    #[serde(default)]
+    pub segments: Option<Vec<Line>>,
+    /// An audio or video file on the API's machine: transcribed when no segments are given, and where the
+    /// subtitle file goes by default.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// srt (default), vtt (WebVTT) or sbv (YouTube's SubViewer).
+    #[serde(default)]
+    pub format: Option<SubtitleFormat>,
+    /// ISO 639-1 code of the speech to transcribe, or "auto" (default) to detect it.
+    #[serde(default)]
+    pub language: Option<String>,
+    /// Absolute path of the subtitle file on the API's machine (replaced when it exists); default: named after path,
+    /// placed as export_video places a video.
+    #[serde(default)]
+    pub dest: Option<String>,
+    /// Seconds to wait for the transcription (default 1800); after that it goes on and wait_job follows it.
     #[serde(default)]
     pub timeout_s: Option<u64>,
 }
@@ -805,7 +848,7 @@ pub fn mime_for(path: &str) -> &'static str {
         "avi" => "video/x-msvideo",
         "json" => "application/json",
         "mimvoice" | "zip" => "application/zip",
-        "txt" | "srt" | "vtt" => "text/plain",
+        "txt" | "srt" | "vtt" | "sbv" => "text/plain",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
@@ -1373,6 +1416,84 @@ impl Mimvox {
         Ok(with_links(summary, &[&dest]))
     }
 
+    /// The file's lines as redub.transcribe hears them, `{start, end, text, words?}`, and their language; Err: the
+    /// transcription still runs, with `then` the tool to give its segments to.
+    async fn heard(
+        &self,
+        path: &str,
+        language: &str,
+        timeout: Duration,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+        then: &str,
+    ) -> Result<Result<(Vec<Value>, Option<String>), CallToolResult>, ApiError> {
+        let params = json!({ "path": path, "language": language });
+        let (job, ran) = self.run_job("redub.transcribe", params, "redub.cancel", timeout, progress, cancel).await?;
+        let Ran::Done(t) = ran else {
+            let hint = format!("still transcribing: follow it with wait_job, then give its segments to {then}");
+            return Ok(Err(still_running(&job, &hint)));
+        };
+        let lines = t["segments"].as_array().cloned().unwrap_or_default();
+        let lines = lines
+            .iter()
+            .map(|s| {
+                let mut line = json!({ "start": s["start"], "end": s["end"], "text": s["text"] });
+                if s["words"].is_array() {
+                    line["words"] = s["words"].clone();
+                }
+                line
+            })
+            .collect();
+        Ok(Ok((lines, t["language"].as_str().map(str::to_string))))
+    }
+
+    async fn export_subtitles_inner(
+        &self,
+        args: ExportSubtitlesArgs,
+        progress: Option<&mut Progress>,
+        cancel: &CancellationToken,
+    ) -> Result<CallToolResult, ApiError> {
+        let format = args.format.unwrap_or_default().as_str();
+        let dest = match (args.dest, &args.path) {
+            (Some(dest), _) => dest,
+            (None, Some(path)) => self.video_dest(&[path.as_str()], true, format).await?,
+            (None, None) => return Err(ApiError::new("bad_request", "give path, or segments and dest")),
+        };
+        let mut summary = json!({ "transcribed": args.segments.is_none() });
+        let segments: Vec<Value> = match (args.segments, &args.path) {
+            (Some(given), _) => given.iter().map(|s| json!(s)).collect(),
+            (None, Some(path)) => {
+                let language = args.language.unwrap_or_else(|| "auto".into());
+                let timeout = timeout_of(args.timeout_s, VIDEO_TIMEOUT_S);
+                match self.heard(path, &language, timeout, progress, cancel, "export_subtitles").await? {
+                    Ok((lines, lang)) => {
+                        summary["language"] = json!(lang.unwrap_or(language));
+                        summary["segments"] = json!(lines);
+                        lines
+                    }
+                    Err(running) => return Ok(running),
+                }
+            }
+            (None, None) => return Err(ApiError::new("bad_request", "give segments or path")),
+        };
+        if segments.is_empty() {
+            return Err(ApiError::new("bad_request", "no speech was found in this file: no subtitles to save"));
+        }
+        let params = json!({ "format": format, "dest": dest, "segments": segments });
+        let r = self.api.rpc("subtitles.export", params).await?;
+        let path = r["path"].as_str().unwrap_or(&dest).to_string();
+        for (key, value) in [
+            ("path", json!(path)),
+            ("uri", json!(file_uri(&path))),
+            ("format", json!(format)),
+            ("cues", r["cues"].clone()),
+            ("size_bytes", r["size_bytes"].clone()),
+        ] {
+            summary[key] = value;
+        }
+        Ok(with_links(summary, &[&path]))
+    }
+
     async fn subtitle_inner(
         &self,
         args: SubtitleVideoArgs,
@@ -1389,30 +1510,14 @@ impl Mimvox {
                 if let Some(p) = progress.as_deref_mut() {
                     p.span = (0.0, 50.0);
                 }
-                let params = json!({ "path": args.path, "language": language });
-                let (job, ran) = self
-                    .run_job("redub.transcribe", params, "redub.cancel", left(), progress.as_deref_mut(), cancel)
-                    .await?;
-                let Ran::Done(t) = ran else {
-                    return Ok(still_running(
-                        &job,
-                        "still transcribing: follow it with wait_job, then give its segments to subtitle_video",
-                    ));
-                };
-                if let Some(lang) = t["language"].as_str() {
-                    language = lang.to_string();
+                let then = "subtitle_video";
+                match self.heard(&args.path, &language, left(), progress.as_deref_mut(), cancel, then).await? {
+                    Ok((lines, lang)) => {
+                        language = lang.unwrap_or(language);
+                        lines
+                    }
+                    Err(running) => return Ok(running),
                 }
-                let lines = t["segments"].as_array().cloned().unwrap_or_default();
-                lines
-                    .iter()
-                    .map(|s| {
-                        let mut line = json!({ "start": s["start"], "end": s["end"], "text": s["text"] });
-                        if s["words"].is_array() {
-                            line["words"] = s["words"].clone();
-                        }
-                        line
-                    })
-                    .collect()
             }
         };
         if segments.is_empty() {
@@ -2314,6 +2419,23 @@ impl Mimvox {
     ) -> Result<CallToolResult, ErrorData> {
         let mut progress = Progress::new(&meta, peer);
         Ok(self.subtitle_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
+    }
+
+    #[tool(description = "Save timed lines as a subtitle file to upload to YouTube or open in a player, instead of \
+                          burning them in: SRT (default), WebVTT or SBV, cut into cues as subtitle_video draws them. \
+                          The lines are the given segments (such as transcribe's, with their words), or path \
+                          transcribed first (redub.transcribe); then subtitles.export. Returns the file's path, a \
+                          mimvox://file/ link, the number of cues and, when transcribed, the segments. Cancelling \
+                          the call stops the transcription.")]
+    async fn export_subtitles(
+        &self,
+        Parameters(args): Parameters<ExportSubtitlesArgs>,
+        meta: RequestMetaObject,
+        peer: Peer<RoleServer>,
+        cancel: CancellationToken,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut progress = Progress::new(&meta, peer);
+        Ok(self.export_subtitles_inner(args, progress.as_mut(), &cancel).await.unwrap_or_else(|e| fail(&e)))
     }
 
     #[tool(description = "Translate a video's speech and dub it in a voice (Redub's Translate & dub, redub.dub with \

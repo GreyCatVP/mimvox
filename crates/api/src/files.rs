@@ -120,6 +120,7 @@ pub fn content_type(path: &Path) -> &'static str {
         "txt" => "text/plain; charset=utf-8",
         "srt" => "application/x-subrip",
         "vtt" => "text/vtt",
+        "sbv" => "text/plain; charset=utf-8",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         _ => "application/octet-stream",

@@ -459,6 +459,29 @@ def audio_export(params):
     return {"path": str(dest), "size_bytes": dest.stat().st_size}
 
 
+def srt_time(t):
+    return f"{int(t // 3600):02d}:{int(t // 60 % 60):02d}:{t % 60:06.3f}".replace(".", ",")
+
+
+def subtitles_export(data_dir, params):
+    """One cue per line, written as SRT whatever the format."""
+    recorded(data_dir, "subtitles.export", params)
+    fmt, dest = params.get("format"), Path(params.get("dest") or "")
+    if fmt not in ("srt", "vtt", "sbv") or not dest.is_absolute() or dest.suffix != f".{fmt}":
+        raise BadRequest("'format' must be srt, vtt or sbv and 'dest' an absolute path ending in it")
+    segs, source = params.get("segments"), "given"
+    if segs is None and params.get("segments_path"):
+        segs, source = json.loads(Path(params["segments_path"]).read_text(encoding="utf-8"))["segments"], "recorded"
+    if segs is None and params.get("path"):
+        segs, source = [{"start": 0.0, "end": wav_seconds(params["path"]), "text": "Recorded."}], "recorded"
+    if not segs:
+        raise BadRequest("give 'segments', 'segments_path' or 'path'")
+    cues = [f"{k}\n{srt_time(s['start'])} --> {srt_time(s['end'])}\n{s['text']}\n" for k, s in enumerate(segs, 1)]
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text("\n".join(cues), encoding="utf-8")
+    return {"path": str(dest), "cues": len(cues), "source": source, "size_bytes": dest.stat().st_size}
+
+
 def outputs_delete(data_dir, params):
     path = Path(params["path"])
     out = (data_dir / "outputs").absolute()
@@ -645,6 +668,8 @@ def handle(data_dir, req):
             result = train_control(params, method)
         elif method == "audio.export":
             result = audio_export(params)
+        elif method == "subtitles.export":
+            result = subtitles_export(data_dir, params)
         elif method == "outputs.delete":
             result = outputs_delete(data_dir, params)
         elif method == "presets.list":

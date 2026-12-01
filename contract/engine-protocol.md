@@ -1327,6 +1327,24 @@ anything needing ffmpeg answers `not_ready`.
 `video.cancel {"job"?}` -> `{"cancelled":bool}`: stops that export (without `job`: the one running); it ends with
 `video.error` `cancelled`. `cancelled` is false when no such export runs.
 
+### `subtitles.export` (a subtitle file)
+`{"format":"srt|vtt|sbv","dest","segments"?:[{"start","end","text","words"?}],"segments_path"?,"path"?,"sidecar"?}`
+-> `{"path","cues","source":"given|recorded|estimated","size_bytes"}`
+- Writes timed lines as a subtitle file, the alternative to burning them into a video: SubRip (`srt`), WebVTT (`vtt`)
+  or SubViewer (`sbv`, YouTube's own). `dest` is an absolute file path ending in `.<format>`; an existing file is
+  replaced (written to `<dest>.part-<pid>` first). UTF-8 without a BOM.
+- The lines come from, the first that is given: `segments` (with Whisper's `words`, as `redub.render` takes them,
+  cues are timed by the words), `segments_path`, or the result file `path` and its sidecar (or `sidecar`), exactly as
+  the subtitles of [`video.export`](#videoexport--videocancel) (`source` as there; an `estimated` result is decoded,
+  so it needs ffmpeg for a file soundfile cannot read).
+- Cues as burned subtitles have them ([Video output](#video-output-output-keep_background) step 5): a sentence per
+  cue, a long one split at its clauses, at most two lines of 42 characters, never overlapping. Times in
+  milliseconds (`00:00:01,500` in SRT, `00:00:01.500` in WebVTT, `0:00:01.500` in SBV), hours past 99 as they are.
+  WebVTT text has `&`, `<` and `>` escaped; SRT and SBV have no escapes (an SRT backslash is followed by a zero-width
+  space, so players do not read `\N` or `{\...}` as tags). Runs of whitespace become one space.
+- Errors: `bad_request` (`format`, `dest`, `segments`, `segments_path`, `sidecar`, none of them with `path`, a file
+  with no saved text, no line with a text and a length), `not_found` (`path`, `segments_path` or `sidecar` missing).
+
 ## Audiobooks (`text.import`, `book.*`)
 
 Speak has two modes: **Text** (`tts.generate`, above) and **Book**, which reads a whole document in the active voice
@@ -2119,6 +2137,7 @@ mimvox mcp [the same arguments]
 | `wait_job` | `job`, `timeout_s`? | waits for the job's end event (300 s by default, at most 3600; then `running` with `timed_out`) |
 | `export_video` | `path` or `parts` (`[{path, segments?, segments_path?, image?}]`), `segments`?, `segments_path`?, `format`?, `subtitles`?, `subtitle_position`?, `images`?, `transitions`?, `dest`?, `timeout_s`? | `video.export` (`format` default `mp4`; `subtitles` default true when any `segments` or `segments_path` is given, sent as `{position}`); waits for `video.done` (1800 s by default, then `running` with the job) and returns `dest`, a `mimvox://file/` link, `duration_s`, `parts` (where each part starts) and `subtitles`. Without `dest`: next to `path` when it lies in an `outputs` folder, else `<data>/outputs/videos/` (the data folder read from the first source's path: `outputs`, `api/uploads` or `design`; `bad_request` when it is none of them), named after the source, or for parts sharing a folder after that folder (a book's title), with `_2`, `_3`, ... when a file of that name exists (checked through `GET /files`). Cancelling the call sends `video.cancel` |
 | `subtitle_video` | `path`, `language`?, `subtitle_position`?, `segments`?, `images`?, `transitions`?, `picture`?, `timeout_s`? | without `segments`: `redub.transcribe` (`language` default `auto`) and its segments' `{start, end, text}`; then `redub.render` `mode:"subtitles"` with the transcript's `language` (and `images` as given, `[{path, start?}]` as for `export_video`, with `transitions`; `picture: "black"` for a video without images); returns `video_path`, a link, `subtitles_burned`, `subtitle_lines`, `subtitle_note`?, `transcribed` and the `segments` used. Progress: the transcription 0-50, the render 50-100. One timeout (1800 s) for both; cancelling sends `redub.cancel` |
+| `export_subtitles` | `segments`?, `path`?, `format`?, `language`?, `dest`?, `timeout_s`? | without `segments`: `redub.transcribe` of `path` (`language` default `auto`) and its segments' `{start, end, text, words}`; then `subtitles.export` with them (`format` default `srt`). Without `dest`: named after `path`, placed as `export_video` places a video (`bad_request` with neither `path` nor `dest`). Returns `path`, a `mimvox://file/` link, `format`, `cues`, `size_bytes`, `transcribed` and, when transcribed, `language` and the `segments`. One timeout (1800 s) for the transcription; cancelling sends `redub.cancel` |
 | `dub_video` | `path`, `voice`?, `target_language`?, `source_language`?, `subtitles`?, `subtitle_position`?, `timeout_s`? | `redub.dub` with `output:"video"` in the voice (as for `speak`); waits for `redub.done` (1800 s) and returns `video_path` and the audio `path` with links, the languages, the subtitle and background fields and the whole `result`. Cancelling sends `redub.cancel` |
 | `create_voice` | `paths` (recordings of one speaker), `name`?, `language`?, `remove_music`?; or `bundle`, `name`? | Record's "Use recordings you already have": `voices.create` (`name` default the first file's name, `language` default `en` until heard), `media.combine` of the files (`language:"auto"` and the voice unless `language` is given, `remove_music` as given), then `dataset.add` of the result as part 1000 (or one past the highest part); answers the voice from `voices.list`, `part`, `recordings` (the summary), `files`, `skipped`, `unused`, the `music_*` fields and `language_heard`. A failed `media.combine` or `dataset.add` deletes the new voice again. With `bundle`: `voices.import {bundle, name?}` |
 | `manage_voice` | `voice`, `action` (`rename`, `delete`, `export`), `name`?, `language`?, `dest`? | `voices.rename` (`name` and/or `language`), `voices.delete` or `voices.export` (the bundle's path with a `mimvox://file/` link). `voice` is an id or name and never defaults |
@@ -2133,8 +2152,8 @@ mimvox mcp [the same arguments]
 | `upload_file` | `local_path` | `POST /files` (streamed): the path on the API's machine |
 | `download_file` | `path`, `dest`?, `overwrite`? | `GET /files` (streamed) to `dest` (a file or folder; default the Downloads folder) |
 
-- **Progress.** When a `speak`, `export_video`, `subtitle_video`, `dub_video`, `transcribe`, `respeak`,
-  `convert_voice` or `wait_job` call carries a `progressToken`, each progress event of its job becomes a
+- **Progress.** When a `speak`, `export_video`, `subtitle_video`, `export_subtitles`, `dub_video`, `transcribe`,
+  `respeak`, `convert_voice` or `wait_job` call carries a `progressToken`, each progress event of its job becomes a
   `notifications/progress`: `pct` / `percent` out of 100 (`train.progress`, `book.progress`, `redub.progress`,
   `video.progress`, `voices.media.progress`), or the chunk count out of `segments` (`tts.chunk`), with the event name
   and stage as the message. Values only increase.
@@ -2151,6 +2170,6 @@ mimvox mcp [the same arguments]
 - `resources/list`: the latest 100 saved results (`outputs.list`), one resource per audio file and per video,
   `mimvox://file/<absolute path, percent-encoded>` with the MIME type and a description (kind, voice, length, text).
 - Template `mimvox://file/{path}`: any file `GET /files` serves. `resources/read` returns it (base64 `blob`; text for
-  `.txt`, `.srt`, `.vtt`, `.json`) up to 32 MB; larger files are refused with a hint to use `download_file`.
+  `.txt`, `.srt`, `.vtt`, `.sbv`, `.json`) up to 32 MB; larger files are refused with a hint to use `download_file`.
 
 The consent and licence rules of the API apply unchanged.

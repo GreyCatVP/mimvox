@@ -5,6 +5,10 @@
 * **The MCP server reads books in character voices:** `start_book` takes `men_voice`, `women_voice` and `cast`, and
   the new `find_speakers` tool says who speaks each line (the narrator, the characters, the lines per voice and a
   description for a voice of each role) before the book is read.
+* **Subtitles as files:** **Save subtitles…** above Redub's transcript (in every mode, and above the translation in
+  Translate & dub's review) and the **Subtitles** formats of **Export as…** save the timed text as SRT, WebVTT or SBV,
+  to upload to YouTube or open in a player instead of burning it into a video. For programs: `subtitles.export`, and
+  the MCP tool `export_subtitles`.
 
 ## 0.9.0
 

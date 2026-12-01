@@ -676,6 +676,17 @@ def _dest(params: dict[str, Any], fmt: str) -> Path:
     return out
 
 
+def _sidecar(params: dict[str, Any]) -> Path | None:
+    side = params.get("sidecar")
+    if side in (None, ""):
+        return None
+    if not isinstance(side, str):
+        raise EngineError("bad_request", "'sidecar' must be a file path")
+    if not Path(side).is_file():
+        raise EngineError("not_found", f"file not found: {side}")
+    return Path(side)
+
+
 def request(params: dict[str, Any]) -> Request:
     """Blocking (probes the files)."""
     fmt = params.get("format")
@@ -723,14 +734,7 @@ def request(params: dict[str, Any]) -> Request:
     if out.resolve() == path.resolve():
         raise EngineError("bad_request", "'dest' must differ from the source file")
     lines, source = given_lines(params)
-    side = params.get("sidecar")
-    sidecar = None
-    if side not in (None, ""):
-        if not isinstance(side, str):
-            raise EngineError("bad_request", "'sidecar' must be a file path")
-        sidecar = Path(side)
-        if not sidecar.is_file():
-            raise EngineError("not_found", f"file not found: {sidecar}")
+    sidecar = _sidecar(params)
     media.require_ffmpeg()
     if fmt not in containers(media._ffmpeg_lists()[2]):
         raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
@@ -1005,3 +1009,44 @@ async def video_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     for j in hit:
         ctx.cancel(j)
     return {"cancelled": bool(hit)}
+
+
+def _heard(segments: Any) -> list[subtitles.Words]:
+    out: list[subtitles.Words] = []
+    for s in segments:
+        words = s.get("words") if isinstance(s.get("words"), list) else []
+        ok = (w for w in words if isinstance(w, list | tuple) and len(w) == 3)
+        out.append([(float(a), float(b), w) for a, b, w in ok if _num(a) and _num(b) and isinstance(w, str)])
+    return out
+
+
+def save_subtitles(params: dict[str, Any]) -> dict[str, Any]:
+    """Blocking (probes the file, and decodes it when its lines are estimated)."""
+    fmt = params.get("format")
+    if fmt not in subtitles.WRITERS:
+        raise EngineError("bad_request", f"'format' must be one of {', '.join(subtitles.WRITERS)}")
+    dest = _dest(params, fmt)
+    lines, source = given_lines(params)
+    words = _heard(params["segments"]) if lines is not None and source == "given" else None
+    if lines is None:
+        if params.get("path") in (None, ""):
+            raise EngineError("bad_request", "give 'segments', 'segments_path' or 'path'")
+        path = media._check_file(params.get("path"))
+        sidecar = _sidecar(params)
+        duration = float(media.probe(path)["duration_s"])
+        lines, source, _ = part_lines(Part(path, 0.0, duration), sidecar)
+        if not lines:
+            raise EngineError("bad_request", "This file has no saved text, so it has no subtitles.")
+    items = subtitles.cues(lines, words)
+    if not items:
+        raise EngineError("bad_request", "No line has a text and a length, so there are no subtitles.")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(f"{dest.name}.part-{os.getpid()}")
+    part.write_text(subtitles.WRITERS[fmt](items), encoding="utf-8")
+    part.replace(dest)
+    return {"path": str(dest), "cues": len(items), "source": source, "size_bytes": dest.stat().st_size}
+
+
+@method("subtitles.export")
+async def subtitles_export(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+    return await aio.run_io(save_subtitles, params)
