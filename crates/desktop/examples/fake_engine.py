@@ -22,6 +22,8 @@ CANCELLED = set()
 JOB_COUNTER = [0]
 DESIGN_CANCEL = threading.Event()
 BOOKS = {}
+CASTS = set()
+CASTING = [None]
 VOICES = [
     {
         "id": "fake-voice",
@@ -551,6 +553,39 @@ def book_job(book, job):
     send({"event": "book.done", "job": job, "data": {"id": book["id"], "folder": book["folder"], "chapters": n}})
 
 
+CAST_SUMMARY = {
+    "mode": "fast",
+    "narrator": {"first_person": False, "name": ""},
+    "characters": [{"name": "Anna", "gender": "f", "lines": 2}, {"name": "Tom", "gender": "m", "lines": 1}],
+    "lines": {"men": 1, "women": 2, "narrator": 0},
+    "voices": {"narrator": "male, middle-aged", "men": "male, young adult", "women": "female, young adult"},
+}
+
+
+def book_cast(params):
+    """Finds the speakers once per chapters, language and mode; asking again answers at once with job null."""
+    key = json.dumps([[c["text"] for c in params["chapters"]], params.get("language"), params.get("cast", "fast")])
+    if key in CASTS and not params.get("again"):
+        return {"key": "cast1", "job": None, **CAST_SUMMARY}
+    job = next_job()
+    CASTING[0] = job
+
+    def run():
+        time.sleep(0.3)  # after the answer with the job, as the engine sends them
+        send({"event": "book.cast_progress", "job": job, "data": {"key": "cast1", "pct": 50.0}})
+        time.sleep(0.3)
+        CASTING[0] = None
+        if job in CANCELLED:
+            data = {"key": "cast1", "code": "cancelled", "message": "finding the speakers was cancelled"}
+            send({"event": "book.cast_error", "job": job, "data": data})
+            return
+        CASTS.add(key)
+        send({"event": "book.cast_done", "job": job, "data": {"key": "cast1", **CAST_SUMMARY}})
+
+    threading.Thread(target=run, daemon=True).start()
+    return {"key": "cast1", "job": job}
+
+
 def start_book(data_dir, book):
     job = next_job()
     book["status"], book["job"] = "running", job
@@ -706,8 +741,15 @@ def handle(data_dir, req):
             }
         elif method == "text.import":
             result = import_text(params["path"])
+        elif method == "book.cast":
+            recorded(data_dir, method, params)
+            result = book_cast(params)
+        elif method == "book.cast_cancel":
+            result = {"cancelled": CASTING[0] is not None}
+            CANCELLED.add(CASTING[0])
         elif method == "book.start":
-            if not any(v["id"] == params.get("voice_id") for v in VOICES):
+            ids = [params.get("voice_id"), *(params.get("voices") or {}).values()]
+            if not all(any(v["id"] == i for v in VOICES) for i in ids):
                 raise KeyError("voice")
             book_id = f"book{len(BOOKS) + 1}"
             book = {

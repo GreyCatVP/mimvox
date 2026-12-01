@@ -402,7 +402,7 @@ The tools:
 | `manage_voice` | rename a voice, delete it, or export it as a voice bundle |
 | `train_voice` | train a voice (start, pause, resume, cancel, status) for a closer likeness |
 | `design_voice`, `list_design_takes`, `keep_design_take`, `delete_design_take` | a new voice from a description, as the Design tab makes it |
-| `import_text`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook |
+| `import_text`, `find_speakers`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook, in one voice or with the men and women in their own voices |
 | `transcribe` | the speech of a file as timed lines, optionally translated |
 | `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Subtitle video (photos over the sound, optionally fading), each in one call |
 | `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |

@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const WAIT: Duration = Duration::from_secs(30);
-const TOOLS: [&str; 29] = [
+const TOOLS: [&str; 30] = [
     "engine_call",
     "list_voices",
     "speak",
@@ -27,6 +27,7 @@ const TOOLS: [&str; 29] = [
     "delete_design_take",
     "import_text",
     "start_book",
+    "find_speakers",
     "book_status",
     "pause_book",
     "resume_book",
@@ -436,6 +437,53 @@ async fn books_and_jobs_with_progress() {
     assert_eq!(res["structuredContent"]["timed_out"], true, "{res}");
     assert_eq!(mcp.ok("job_status", json!({ "job": "job-unknown" })).await["state"], "unknown");
     let res = mcp.err("start_book", json!({ "title": "Nothing" })).await;
+    assert_eq!(res["structuredContent"]["error"]["code"], "bad_request");
+}
+
+#[tokio::test]
+async fn books_in_character_voices() {
+    let api = api(None).await;
+    let home = tempfile::tempdir().unwrap();
+    let mut mcp = Mcp::start(&api.url, home.path(), &[], &[]).await;
+    let doc = api.data.join("book.txt");
+    std::fs::write(&doc, "A Talk\nChapter 1\n\"Hi,\" said Anna.\nChapter 2\n\"Hello,\" said Tom.\n").unwrap();
+
+    let args = json!({ "path": doc, "chapter_indexes": [1], "cast": "careful" });
+    let req = json!({ "name": "find_speakers", "arguments": args, "_meta": { "progressToken": "p-cast" } });
+    let res = mcp.request("tools/call", req).await;
+    let found = &res["result"]["structuredContent"];
+    assert_eq!(found["state"], "done", "{res}");
+    assert!(found["job"].is_string(), "{found}");
+    assert_eq!(found["characters"][0]["name"], "Anna");
+    assert_eq!(found["voices"]["women"], "female, young adult");
+    let sent_cast = sent(&api.data, "book.cast");
+    assert_eq!(sent_cast["chapters"], json!([{ "title": "Chapter 2", "text": "\"Hello,\" said Tom." }]));
+    assert_eq!((&sent_cast["language"], &sent_cast["cast"]), (&json!("en"), &json!("careful")));
+    let progress = mcp.progress("p-cast");
+    assert!(progress[0]["params"]["message"].as_str().unwrap().starts_with("book.cast_progress"), "{progress:?}");
+
+    let again = mcp.ok("find_speakers", args.clone()).await;
+    assert_eq!((&again["job"], &again["state"]), (&Value::Null, &json!("done")));
+
+    let started = mcp
+        .ok(
+            "start_book",
+            json!({ "path": doc, "men_voice": "fake voice", "women_voice": "fake-voice", "cast": "careful" }),
+        )
+        .await;
+    let status = mcp.ok("book_status", json!({ "id": started["id"] })).await;
+    assert_eq!(status["settings"]["voices"], json!({ "men": "fake-voice", "women": "fake-voice" }));
+    assert_eq!(status["settings"]["cast"], "careful");
+    mcp.ok("wait_job", json!({ "job": started["job"] })).await;
+
+    let one = mcp.ok("start_book", json!({ "path": doc })).await;
+    let status = mcp.ok("book_status", json!({ "id": one["id"] })).await;
+    assert!(status["settings"].get("voices").is_none() && status["settings"].get("cast").is_none(), "{status}");
+    mcp.ok("wait_job", json!({ "job": one["job"] })).await;
+
+    let res = mcp.err("start_book", json!({ "path": doc, "women_voice": "Nobody" })).await;
+    assert_eq!(res["structuredContent"]["error"]["code"], "not_found");
+    let res = mcp.err("find_speakers", json!({ "title": "Nothing" })).await;
     assert_eq!(res["structuredContent"]["error"]["code"], "bad_request");
 }
 
