@@ -174,14 +174,10 @@ def test_ukrainian_is_read_again_by_holos(tmp_path, ctx, monkeypatch):
         sf.write(params.out_path, np.zeros(48000, np.float32), 24000)
         return str(params.out_path)
 
-    async def no_converter(*_a):
-        return None
-
     monkeypatch.setattr(OMNIVOICE, "_status", "ready")
     monkeypatch.setattr(OMNIVOICE, "design", fake_design([]))
     monkeypatch.setattr(HOLOS, "_status", "ready")
     monkeypatch.setattr(HOLOS, "synthesize", holos_says)
-    monkeypatch.setattr(tts, "holos_timbre", no_converter)
     res = run(ctx, model="omnivoice", language="uk", text="Привіт", description="male")
     assert res["exact_stress"] is True and res["duration_s"] == 2.0
     assert res["path"].endswith("speech.wav") and res["reference"].endswith("voice.wav")
@@ -369,5 +365,55 @@ def test_a_voice_can_be_made_in_any_language_a_speech_model_speaks(tmp_path, mon
     assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "it"
     voices.voices_rename(Ctx(), {"id": made["id"], "language": "en"})
     assert voices.read_meta(voices.config.data_dir(Ctx()), made["id"])["language"] == "en"
+    voices.voices_rename(Ctx(), {"id": made["id"], "book_role": "men"})
+    meta = voices.read_meta(voices.config.data_dir(Ctx()), made["id"])
+    assert meta["book_role"] == "men" and meta["name"] == "Narratore"
+    with pytest.raises(EngineError):
+        voices.voices_rename(Ctx(), {"id": made["id"], "book_role": "children"})
     with pytest.raises(EngineError):
         voices.voices_create(Ctx(), {"name": "Nobody", "language": "xx"})
+
+
+def test_a_voice_made_anew_keeps_its_id(tmp_path):
+    import numpy as np
+    import soundfile as sf
+    from mimvox_engine import voices
+
+    class Ctx:
+        data_dir = str(tmp_path)
+
+    clip = tmp_path / "a.wav"
+    sf.write(clip, np.zeros(16000, dtype=np.float32), 16000)
+    made = voices.import_voice(Ctx(), {"name": "Book · men", "reference_path": str(clip)})["voice"]
+    data = voices.config.data_dir(Ctx())
+    (data.voice(made["id"]) / "reference.omnivoice.json").write_text("{}")
+    sf.write(clip, np.ones(8000, dtype=np.float32) * 0.1, 16000)
+    again = voices.import_voice(Ctx(), {"name": "Book · men", "reference_path": str(clip), "into": made["id"]})["voice"]
+    assert again["id"] == made["id"]
+    assert len(sf.read(data.reference(made["id"]))[0]) == 8000
+    assert not (data.voice(made["id"]) / "reference.omnivoice.json").exists()
+    assert len(list((tmp_path / "voices").iterdir())) == 1
+
+
+def test_a_voice_made_for_a_book_remembers_the_book_and_role(tmp_path):
+    from mimvox_engine import voices
+
+    class Ctx:
+        data_dir = str(tmp_path)
+
+    ref = tmp_path / "take.wav"
+    t = np.linspace(0, 3.0, 72000, endpoint=False)
+    sf.write(ref, (0.2 * np.sin(2 * np.pi * 180 * t)).astype(np.float32), 24000)
+    made = voices.voices_import(
+        Ctx(),
+        {
+            "name": "Мартін Іден · men",
+            "reference_path": str(ref),
+            "language": "uk",
+            "book": "Мартін Іден",
+            "book_role": "men",
+        },
+    )["voice"]
+    assert (made["book"], made["book_role"]) == ("Мартін Іден", "men")
+    plain = voices.voices_import(Ctx(), {"name": "Mine", "reference_path": str(ref), "language": "uk"})["voice"]
+    assert plain["book"] is None

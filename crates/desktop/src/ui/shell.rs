@@ -52,6 +52,9 @@ pub struct VoiceInfo {
     pub references: Vec<String>,
     /// Detected by the engine; `None` until the speech worker has transcribed the clip.
     pub reference_language: Option<String>,
+    /// Made by Book for this book and role ("men", "women", "narrator").
+    pub book: Option<String>,
+    pub book_role: Option<String>,
 }
 
 impl VoiceInfo {
@@ -99,6 +102,8 @@ impl VoiceInfo {
                 .and_then(Value::as_str)
                 .filter(|l| !l.is_empty())
                 .map(str::to_owned),
+            book: v.get("book").and_then(Value::as_str).filter(|b| !b.is_empty()).map(str::to_owned),
+            book_role: v.get("book_role").and_then(Value::as_str).map(str::to_owned),
         })
     }
 }
@@ -207,12 +212,17 @@ impl Default for ShellState {
             icon_cache: None,
             toasts: Vec::new(),
             audio_error: None,
-            data_dir: crate::engine::default_data_dir().unwrap_or_else(std::env::temp_dir),
+            data_dir: if cfg!(test) {
+                super::onboarding::data_dir()
+            } else {
+                crate::engine::default_data_dir().unwrap_or_else(std::env::temp_dir)
+            },
             preparing: None,
             warm_for: None,
             warm_req: None,
             next_toast: 0,
-            scripted: headless_run(),
+            // Tests never write the user's files (the book draft, settings).
+            scripted: headless_run() || cfg!(test),
             voices_req: None,
             first_voice_list: true,
             gpu: false,
@@ -990,6 +1000,8 @@ pub fn engine_look(s: &AppState) -> EngineLook {
                 look(Tone::Danger, "Not enough memory", false, false)
             } else if models_missing(s) {
                 look(Tone::Danger, "Models missing", false, false)
+            } else if any("paused") && super::book::finding_speakers(s) {
+                look(Tone::Neutral, "Finding speakers · speech paused", false, false)
             } else if any("paused") {
                 look(Tone::Neutral, "Training · speech paused", false, false)
             } else if any("loading") {
@@ -1011,7 +1023,8 @@ pub fn engine_details(s: &AppState) -> (String, Vec<String>) {
     if super::setuprun::running(s) {
         return ("Setup is running; the engine starts again by itself when it finishes.".to_owned(), Vec::new());
     }
-    engine_help(&s.shell.engine, super::setuprun::has(s, "training"), s.shell.tts_message.as_deref())
+    let finding = super::book::finding_speakers(s);
+    engine_help(&s.shell.engine, super::setuprun::has(s, "training"), s.shell.tts_message.as_deref(), finding)
 }
 
 fn engine_pill(s: &AppState, p: Palette, tight: bool) -> El {
@@ -1055,10 +1068,17 @@ fn engine_pill(s: &AppState, p: Palette, tight: bool) -> El {
         .child(icon_el(&icons::SLIDERS, 14.0, p.text_dim).a11y_hidden())
 }
 
-fn engine_help(engine: &EngineStatus, training: bool, tts_message: Option<&str>) -> (String, Vec<String>) {
+/// `finding`: Book's speaker search, not training, has paused the speech models.
+fn engine_help(
+    engine: &EngineStatus,
+    training: bool,
+    tts_message: Option<&str>,
+    finding: bool,
+) -> (String, Vec<String>) {
     let model = |m: &Option<String>| match m.as_deref() {
         Some("ready") => "ready".to_owned(),
         Some("loading") => "loading…".to_owned(),
+        Some("paused") if finding => "paused while Book finds who speaks".to_owned(),
         Some("paused") => "paused while a voice trains".to_owned(),
         Some("missing") => "not installed".to_owned(),
         Some("no_memory") => "not enough memory (RAM)".to_owned(),
@@ -1077,6 +1097,8 @@ fn engine_help(engine: &EngineStatus, training: bool, tts_message: Option<&str>)
                 "Speech cannot run on this computer: it has too little memory (RAM) for the speech model on the processor."
             } else if missing {
                 "Some models are not installed: run setup again."
+            } else if any("paused") && finding {
+                "Book is finding who speaks: the speech models are paused so it has the GPU. They come back when it ends."
             } else if any("paused") {
                 "A voice is training: the speech models are paused so training has the GPU. They come back when training ends or pauses."
             } else if any("loading") {
@@ -1164,13 +1186,26 @@ fn voice_pill(s: &AppState, p: Palette) -> El {
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim))
 }
 
+/// The user's own voices, then the ones Book made for its books.
+pub fn by_kind(voices: &[VoiceInfo]) -> (Vec<&VoiceInfo>, Vec<&VoiceInfo>) {
+    voices.iter().partition(|v| v.book.is_none())
+}
+
+pub fn group_heading(p: Palette, title: &str) -> El {
+    text(title.to_owned()).font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(8.0).pb(2.0)
+}
+
 fn voice_menu(s: &AppState, p: Palette) -> El {
     let scrim = el()
         .key("voice-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .on_press(|s: &mut AppState| s.shell.voice_menu_open = false);
     let mut list = col().w_full().gap(2.0);
-    for v in &s.shell.voices {
+    let (own, book) = by_kind(&s.shell.voices);
+    for (i, v) in own.iter().chain(&book).enumerate() {
+        if i == own.len() {
+            list = list.child(group_heading(p, "Book voices"));
+        }
         let id = v.id.clone();
         let on = s.shell.active_voice.as_deref() == Some(v.id.as_str());
         list = list.child(
@@ -1294,7 +1329,7 @@ mod tests {
         let models = json!({"tts": "no_memory", "rvc": "ready", "tts_message": WHY});
         on_engine(&mut s, &EngineMsg::Event(Event { event: "models".into(), job: None, data: models }));
         assert_eq!(s.shell.tts_message.as_deref(), Some(WHY));
-        let (help, facts) = engine_help(&s.shell.engine, true, s.shell.tts_message.as_deref());
+        let (help, facts) = engine_help(&s.shell.engine, true, s.shell.tts_message.as_deref(), false);
         assert!(help.starts_with("Speech cannot run on this computer"), "{help}");
         assert!(help.ends_with("\nNot enough memory (RAM) for speech on the processor: it needs 11 GB."), "{help}");
         assert_eq!(facts, ["Device: CPU", "Speech model: not enough memory (RAM)", "Voice conversion: ready"]);

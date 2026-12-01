@@ -533,3 +533,36 @@ def test_a_download_still_to_fetch_counts_what_is_missing(tmp_path, monkeypatch)
     (tmp_path / "config.json").write_text("x" * 20)
     assert setup.hf_bytes("a/b", tmp_path) == 3_000_000
     assert setup.hf_bytes("a/b", tmp_path, ("config.json",)) == 0
+
+
+def test_character_voices_take_the_gemma_file_sing_left(tmp_path, monkeypatch):
+    s = make(tmp_path / "data")
+    old = s.models_dir / setup.CAST_OLD_DIR / setup.CAST_FILE
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"gemma")
+    monkeypatch.setattr(setup, "CAST_SIZE", 5)
+    monkeypatch.setattr(setup, "CAST_SHA256", setup.sha256_of(old))
+    monkeypatch.setattr(setup, "fetch_checked", lambda *a: pytest.fail("downloaded again"))
+    s.cast_model()
+    assert (s.models_dir / setup.CAST_DIR / setup.CAST_FILE).read_bytes() == b"gemma"
+    assert not old.parent.exists()
+
+
+def test_llama_build_follows_the_gpu(tmp_path, nvidia):
+    s = make(tmp_path / "a")
+    s.detect()
+    assert "cuda" in s.llama_build()[0]
+    assert (
+        "macos-arm64"
+        in setup.Setup(root=tmp_path, plat="macos", arch="arm64", data_dir=tmp_path / "b", uv_path="uv").llama_build()[
+            0
+        ]
+    )
+
+
+def test_character_voices_are_left_out_on_a_small_gpu(tmp_path, nvidia, capsys):
+    s = make(tmp_path / "data")
+    s.detect()
+    s.resolve_components(setup.parse_args([]))
+    assert "cast" not in s.components
+    assert "Character voices left out" in capsys.readouterr().out

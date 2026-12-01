@@ -215,7 +215,18 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.shell.voices.is_empty() {
         list = list.child(empty_state(&p, shell::engine_ready(s)));
     }
-    for info in &s.shell.voices {
+    let (own, book) = shell::by_kind(&s.shell.voices);
+    for info in own {
+        list = list.child(voice_card(s, &p, info));
+    }
+    if !book.is_empty() {
+        list = list.child(kit::header(
+            &p,
+            "Book voices",
+            "Made by Book for the books you read, named after the book and the role.",
+        ));
+    }
+    for info in book {
         list = list.child(voice_card(s, &p, info));
     }
 
@@ -315,7 +326,25 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
         meta = meta.child(text(format!("{} epochs", info.trained_epochs)).font(ty::CAPTION).color(p.text_dim));
     }
 
-    let info_col = col().grow(1.0).min_w(0.0).gap(6.0).child(title).child(meta);
+    let mut info_col = col().grow(1.0).min_w(0.0).gap(6.0).child(title).child(meta);
+    if info.book.is_some() {
+        // Which lines of its book this voice reads; Book fills its roles by it.
+        const ROLES: [&str; 3] = ["narrator", "men", "women"];
+        let at = ROLES.iter().position(|r| Some(*r) == info.book_role.as_deref()).unwrap_or(0);
+        let rid = id.clone();
+        info_col =
+            info_col.child(row().gap(8.0).center_y().child(text("Reads").font(ty::CAPTION).color(p.text_dim)).child(
+                crate::ui::components::segmented(
+                    *p,
+                    &format!("voice-role-{}", info.id),
+                    &["Narrator", "Men", "Women"],
+                    at,
+                    move |s, i| {
+                        send(s, Tag::Rename, "voices.rename", json!({ "id": rid, "book_role": ROLES[i] }));
+                    },
+                ),
+            ));
+    }
 
     let mut actions = row().key(format!("voice-actions-{}", info.id)).gap(8.0).center_y().instant_changes();
     if renaming.is_some() {
@@ -416,6 +445,26 @@ pub(crate) fn scene_list(s: &mut AppState) {
     s.shell.voices = demo_voices();
     s.shell.active_voice = Some("my-voice".into());
 }
+fn scene_book_voices(s: &mut AppState) {
+    scene_list(s);
+    for role in ["narrator", "men", "women"] {
+        s.shell.voices.push(VoiceInfo {
+            id: format!("martin-eden-{role}"),
+            name: format!("Martin Eden · {role}"),
+            language: "en".into(),
+            book: Some("Martin Eden".into()),
+            book_role: Some(role.into()),
+            ..Default::default()
+        });
+    }
+}
+
+fn scene_book_voices_menu(s: &mut AppState) {
+    scene_book_voices(s);
+    s.screen = Screen::Speak;
+    s.shell.voice_menu_open = true;
+}
+
 fn scene_paused(s: &mut AppState) {
     scene_list(s);
     let paused = |epoch, interrupted| {
@@ -462,6 +511,8 @@ fn scene_error(s: &mut AppState) {
 pub fn scenes() -> &'static [super::Scene] {
     &[
         ("voices-list", scene_list),
+        ("voices-book", scene_book_voices),
+        ("voices-book-menu", scene_book_voices_menu),
         ("voices-paused", scene_paused),
         ("voices-empty", scene_empty),
         ("voices-loading", scene_loading),

@@ -158,14 +158,7 @@ async def _exact_stress(ctx: Context, data: config.DataDir, text: str, designed:
         waited += 0.5
     if HOLOS.status() != "ready":
         return False
-    said = out.with_name("holos.wav")
-    await HOLOS.synthesize(text, "uk", str(designed), SynthParams(out_path=said))
-    zs = await tts.holos_timbre(ctx, HOLOS, data, str(designed), "best")
-    if zs is None:
-        await aio.run_io(said.replace, out)
-    else:
-        await zs.convert(str(said), str(out))
-        await aio.run_io(said.unlink, True)
+    await HOLOS.synthesize(text, "uk", str(designed), SynthParams(out_path=out))
     return True
 
 

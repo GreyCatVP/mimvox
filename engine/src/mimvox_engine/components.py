@@ -22,6 +22,7 @@ OPTIONAL = (
     "ukrainian",
     "voxcpm",
     "chatterbox",
+    "cast",
 )
 
 _off: set[str] = set()

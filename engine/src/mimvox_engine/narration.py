@@ -11,6 +11,8 @@ from scipy.signal import resample_poly, sosfilt, sosfilt_zi
 
 BUDGET_TOKENS = 90  # OmniVoice tokens: ~270 characters, ~15 s
 EXPRESSIVENESS = 0.6  # steadier than Speak's 0.8; the user's setting wins
+CHARACTER_EXPRESSIVENESS = 0.85  # character voices speak livelier than the narrator
+EXPRESSIVE_NARRATOR = 1.2  # thoughts and letters; 1.5 dropped words, 0.9 was not heard (Martin Eden, 2026-11-30)
 
 PAUSES: dict[str, int] = {  # silence heard after a segment (ms), by how it ends
     "clause": 220,  # a long sentence cut at , ; : —
@@ -19,6 +21,7 @@ PAUSES: dict[str, int] = {  # silence heard after a segment (ms), by how it ends
     "exclaim": 440,
     "ellipsis": 620,  # … mid-paragraph
     "dialogue": 650,  # a paragraph end followed by a dialogue line
+    "voice": 260,  # between the speech and the author's words of one paragraph, read by different voices
     "paragraph": 820,  # any other paragraph end
     "title": 1200,  # after the chapter title
     "end": 700,  # the end of a chapter file (the next file starts with LEAD_MS)
@@ -56,6 +59,7 @@ def clean_text(text: str) -> str:
         p = re.sub(r"(?<=\S) ?--+ ?(?=\S)", " — ", p)  # word--word / word -- word
         p = re.sub(r"(?<=\w) [-–] (?=\w)", " — ", p)  # spaced hyphen or en dash between words
         p = re.sub(r"^[-–]\s", "— ", p)  # a dialogue line opened with a hyphen
+        p = re.sub(r"^--+\s*", "— ", p)  # or with two (Project Gutenberg's Spanish)
         p = p.replace("―", "—").replace("``", "“").replace("''", "”")
         p = re.sub(r"!{2,}", "!", p)
         p = re.sub(r"\?{2,}", "?", p)
@@ -84,30 +88,45 @@ def _end_kind(seg: str) -> str:
 
 def segments(title: str | None, text: str, count: Callable[[str], int]) -> list[tuple[str, int, str]]:
     """``(segment, pause_after_ms, kind)``; the ``title``, when given, is a segment of its own."""
+    return [(t, p, k) for t, p, k, _ in voiced_segments(title, text, count)]
+
+
+Split = Callable[[int, str], list[tuple[str, str]]]
+
+
+def voiced_segments(
+    title: str | None, text: str, count: Callable[[str], int], split: Split | None = None
+) -> list[tuple[str, int, str, str]]:
+    """``(segment, pause_after_ms, kind, voice)``: ``split(index, paragraph)`` gives a paragraph's pieces and the voice
+    of each (``cast.pieces``); without it every segment is the narrator's."""
     pars = [p for p in clean_text(text).split("\n\n") if p.strip()]
     from . import tts
 
-    out: list[tuple[str, int, str]] = []
+    out: list[tuple[str, int, str, str]] = []
     if title and title.strip():
         t = clean_text(title).replace("\n\n", " ")
         if not re.search(r"[.!?…:;]$", t.rstrip(_CLOSERS)):
             t += "."
         for seg, _ in tts.segment_text(t, count, fixed=BUDGET_TOKENS):
-            out.append((seg, PAUSES["clause"], "clause"))
+            out.append((seg, PAUSES["clause"], "clause", "narrator"))
         if out:
-            out[-1] = (out[-1][0], PAUSES["title"], "title")
+            out[-1] = (out[-1][0], PAUSES["title"], "title", "narrator")
     for j, par in enumerate(pars):
-        segs = tts.segment_text(par, count, fixed=BUDGET_TOKENS)
-        for i, (seg, _) in enumerate(segs):
-            if i < len(segs) - 1:
-                kind = _end_kind(seg)
-            elif j + 1 < len(pars):
-                kind = "dialogue" if is_dialogue(pars[j + 1]) else "paragraph"
-            else:
-                kind = "end"
-            out.append((seg, PAUSES[kind], kind))
+        parts = split(j, par) if split is not None else [(par, "narrator")]
+        for n, (piece, voice) in enumerate(parts):
+            segs = tts.segment_text(piece, count, fixed=BUDGET_TOKENS)
+            for i, (seg, _) in enumerate(segs):
+                if i < len(segs) - 1:
+                    kind = _end_kind(seg)
+                elif n < len(parts) - 1:
+                    kind = "voice"
+                elif j + 1 < len(pars):
+                    kind = "dialogue" if is_dialogue(pars[j + 1]) else "paragraph"
+                else:
+                    kind = "end"
+                out.append((seg, PAUSES[kind], kind, voice))
     if out and out[-1][2] != "end":
-        out[-1] = (out[-1][0], PAUSES["end"], "end")
+        out[-1] = (out[-1][0], PAUSES["end"], "end", out[-1][3])
     return out
 
 
@@ -184,6 +203,8 @@ def _gated(energies: np.ndarray) -> float | None:
 
 
 def lufs(x: np.ndarray, sr: int) -> float | None:
+    if len(x) == 0:
+        return None
     sub = sr // 10
     y = sosfilt(_k_sos(sr), np.asarray(x, dtype=np.float64))
     n = len(y) // sub
@@ -214,6 +235,8 @@ def f0_track(x: np.ndarray, sr: int) -> np.ndarray:
 
 def measure(x: np.ndarray, sr: int, chars: int) -> dict[str, Any]:
     """Loudness (LUFS), median pitch (Hz or None), length and seconds per character of a trimmed segment."""
+    if len(x) == 0:
+        return {"lufs": None, "f0": None, "dur": 0.0, "spc": 0.0, "chars": chars}
     f0 = f0_track(x, sr)
     v = f0[f0 > 0]
     dur = len(x) / float(sr)

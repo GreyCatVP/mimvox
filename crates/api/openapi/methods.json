@@ -89,6 +89,232 @@
       }
     },
     {
+      "name": "book.cast",
+      "summary": "Find who speaks each line of a book",
+      "description": "Finds who speaks each line before a book is read (Character voices component): the cast, the lines per voice and design terms for the voices. The result is kept: book.start of the same chapters, language and mode uses it, and asking again answers at once with job null. Holds the generation slot while it runs. Errors: not_ready without the component, busy while any generation runs.",
+      "job": true,
+      "events": [
+        "book.cast_progress",
+        "book.cast_done",
+        "book.cast_error"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "description": "Chapters to read; empty ones are skipped",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text"
+                }
+              },
+              "required": [
+                "title",
+                "text"
+              ]
+            }
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code of the text"
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ],
+            "default": "fast",
+            "description": "How the speakers are found: careful reads the book twice and leaves lines the two readings disagree on to the narrator"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Read every chapter with speech again, kept results or not"
+          }
+        },
+        "required": [
+          "chapters"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when the cast was found before"
+          },
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "mode": {
+            "type": "string",
+            "description": "fast or careful"
+          },
+          "narrator": {
+            "type": "object",
+            "properties": {
+              "first_person": {
+                "type": "boolean",
+                "description": "The book is told by an I who is a character"
+              },
+              "name": {
+                "type": "string",
+                "description": "That narrator's name"
+              }
+            }
+          },
+          "characters": {
+            "type": "array",
+            "description": "The speaking characters, most lines first (at most 30)",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name"
+                },
+                "gender": {
+                  "type": "string",
+                  "enum": [
+                    "m",
+                    "f"
+                  ],
+                  "description": "m or f"
+                },
+                "lines": {
+                  "type": "integer",
+                  "description": "Lines"
+                }
+              }
+            }
+          },
+          "lines": {
+            "type": "object",
+            "properties": {
+              "men": {
+                "type": "integer",
+                "description": "Lines read by the men's voice"
+              },
+              "women": {
+                "type": "integer",
+                "description": "Lines read by the women's voice"
+              },
+              "narrator": {
+                "type": "integer",
+                "description": "Speech lines left to the narrator"
+              }
+            }
+          },
+          "voices": {
+            "type": "object",
+            "description": "OmniVoice design terms for a voice of each role (voices.design description)",
+            "properties": {
+              "narrator": {
+                "type": "string",
+                "description": "The narrator's voice"
+              },
+              "men": {
+                "type": "string",
+                "description": "The men's voice"
+              },
+              "women": {
+                "type": "string",
+                "description": "The women's voice"
+              }
+            }
+          }
+        },
+        "required": [
+          "key",
+          "job"
+        ]
+      }
+    },
+    {
+      "name": "book.cast_status",
+      "summary": "Which chapters need no new search",
+      "description": "One answer per chapter given: whether every speech line in it was searched before (in any grouping of the chapters), so book.cast and book.start use the result at once.",
+      "job": false,
+      "events": [],
+      "params": {
+        "type": "object",
+        "required": [
+          "chapters"
+        ],
+        "properties": {
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "language": {
+            "type": "string"
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ]
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "searched": {
+            "type": "array",
+            "items": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "book.cast_cancel",
+      "summary": "Stop finding who speaks",
+      "description": "Stops a running book.cast; book.cast_error with code cancelled follows.",
+      "job": false,
+      "events": [
+        "book.cast_error"
+      ],
+      "params": {
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean",
+            "description": "A book.cast was running"
+          }
+        }
+      }
+    },
+    {
       "name": "book.delete",
       "summary": "Forget a book project",
       "description": "Forgets the project (texts, progress, segment timing); the output files stay. busy while it is being read.",
@@ -680,6 +906,18 @@
               "type": "integer"
             },
             "description": "Chapter indexes to read again; all when omitted, [] for none"
+          },
+          "voices": {
+            "type": "object",
+            "description": "The voice of men's or women's lines from now on",
+            "properties": {
+              "men": {
+                "type": "string"
+              },
+              "women": {
+                "type": "string"
+              }
+            }
           }
         },
         "required": [
@@ -947,6 +1185,362 @@
       }
     },
     {
+      "name": "book.add",
+      "summary": "Add chapters to a book",
+      "description": "Adds the chapters the book lacks (by text), numbered in the files by number, and leaves it paused; book.resume reads them into its folder with its settings. bad_request when none is new, busy while it is read.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "chapters": {
+            "type": "array",
+            "description": "Chapters to read; empty ones are skipped",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text"
+                },
+                "number": {
+                  "type": "integer",
+                  "description": "The chapter's place in the source, for its file name"
+                }
+              },
+              "required": [
+                "title",
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "chapters"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "description": "A book summary plus its settings and chapter list",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "title": {
+            "type": "string",
+            "description": "Book title"
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source file the text came from"
+          },
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source format"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code"
+          },
+          "voice_id": {
+            "type": "string",
+            "description": "Voice that reads the book"
+          },
+          "status": {
+            "type": "string",
+            "description": "Book status",
+            "enum": [
+              "new",
+              "running",
+              "paused",
+              "done",
+              "error",
+              "cancelled"
+            ]
+          },
+          "interrupted": {
+            "type": "boolean",
+            "description": "True for a book recorded as running whose job is not running in this engine (reported paused)"
+          },
+          "job": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Job id while it is read, else null"
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "Number of chapters"
+          },
+          "chapters_done": {
+            "type": "integer",
+            "description": "Chapters finished"
+          },
+          "current": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Index of the current chapter"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Output folder of the chapter files"
+          },
+          "m4b": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the M4B audiobook, when made"
+          },
+          "output_format": {
+            "type": "string",
+            "description": "Format of the chapter files",
+            "enum": [
+              "wav",
+              "mp3",
+              "flac",
+              "ogg",
+              "opus",
+              "m4a",
+              "aiff"
+            ]
+          },
+          "words": {
+            "type": "integer",
+            "description": "Words in the book"
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The client's own name for the project"
+          },
+          "created": {
+            "type": "number",
+            "description": "Creation time (unix seconds)"
+          },
+          "updated": {
+            "type": "number",
+            "description": "Last change (unix seconds)"
+          },
+          "error": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Last error, or null",
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Error code"
+              },
+              "message": {
+                "type": "string",
+                "description": "Message"
+              }
+            }
+          },
+          "percent": {
+            "type": "number",
+            "description": "Progress by characters (0-100)"
+          },
+          "audio_s": {
+            "type": "number",
+            "description": "Audio made so far, seconds"
+          },
+          "elapsed_s": {
+            "type": "number",
+            "description": "Generation time over all sessions, seconds"
+          },
+          "rtf": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "elapsed_s / audio_s"
+          },
+          "eta_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Time left at the measured pace; null until the first segment"
+          },
+          "est_audio_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The whole book's length extrapolated, seconds"
+          },
+          "chars": {
+            "type": "integer",
+            "description": "Characters in the book"
+          },
+          "chars_done": {
+            "type": "integer",
+            "description": "Characters read so far"
+          },
+          "settings": {
+            "type": "object",
+            "description": "The voice and output settings the book was started with"
+          },
+          "chapter_list": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer",
+                  "description": "Chapter index"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Chapter title"
+                },
+                "words": {
+                  "type": "integer",
+                  "description": "Words"
+                },
+                "chars": {
+                  "type": "integer",
+                  "description": "Characters"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "Chapter status",
+                  "enum": [
+                    "waiting",
+                    "partial",
+                    "done"
+                  ]
+                },
+                "segment": {
+                  "type": "integer",
+                  "description": "Segments done"
+                },
+                "segments": {
+                  "type": "integer",
+                  "description": "Segments in the chapter"
+                },
+                "audio_s": {
+                  "type": "number",
+                  "description": "Audio made, seconds"
+                },
+                "elapsed_s": {
+                  "type": "number",
+                  "description": "Generation time, seconds"
+                },
+                "rtf": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Real-time factor"
+                },
+                "path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Chapter file"
+                },
+                "segments_path": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Segment timing file; null until done and for chapters finished before the engine wrote one"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Chapter text (only with text: true)"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "status",
+          "chapter_list"
+        ]
+      }
+    },
+    {
+      "name": "book.settings",
+      "summary": "Change a book's settings",
+      "description": "Sets voice_id, voices, cast, m4b, read_titles or exact_stress for what the book reads from now on, also while it is read; an M4B ticked then is made when the reading ends.",
+      "job": false,
+      "events": [],
+      "params": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Book id"
+          },
+          "voice_id": {
+            "type": "string"
+          },
+          "voices": {
+            "type": "object",
+            "properties": {
+              "men": {
+                "type": "string"
+              },
+              "women": {
+                "type": "string"
+              }
+            }
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ]
+          },
+          "m4b": {
+            "type": "boolean"
+          },
+          "read_titles": {
+            "type": "boolean"
+          },
+          "exact_stress": {
+            "type": "boolean"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "book.resume",
       "summary": "Resume a paused, failed or cancelled book",
       "description": "Continues a paused, error, cancelled or new book with its original settings from the next unfinished segment. bad_request for a finished book, busy while a generation runs.",
@@ -1108,6 +1702,10 @@
                 "text": {
                   "type": "string",
                   "description": "Chapter text"
+                },
+                "number": {
+                  "type": "integer",
+                  "description": "The chapter's place in the source, for its file name"
                 }
               },
               "required": [
@@ -1208,6 +1806,35 @@
             "type": "string",
             "description": "Voice-cloning model: auto (OmniVoice, or an installed model for a language OmniVoice does not speak), or the id of an installed one in hello speech_models (omnivoice, voxcpm, chatterbox)",
             "default": "auto"
+          },
+          "voices": {
+            "type": "object",
+            "description": "Character voices: the voice ids that read the men's and the women's lines (the narrator reads the rest); needs the Character voices component",
+            "properties": {
+              "men": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Voice id for every male character"
+              },
+              "women": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Voice id for every female character"
+              }
+            }
+          },
+          "cast": {
+            "type": "string",
+            "enum": [
+              "fast",
+              "careful"
+            ],
+            "default": "fast",
+            "description": "How the speakers are found: careful reads the book twice and leaves lines the two readings disagree on to the narrator"
           }
         },
         "required": [
@@ -4059,11 +4686,6 @@
             ],
             "default": "auto"
           },
-          "keep_voice": {
-            "type": "boolean",
-            "description": "Run HolosTTS (Ukrainian) segments of an untrained voice through the zero-shot converter",
-            "default": true
-          },
           "exact_stress": {
             "type": "boolean",
             "description": "false speaks Ukrainian with OmniVoice even when HolosTTS is installed",
@@ -4788,9 +5410,21 @@
             "type": "string",
             "description": "Recording language (ISO 639-1)"
           },
+          "book": {
+            "type": "string",
+            "description": "The book this voice was made for (Book's character voices)"
+          },
+          "book_role": {
+            "type": "string",
+            "description": "Its role in that book: narrator, men or women"
+          },
           "bundle": {
             "type": "string",
             "description": "Absolute path of a voice bundle (.mimvoice) to import instead of the paths"
+          },
+          "into": {
+            "type": "string",
+            "description": "A voice whose reference is replaced, keeping its id"
           }
         }
       },
@@ -5706,6 +6340,15 @@
           "language": {
             "type": "string",
             "description": "New recording language (ISO 639-1)"
+          },
+          "book_role": {
+            "type": "string",
+            "enum": [
+              "narrator",
+              "men",
+              "women"
+            ],
+            "description": "The role a book voice reads"
           }
         },
         "required": [
@@ -7591,6 +8234,137 @@
           "code",
           "message"
         ]
+      }
+    },
+    {
+      "name": "book.cast_progress",
+      "job": true,
+      "description": "Progress of book.cast.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "pct": {
+            "type": "number",
+            "description": "0-100"
+          }
+        }
+      }
+    },
+    {
+      "name": "book.cast_done",
+      "job": true,
+      "description": "book.cast found the speakers.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "mode": {
+            "type": "string",
+            "description": "fast or careful"
+          },
+          "narrator": {
+            "type": "object",
+            "properties": {
+              "first_person": {
+                "type": "boolean",
+                "description": "The book is told by an I who is a character"
+              },
+              "name": {
+                "type": "string",
+                "description": "That narrator's name"
+              }
+            }
+          },
+          "characters": {
+            "type": "array",
+            "description": "The speaking characters, most lines first (at most 30)",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "description": "Name"
+                },
+                "gender": {
+                  "type": "string",
+                  "enum": [
+                    "m",
+                    "f"
+                  ],
+                  "description": "m or f"
+                },
+                "lines": {
+                  "type": "integer",
+                  "description": "Lines"
+                }
+              }
+            }
+          },
+          "lines": {
+            "type": "object",
+            "properties": {
+              "men": {
+                "type": "integer",
+                "description": "Lines read by the men's voice"
+              },
+              "women": {
+                "type": "integer",
+                "description": "Lines read by the women's voice"
+              },
+              "narrator": {
+                "type": "integer",
+                "description": "Speech lines left to the narrator"
+              }
+            }
+          },
+          "voices": {
+            "type": "object",
+            "description": "OmniVoice design terms for a voice of each role (voices.design description)",
+            "properties": {
+              "narrator": {
+                "type": "string",
+                "description": "The narrator's voice"
+              },
+              "men": {
+                "type": "string",
+                "description": "The men's voice"
+              },
+              "women": {
+                "type": "string",
+                "description": "The women's voice"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "book.cast_error",
+      "job": true,
+      "description": "book.cast failed or was cancelled.",
+      "data": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The cast's key: the chapters, language and mode"
+          },
+          "code": {
+            "type": "string",
+            "description": "Error code (cancelled, not_ready, internal)"
+          },
+          "message": {
+            "type": "string",
+            "description": "What went wrong"
+          }
+        }
       }
     },
     {

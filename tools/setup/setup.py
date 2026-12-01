@@ -4,6 +4,7 @@ before anything else is installed."""
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -206,6 +207,56 @@ DEMUCS_DIR = "demucs"
 DEMUCS_FILE = "hdemucs_high_trained.pt"
 DEMUCS_SIZE = 334_697_255
 DEMUCS_SHA256 = "a004b2790d73ffeaa535db458a1a79b539dfdbafbccc31f275d07e632ebd7816"
+# llama.cpp's prebuilt llama-server (MIT) for Character voices: (archive, its SHA-256) per platform, GPU and
+# architecture; the CUDA builds use the CUDA runtime and cuBLAS that come with the engine's torch.
+LLAMA_RELEASE = "b12818"
+LLAMA_URL = "https://github.com/ggml-org/llama.cpp/releases/download/{release}/{name}"
+LLAMA_BUILDS = {
+    ("linux", "x64", "cuda"): (
+        "llama-b12818-bin-ubuntu-cuda-12.8-x64.tar.gz",
+        "15357a570be29f2698d6d0a1e4e0a891f50adf7eb67a81b12b6ea1159ebdabf8",
+    ),
+    ("linux", "x64", "vulkan"): (
+        "llama-b12818-bin-ubuntu-vulkan-x64.tar.gz",
+        "d9eb24826e4fd20ca3ca22feb2087faae21184606fd595602ca8704510b78317",
+    ),
+    ("linux", "arm64", "vulkan"): (
+        "llama-b12818-bin-ubuntu-vulkan-arm64.tar.gz",
+        "e007a8c3fd71f8da5f7cfc654094460e581b59a813b86bc5e6b81b5586ef441e",
+    ),
+    ("windows", "x64", "cuda"): (
+        "llama-b12818-bin-win-cuda-12.4-x64.zip",
+        "3966a614a31b695c13f80649b393e32e0f5b65e5a3d57a58be2afa1f9ddd8265",
+    ),
+    ("windows", "x64", "vulkan"): (
+        "llama-b12818-bin-win-vulkan-x64.zip",
+        "b4ae261e98b2d74a2fa2167175d5f5441a3219fb2592228d207223cb5e961982",
+    ),
+    ("windows", "arm64", "vulkan"): (
+        "llama-b12818-bin-win-vulkan-arm64.zip",
+        "225bd3d1611fa55842c146d11923a1cc55bab17a587673eac8bdfe1c4c554bc9",
+    ),
+    ("macos", "arm64", "metal"): (
+        "llama-b12818-bin-macos-arm64.tar.gz",
+        "b05fc72e0ed39d343f7e955d3fc67087ea56e161dc0cfb462f5f0163af372234",
+    ),
+    ("macos", "x64", "metal"): (
+        "llama-b12818-bin-macos-x64.tar.gz",
+        "fb387c67db69f9b40ff920a54353f235b8c112744a662350a3f129940dfaf85a",
+    ),
+}
+LLAMA_DIR = "llama"  # <runtime>/llama, also in engine/src/mimvox_engine/cast.py
+LLAMA_STAMP = ".mimvox-llama"
+# Gemma 4 12B instruct (Apache-2.0), Q4_K_M: who speaks each line of a book (engine cast.py).
+CAST_REPO = "unsloth/gemma-4-12b-it-GGUF"
+CAST_REVISION = "fc034cfff751157913579611efad8462ac1be606"
+CAST_FILE = "gemma-4-12b-it-Q4_K_M.gguf"
+CAST_SIZE = 7_121_861_440
+CAST_SHA256 = "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42"
+CAST_DIR = "llm"
+CAST_OLD_DIR = "lyrics"  # where the dropped Sing feature kept the same file
+CAST_GB = 7.4
+CAST_MIN_VRAM_GB = 10.0  # 7.7 GB on the GPU while it reads, plus the desktop's share
 ENGINE_DIR = "engine"
 UV_PYTHON_DIR = "python"  # <runtime>/python, also in move_runtime.fix_venv_paths and crates/desktop/src/ui/setuprun.rs
 ENGINE_PYTHON = "3.14"
@@ -269,6 +320,7 @@ COMPONENTS = {
     "ukrainian": UKRAINIAN_GB,  # HolosTTS: Ukrainian with exact word stress
     "voxcpm": 6.0,
     "chatterbox": 4.3,
+    "cast": CAST_GB,  # Gemma 4 12B and llama.cpp: Book mode reads each character's lines in a man's or woman's voice
 }
 SPEECH_MODELS = ("omnivoice", "voxcpm", "chatterbox")
 # Portable ffmpeg for Windows when Applio (which brings one) is not installed.
@@ -814,6 +866,8 @@ class Setup:
             "speech_models": 2.5,
             "better_translation": NLLB_BIG_DOWNLOAD_GB,
             "separation": SEPARATION_GB,
+            "cast_runtime": 0.3,
+            "cast_model": CAST_SIZE / 1e9,
             "zero_shot_vc": ZERO_SHOT_GB,
             "holos_env": UKRAINIAN_GB - 0.9,
             "holos_models": 0.9,
@@ -837,6 +891,8 @@ class Setup:
             "speech_models": lambda: self._has(models / NLLB_DIR, NLLB_REQUIRED),
             "better_translation": self.has_better_translation,
             "separation": (models / DEMUCS_DIR / DEMUCS_FILE).is_file,
+            "cast_runtime": self.has_llama,
+            "cast_model": (models / CAST_DIR / CAST_FILE).is_file,
             "zero_shot_vc": self.has_zero_shot_vc,
             "holos_env": lambda: self.holos_python().exists(),
             "holos_models": (self.holos_models / HOLOS_STAMP).is_file,
@@ -1050,6 +1106,17 @@ class Setup:
                 "Better translation left out: it runs on an NVIDIA or AMD GPU (--add better_translation installs it "
                 "anyway)."
             )
+        if (
+            "cast" in chosen
+            and not args.components
+            and not (previous and "cast" in previous)
+            and not (self.gpu.backend == "mps" or (self.gpu.backend == "cuda" and self.gpu.vram_gb >= CAST_MIN_VRAM_GB))
+        ):
+            chosen.discard("cast")
+            say(
+                f"Character voices left out: they need a GPU with {CAST_MIN_VRAM_GB:g} GB of memory or a Mac "
+                "(--add cast installs them anyway)."
+            )
         if args.add:
             chosen |= parse(args.add)
         if args.better_translation == "yes":
@@ -1141,6 +1208,7 @@ class Setup:
                 "ukrainian": "Ukrainian speech (HolosTTS)",
                 "voxcpm": "VoxCPM2 voice cloning",
                 "chatterbox": "Chatterbox voice cloning",
+                "cast": "character voices for books (Gemma 4 12B)",
             }
             chosen = [c for c in COMPONENTS if c in self.components]
             parts = ", ".join(f"{labels[c]} ~{COMPONENTS[c]:g} GB" for c in chosen)
@@ -1749,6 +1817,7 @@ class Setup:
             "native_accent": [self.seed_vc, self.seed_vc_models],
             "music_removal": [self.models_dir / DEMUCS_DIR],
             "ukrainian": [self.holos_venv.parent, self.holos_models],
+            "cast": [self.llama_dir, self.models_dir / CAST_DIR],
             **{name: [self.clone_venv(name).parent, self.clone_models_dir(name)] for name in CLONE_MODELS},
         }[component]
 
@@ -1859,6 +1928,81 @@ class Setup:
             raise SetupError("The better translation model is incomplete; run this again.")
         size = (target / "model.safetensors").stat().st_size / 1e9
         say(f"Better translation model: ready ({size:.1f} GB).")
+
+    @property
+    def llama_dir(self) -> Path:
+        return self.runtime / LLAMA_DIR
+
+    def llama_build(self) -> tuple[str, str]:
+        """The llama.cpp archive for this machine: CUDA with an NVIDIA GPU, Metal on a Mac, Vulkan otherwise (it also
+        runs on the CPU)."""
+        arch = "arm64" if self.arch == "arm64" else "x64"
+        if self.plat == "macos":
+            kind = "metal"
+        elif self.gpu.vendor == "nvidia" and arch == "x64":
+            kind = "cuda"
+        else:
+            kind = "vulkan"
+        build = LLAMA_BUILDS.get((self.plat, arch, kind))
+        if build is None:
+            raise SetupError(f"llama.cpp has no prebuilt server for {self.plat} on {arch}.")
+        return build
+
+    def has_llama(self) -> bool:
+        exe = "llama-server.exe" if self.plat == "windows" else "llama-server"
+        stamp = self.llama_dir / LLAMA_STAMP
+        try:
+            return (self.llama_dir / exe).is_file() and stamp.read_text().strip() == self.llama_build()[0]
+        except (OSError, SetupError):
+            return False
+
+    def cast_runtime(self) -> None:
+        if self.has_llama():
+            say("Character voices runtime (llama.cpp): present.")
+            return
+        name, sha256 = self.llama_build()
+        say(f"Character voices runtime: downloading llama.cpp {LLAMA_RELEASE} ({name})...")
+        url = LLAMA_URL.format(release=LLAMA_RELEASE, name=name)
+        expect_download(url_bytes(url))
+        archive = self.temp_dir() / name
+        fetch_checked(url, archive, sha256, "llama.cpp")
+        unpack = self.temp_dir() / "llama-unpack"
+        _rmtree(unpack)
+        unpack.mkdir(parents=True)
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(archive) as z:
+                z.extractall(unpack)  # noqa: S202 - zipfile drops absolute paths and ".." from member names
+        else:
+            with tarfile.open(archive) as tar:
+                tar.extractall(unpack, filter="data")
+        entries = list(unpack.iterdir())
+        root = entries[0] if len(entries) == 1 and entries[0].is_dir() else unpack
+        _rmtree(self.llama_dir)
+        shutil.move(str(root), str(self.llama_dir))
+        _rmtree(unpack)
+        archive.unlink(missing_ok=True)
+        (self.llama_dir / LLAMA_STAMP).write_text(name + "\n")
+        if not self.has_llama():
+            raise SetupError(f"llama-server is missing from {name}.")
+        say(f"Character voices runtime: installed in {self.llama_dir}.")
+
+    def cast_model(self) -> None:
+        target = self.models_dir / CAST_DIR / CAST_FILE
+        if target.is_file():
+            say("Character voices model (Gemma 4 12B): present.")
+            return
+        old = self.models_dir / CAST_OLD_DIR / CAST_FILE
+        if old.is_file() and old.stat().st_size == CAST_SIZE and sha256_of(old) == CAST_SHA256:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            old.replace(target)
+            with contextlib.suppress(OSError):
+                old.parent.rmdir()
+            say("Character voices model (Gemma 4 12B): moved from the earlier lyrics folder.")
+            return
+        say(f"Character voices model: downloading Gemma 4 12B (about {CAST_SIZE / 1e9:.1f} GB, resumable)...")
+        expect_download(CAST_SIZE)
+        url = f"https://huggingface.co/{CAST_REPO}/resolve/{CAST_REVISION}/{CAST_FILE}"
+        fetch_checked(url, target, CAST_SHA256, "the character voices model")
 
     def separation_model(self) -> None:
         target = self.models_dir / DEMUCS_DIR / DEMUCS_FILE
@@ -2520,6 +2664,14 @@ def fetch_checked(url: str, target: Path, sha256: str, label: str) -> None:
     say(f"Saved {target}.")
 
 
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def fetch_demucs(models_dir: Path) -> Path:
     """Resumable through a ``.part`` file, checked against the pinned SHA-256."""
     folder = models_dir / DEMUCS_DIR
@@ -2740,6 +2892,7 @@ def remove_components(setup: Setup, value: str) -> int:
         "native_accent": "Native accent",
         "music_removal": "Music removal",
         "ukrainian": "Ukrainian speech",
+        "cast": "Character voices",
         **{name: f"{spec['label']} voice cloning" for name, spec in CLONE_MODELS.items()},
     }
     plan = [(f"remove_{c}", f"Removing {labels[c].lower()}") for c in items] + [("runtime_toml", "Finishing")]
@@ -2910,6 +3063,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             plan.append(("better_translation", "Better translation model"))
         if has("music_removal"):
             plan.append(("separation", "Music removal model"))
+    if has("cast"):
+        plan.append(("cast_runtime", "Character voices: runtime"))
+        if models:
+            plan.append(("cast_model", "Character voices: model"))
     if zero_shot:
         plan.append(("zero_shot_vc", "Native accent converter"))
     ukrainian = has("ukrainian")
@@ -2975,6 +3132,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 attempt("separation", setup.separation_model)
     else:
         skipped("omnivoice", "whisper", "speech_models", "better_translation", "separation")
+    if has("cast") and attempt("cast_runtime", setup.cast_runtime):
+        if models:
+            attempt("cast_model", setup.cast_model)
+    else:
+        skipped("cast_model")
     if zero_shot and setup.engine_python().exists():
         attempt("zero_shot_vc", setup.zero_shot_vc_runtime)
     else:

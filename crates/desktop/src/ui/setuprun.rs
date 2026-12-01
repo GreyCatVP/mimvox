@@ -73,7 +73,7 @@ pub struct Component {
     pub what: &'static str,
 }
 
-pub const COMPONENTS: [Component; 10] = [
+pub const COMPONENTS: [Component; 11] = [
     Component {
         id: "speech",
         label: "Speech engine",
@@ -128,6 +128,12 @@ pub const COMPONENTS: [Component; 10] = [
         label: "Ukrainian speech",
         gb: 1.5,
         what: "Ukrainian with exact word stress in Speak, Book and Redub (HolosTTS): every word as the dictionary and the sentence say.",
+    },
+    Component {
+        id: "cast",
+        label: "Character voices",
+        gb: 7.4,
+        what: "Book reads men's and women's lines in their own voices: finds who speaks each line (Gemma 4 12B on the GPU). Needs a GPU with 10 GB or a Mac.",
     },
 ];
 
@@ -887,6 +893,11 @@ fn mid_sentence(label: &str) -> String {
 }
 
 pub fn install_line(s: &AppState, p: Palette, id: &str, what: &str) -> El {
+    install_line_says(s, p, id, what, None)
+}
+
+/// [`install_line`] with its own sentence in place of "<what> needs <component> (<size>)".
+pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: Option<String>) -> El {
     use super::components::Button;
     let Some(c) = component(id) else { return el() };
     let this = s.setup.adding.as_deref() == Some(id) && running(s);
@@ -917,7 +928,7 @@ pub fn install_line(s: &AppState, p: Palette, id: &str, what: &str) -> El {
     let line = if this {
         format!("Installing {}… {:.0}%", c.label, progress(s) * 100.0)
     } else {
-        format!("{what} needs {} ({:.1} GB).", mid_sentence(c.label), c.gb)
+        says.unwrap_or_else(|| format!("{what} needs {} ({:.1} GB).", mid_sentence(c.label), c.gb))
     };
     row()
         .key(format!("install-line-{id}"))

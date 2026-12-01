@@ -328,13 +328,17 @@ continues (see [Pause and resume](#pause-and-resume)).
 `{"name","preset"?,"language"?}` -> `{"voice":{...as in list...}}` (a new voice has no dataset and no reference;
 `language` defaults to `"en"`, `"auto"` also means `"en"`, an unsupported code is `bad_request`; a voice made from
 media files may get another language the speech model speaks from `media.combine`) ·
-`voices.rename {"id","name"?,"language"?}` -> `{"voice":{...}}` (`name` renames; `language` changes the recording
+`voices.rename {"id","name"?,"language"?,"book_role"?}` (`book_role`: `narrator`, `men` or `women`, the lines a book voice reads) -> `{"voice":{...}}` (`name` renames; `language` changes the recording
 language, e.g. when the first texts read into a still empty voice are in another language; at least one of the two) ·
 `{"id"}` -> `{}` (removes the whole folder). Names are trimmed to 80 characters.
 `not_found` for an unknown id.
 
 ### `voices.import` (existing recordings and model; no retraining)
-`{"name","reference_path"?,"dataset_dir"?,"rvc_model"?,"rvc_index"?,"preset"?,"language"?}` -> `{"voice":{...as in list...}}`
+`{"name","reference_path"?,"dataset_dir"?,"rvc_model"?,"rvc_index"?,"preset"?,"language"?,"book"?,"book_role"?,"into"?}` (`into`: the id
+of a voice whose reference is replaced by `reference_path`, keeping its id) ->
+`{"voice":{...as in list...}}`
+- `book` and `book_role` (`narrator`, `men`, `women`) mark a voice Book made for a book; they are stored in
+  `voice.json` and returned by `voices.list` (`null` for other voices), so the app lists such voices apart.
 - Creates a voice, then: every `part<N>.<ext>` in `dataset_dir` (any importable extension, `wav` by default) goes through `dataset.add` (trim, normalise, verdict;
   the reference is chosen by it); `reference_path` (any importable format), when given, replaces `reference.wav` as it is (converted to mono 16-bit WAV, no
   trimming; a later `dataset.add`/`dataset.remove` picks the reference again); `rvc_model` (and `rvc_index`) are copied
@@ -944,12 +948,8 @@ the clip's language does not matter (only timbre and manner are taken, never the
 for OmniVoice. Measured on an RTX 4070: about 0.1 s per second of speech (10x OmniVoice), 2.3 GB of VRAM.
 
 - **Timbre.** HolosTTS's voice encoder keeps little of a voice: speaker similarity to the reference clip (ECAPA) was
-  0.76, against 0.94 for OmniVoice from the same clip. A trained voice goes through RVC as always; for a voice that is
-  not trained, every HolosTTS segment goes through the zero-shot converter (Seed-VC, the `native_accent` component)
-  toward the reference clip, which brings it to 0.88. `quality` sets the converter's steps (12 Best, 8 Fast). Without
-  the converter the segment is used as HolosTTS made it. The conversion costs about as much time as OmniVoice itself
-  (about 4-5x real time instead of about 20x), so it depends on `keep_voice`: default `true` in `tts.generate`,
-  `false` in `book.start` (a book stores it with its settings).
+  0.76, against 0.94 for OmniVoice from the same clip. A trained voice goes through RVC as always; a voice that is not
+  trained is used as HolosTTS made it (the zero-shot converter made the Ukrainian "р" burr, so it is not used here).
 - **`exact_stress`** (`tts.generate`, `book.start`; default `true`): `false` speaks Ukrainian with OmniVoice even when
   HolosTTS is installed. A book keeps the value it started with.
 
@@ -965,8 +965,8 @@ environment (`backends/voxcpm_worker.py`, `backends/chatterbox_worker.py`, shari
 `load`, `synth`, `release`, `status`).
 
 - **`model`** (`tts.generate`, `book.start`; default `"auto"`): `"auto"` is the first installed model that speaks the
-  language, OmniVoice first (HolosTTS for Ukrainian with `exact_stress`); `"omnivoice"`, `"voxcpm"`
-  or `"chatterbox"` names one. A named model that is not installed is `not_ready`, one that does not speak
+  language, OmniVoice first (HolosTTS for Ukrainian with `exact_stress`, for `"omnivoice"` too); `"omnivoice"`,
+  `"voxcpm"` or `"chatterbox"` names one. A named model that is not installed is `not_ready`, one that does not speak
   `language` is `bad_request`, any other value is `bad_request`. A book keeps the value it started with. The reply
   of `tts.generate` and `tts.done` say which model spoke (`model`). Redub always speaks with `"auto"`.
 - **Languages.** VoxCPM2: ar da de el en es fi fr he hi id it ja km ko lo ms my nl no pl pt ru sv sw th tl tr vi zh.
@@ -1397,8 +1397,8 @@ only shows it.
 ### `book.start`
 `{"title","source"?,"format"?,"chapters":[{"title","text"}],"voice_id","language"?,"expressiveness"?:0.6,
 "voice_match"?:1.0,"quality"?:"best","speed"?:1.0,"accent"?,"native_voice"?,"output_format"?:"wav","m4b"?:false,
-"read_titles"?:true,"ref"?,"model"?:"auto"}` -> `{"id","job","folder","chapters","words","ref","existing","status", ...accent and reference
-fields as tts.generate}`
+"read_titles"?:true,"ref"?,"model"?:"auto","voices"?:{"men"?,"women"?},"cast"?:"fast"}` -> `{"id","job","folder","chapters","words","ref",
+"existing","status", ...accent and reference fields as tts.generate}`
 - Creates a book project and starts reading it at once. The voice settings mean what they mean for `tts.generate` and
   are checked the same way (`not_found`, `not_ready`, `bad_request`), before anything is written. `expressiveness`
   defaults to **0.6** for a book (a steadier narrator than Speak's 0.8); a given value is used as is. Empty chapters
@@ -1417,12 +1417,51 @@ fields as tts.generate}`
   `error`, `cancelled`) is resumed as by `book.resume`, with the accent and reference fields. `existing` is then
   `true` (`false` for a new project); `status` is `running` or `done`. A second `book.start` with the same
   `ref` while the first is still answering gets `busy`.
+- `voices` (Character voices): `{"men": voice id, "women": voice id}`, either may be left out or null. The engine finds
+  who speaks each line (as `book.cast`, with `cast` `fast` or `careful`; a result `book.cast` found for the same
+  chapters, language and mode is used, else this is the job's first stage, `book.progress` `stage: "cast"` with
+  `stage_pct`), then reads a man's line in the `men` voice and a woman's in the `women` voice; the narrator (`voice_id`)
+  reads the rest, the author's words between the speech too. `not_ready` without the component; `not_found` for a
+  voice without a reference. See [Character voices](#character-voices).
 - `busy` while any generation runs (only one at a time). **While a book is read it holds the generation slot**:
   `tts.generate`, Redub, `voices.warm` and reference changes answer `busy` with the message "a book is being read;
   pause it (Speak, Book) to use speech, Redub or training" (training answers `busy` too). Nothing pre-empts a book.
 
+### `book.cast` / `book.cast_cancel` (who speaks each line)
+`{"chapters":[{"title","text"}],"language"?,"cast"?:"fast","again"?:false}` -> `{"key","job", ...summary}`; `again`
+  reads every chapter with speech again, kept results or not
+- Finds who speaks each line of a book before it is read (the optional **Character voices** component, `cast`:
+  llama.cpp's `llama-server` and Gemma 4 12B, started only for this). The speech models leave the GPU while it runs and
+  load again after. It holds the generation slot like a book (`busy` for others, the message "the speakers of a book
+  are being found; wait for it or cancel it").
+- The result is kept in `<data>/cast/<key>.json` (`key`: the chapters' texts, the language and the mode), and each
+  speech line's in `<data>/cast/lines-<language>-<mode>.json`, found again by its text and its neighbours, so chapters
+  joined or split differently keep it. Asking again about chapters whose lines were all searched before (a chapter
+  without speech needs no search) answers at once with `job: null` and the summary, and `book.start` of them uses it;
+  otherwise only the chapters with a line never searched are read, and the summary covers all asked (characters summed
+  over the searches).
+- `book.cast_status {"chapters":[{"title","text"}],"language","cast"}` -> `{"searched":[bool, ...]}`: one per chapter
+  given, whether it needs no new search.
+- Summary: `{"mode","narrator":{"first_person","name"},"characters":[{"name","gender":"m|f","lines"}],"lines":{"men",
+  "women","narrator"},"voices":{"narrator","men","women"}}`: the first 30 characters by lines; `voices` are OmniVoice
+  design terms for a voice of each role (`voices.design` `description`).
+- Events: `book.cast_progress {"key","pct"}` (0-100), then `book.cast_done {"key", ...summary}` or
+  `book.cast_error {"key","code","message"}` (`cancelled` after `book.cast_cancel`, `internal` when the model failed).
+- `book.cast_cancel {}` -> `{"cancelled"}`.
+- `not_ready` without the component, `bad_request` for a `cast` other than `fast` or `careful`.
+
+### `book.add` (more chapters for a book)
+`{"id","chapters":[{"title","text","number"?}],"voice_id"?,"voices"?,"cast"?,"m4b"?,"read_titles"?,"exact_stress"?}` -> as `book.get`: adds the chapters the book lacks (one with the same text is skipped;
+`bad_request` when none is new), numbered in the files by `number` (the chapter's place in the source, also accepted by
+`book.start`), and leaves the book `paused`. `voice_id`, `voices`, `cast` and the flags replace the book's from now on,
+as in `book.start`; `book.resume` reads the new chapters into its folder (the speakers of their lines are found first
+when it is read with several voices). `busy` while it is read.
+
 ### `book.resume` / `book.pause` / `book.cancel`
-- `book.resume {"id"}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
+`book.resume`, `book.reread`, `book.add` and `book.settings {"id", ...}` (also while the book is read; an M4B ticked
+then is made when the reading ends) take the settings to read on with: `voice_id`, `voices` (the roles given),
+`cast`, `m4b`, `read_titles` and `exact_stress` replace the book's for the chapters read from then on.
+- `book.resume {"id", ...}` -> as `book.start` (`id`, `job`, ...). Continues a `paused`, `error`, `cancelled` or `new` book
   with the settings it was started with, from the next unfinished segment (see Resume); a chapter whose segments were
   all made before the stop but whose file was not written is finished first (`book.chapter`). `bad_request` for a
   finished book, `busy` as above.
@@ -1435,7 +1474,7 @@ fields as tts.generate}`
 
 ### `book.list` / `book.get` / `book.delete` / `book.reread` / `book.play`
 - `book.list {}` -> `{"books":[summary, ...]}`, the most recently changed first. A summary: `{"id","title","source",
-  "format","language","voice_id","status":"new|running|paused|done|error|cancelled","interrupted","job","chapters",
+  "format","language","voice_id","voices","status":"new|running|paused|done|error|cancelled","interrupted","job","chapters",
   "chapters_done","current","folder","m4b","output_format","words","ref","created","updated","error":{"code","message"}|null,
   "percent","audio_s","elapsed_s","rtf","eta_s","est_audio_s","chars","chars_done"}`. A book recorded as running whose
   job is not running in this engine (the app or engine closed mid-book) is reported `paused` with `interrupted: true`.
@@ -1445,7 +1484,8 @@ fields as tts.generate}`
   and for chapters finished before the engine wrote one).
 - `book.delete {"id"}` -> `{}`: forgets the project (its texts, progress and segment timing); the files in
   `outputs/books` stay. `busy` while it is being read.
-- `book.reread {"id","voice_id"?,"chapters"?:[index, ...]}` -> like `book.get`: reads the listed chapters again (all of
+- `book.reread {"id","voice_id"?,"voices"?:{"men"?,"women"?},"chapters"?:[index, ...], ...}` -> like `book.get`
+  (`voices` changes the voice of men's or women's lines as `voice_id` changes the narrator): reads the listed chapters again (all of
   them when `chapters` is left out; `[]` for none), with `voice_id` from now on when given (`not_found` for a voice
   without a reference). Each listed chapter's file, segment timing, progress and audio are dropped, and so is the M4B.
   The book is then `paused` (`new` when nothing is made), or stays `done` when every chapter is still made;
@@ -1493,6 +1533,32 @@ The pipeline is `tts.generate`'s (backend, native accent and its converter, RVC)
   words) is made again once and the closer take is kept; a level step over 1.5 dB is pulled back to 1.5 dB. Each
   finished chapter is normalized as a whole to **-18 LUFS** with sample peaks under **-1 dBFS** (two streamed passes).
   Per-segment measures are kept in `<data>/books/<id>/stats/<NNN>.json`.
+
+### Character voices
+How a book with `voices` is read (`cast.py`):
+- **Who speaks.** A chapter is read in requests of about 8,000 characters of text whose paragraphs with speech (one
+  starting with a dash, or with `"`, `“`, `«` or `„` in it) are numbered, with about 3,000 characters before and 2,000
+  after as context. A llama.cpp grammar makes the model answer one line per number, `[12] f Ruth`: `m`/`f` a man's or a
+  woman's speech, `i` the first-person narrator's, `t` a thought, `l` a letter or note with its writer, `x` none of
+  these. A number left out is asked again in two smaller requests. The characters named so far go with every request,
+  so one person keeps one name. `careful` reads every chapter twice, with other request bounds and wording; a line
+  the two readings disagree on is the narrator's.
+- **Roles.** The model is asked once whether the book is told in the first person and by whom; that character's lines
+  are the narrator's. A letter whose writer speaks elsewhere in the book is read in the writer's voice; thoughts and
+  other letters by the narrator, more expressively (`narration.EXPRESSIVE_NARRATOR`, 1.2; OmniVoice only).
+- **Remarks.** For every dash line spoken by a man, a woman or a thought, the model is then asked, 40 lines a request
+  with no other task, to copy out the narrator's words in it (`[3] | dijo Carlos`); a grammar keeps it from copying
+  speech (a remark never starts with a capital, a dash or a quote) or looping (at most three, 120 characters each).
+- **Pieces.** A dash line is cut at those remarks, found in it however the model spaced them. Where the model gave none,
+  or one that is not in the line, and in the speech it left between them, rules for Spanish, Italian and Portuguese
+  (a remark after a dash opens with a small letter and a verb of saying, or is closed by a dash before punctuation or
+  a new sentence) and French (a remark between commas, `, s’écria-t-il,`, or after `»`) cut the line, else any dash
+  after punctuation does (`— Wait,— he said.— Then…`). Quoted speech (`"…"`, `“…”`, `«…»`, `»…«`, `„…“`, `「…」`) is
+  cut at the first quotation and every quotation of three words or more (a word quoted in narration stays narration).
+  Pieces of one paragraph are separated by 260 ms. Character voices speak at `narration.CHARACTER_EXPRESSIVENESS` (0.85) or the book's, whichever
+  is higher.
+- Each voice has its own reference, voice conversion and outlier check; segment stats record the `voice`
+  (`narrator`, `expressive`, `men`, `women`).
 
 ### Resume (what is on disk)
 - After every segment its audio (44.1 kHz, 16-bit, mono) is appended to `work/<NNN>.pcm` and fsynced, then

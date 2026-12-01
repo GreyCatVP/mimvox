@@ -120,6 +120,17 @@ chosen; none of it is part of this repository or of the app's installers.
   (its record on Zenodo; part of it is CC BY-NC-SA 4.0). Treat the weights as **non-commercial**, which matches the
   rest of this project (**verify** before any other use).
 
+### Character voices: llama.cpp and Gemma 4 (the optional "Character voices" component)
+
+- **llama.cpp** release b12818 (MIT, Copyright (c) 2023-2026 The ggml authors; the `LICENSE` in the archive and in
+  <https://github.com/ggml-org/llama.cpp>): the prebuilt `llama-server` from its GitHub release (the CUDA 12 build for
+  an NVIDIA GPU, Metal on a Mac, Vulkan otherwise), which setup downloads into `<data>/runtime/llama` (checked by
+  SHA-256). The CUDA build loads the CUDA runtime and cuBLAS that come with the engine's PyTorch (NVIDIA's licence for
+  the CUDA redistributables).
+- **Gemma 4 12B instruct** (Google, **Apache-2.0**, the licence field of `google/gemma-4-12B-it` on Hugging Face):
+  its Q4_K_M GGUF quantization from `unsloth/gemma-4-12b-it-GGUF` (Apache-2.0, weights unchanged apart from the
+  quantization), 7.1 GB, which setup downloads into `<data>/runtime/models/llm` (checked by SHA-256).
+
 ### IndexTTS and IndexTTS-2.5 (legacy: used by earlier versions, no longer installed)
 
 Earlier versions of this app spoke through IndexTTS-2.5; it was replaced by OmniVoice. Setup no longer downloads it and

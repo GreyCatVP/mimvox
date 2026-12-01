@@ -782,16 +782,14 @@ model trained for that. Numbers, dates, abbreviations and Roman numerals are spe
 (*Розділ XII* is read as "розділ дванадцятий", *Людовік XIV* as "Людовік чотирнадцятий"). It works with every
 voice, also one recorded in another language: only the timbre comes from the reference clip, never the accent.
 
-HolosTTS on its own keeps less of a voice than the main speech model, so a voice that is not trained is run through the
-native-accent converter afterwards in Speak to bring its timbre back (a trained voice uses its own model, as always).
-That makes it about as fast as the main speech model. A book skips it by default and reads Ukrainian at about 20× real
-time; **Closer voice with exact stress** under Output turns the converter on for a book (about four times slower). **Exact stress (HolosTTS)** in the Style panel turns it off for what you
-make next: Ukrainian is then read by the main speech model, which sounds closer to the voice but guesses the stress (a
-**+** fixes a word). A book keeps the setting it started with.
+HolosTTS keeps less of a voice than the main speech model; a trained voice gets its timbre back from its own model, as
+always. HolosTTS is a choice of the **Model** menu for Ukrainian: pick **OmniVoice** there instead and Ukrainian is read by the
+main speech model, which sounds closer to the voice but guesses the stress (a **+** fixes a word). A book reads its
+next chapters with the model picked when they start.
 
 - If Mimvox stresses a word wrongly anyway (a rare word, a name, a heteronym whose grammar does not decide it, such
   as *за́мок* / *замо́к*), put **+** before the stressed vowel and that word is spoken so: `з+амок`, `зам+ок`.
-- It reads evenly, like a narrator: **Expressiveness** and **Quality** do not change it (they are dimmed), **Speed**
+- It reads evenly, like a narrator: **Expressiveness** and **Quality** do not change it, so they are not shown; **Speed**
   does. It is also fast: about a tenth of a second of work per second of speech.
 - A trained voice still gets its voice match (RVC) afterwards, as in any language.
 
@@ -962,10 +960,11 @@ after closing the app.
    such as *Chapter 1*, *CHAPTER IV*, *Розділ 1* in a text file.
 2. Check the list. Untick what you do not want read (a table of contents, notes). Click a title to rename it.
    The split button cuts a chapter in two at the paragraph nearest its middle; the join button joins the next chapter
-   into this one. The badges show the chapters, words, about how long the audio will be and how long it takes to make.
+   into this one. A bar above the list shows the chapters, words, about how long the audio will be and how long the
+   book takes to make, which shows once this computer has read its first chapter.
 
    **No chapters, or very long ones?** Many files have no chapter marks Mimvox can see, and a whole novella comes in
-   as one chapter of two hours. Then a line above the list offers **Split automatically**, and **Undo split** puts the
+   as one chapter of two hours. Then the bottom of the totals panel offers **Split automatically**, and **Undo split** puts the
    chapters of the file back (with any renaming or joining done since). It looks at the shape of the text, so it works
    in every language, and splits each chapter longer than about half an hour by the first of these it finds:
    - **chapter titles that are not marked as headings**: lines such as *Chapter 4*, *Розділ IV*, a bare *XII* or *12*,
@@ -984,8 +983,8 @@ after closing the app.
    voice is gone), the active voice's books first.
 3. Set the voice, language and Style as for Speak. **Expressiveness** has its own value in Book mode, **0.60** by
    default: a steadier narrator for long listening. In the **Output** panel pick the format ("Save as"), and tick
-   **Also make one M4B audiobook with chapter marks** if you want a single file for an audiobook player. **Read each
-   chapter's title first** reads the title, then pauses, before the text; a chapter whose text already opens with its
+   **Also make an M4B audiobook** if you want a single file for an audiobook player. **Read chapter
+   titles** reads the title, then pauses, before the text; a chapter whose text already opens with its
    title (within its first few short lines) is read as it is, so the heading is not heard twice.
 4. Press **Read the book**. The panel shows *Chapter k of n*, the percentage, how much audio is made out of the
    expected total, when the whole book will be ready, and the speed (for example *20× faster than real time*: an hour
@@ -998,11 +997,16 @@ after closing the app.
 6. While the book is paused or finished, **Change voice** reads it on with another voice: when chapters are already
    made, choose **Read all chapters again** or keep them and read only the rest with the new voice (an unfinished
    chapter always starts again, so no chapter mixes two voices). The circular arrow on a finished chapter reads that
-   chapter again. Either way the book goes on reading at once, and the old chapter files are replaced.
+   chapter again. Either way the book goes on reading at once, and the old chapter files are replaced. A book read
+   with several voices asks first which one to change: **Narrator**, **Men** or **Women**.
+7. Reading happens in the book you set up: each chapter read gets a ✓ with ▶ to play it and ↻ to read it again, and
+   **Read the book** later reads the ticked chapters not read yet into the same book and folder, with the voices set
+   then. Files are numbered by the chapter's place in the file, so an M4B made later keeps the book's order.
 
 If the app closes while a book is being read, the book is shown again the next time, marked *Interrupted*: press
-**Resume**. The **Your books** list on the right keeps every book; click one to open it, or the trash button to remove
-it from the list (its audio files stay).
+**Resume**. The **Your books** list on the right has one line per book, read or not yet (*Draft*, *In progress*,
+*Finished*); click one to open it in the same place, as you left it, or the trash button to remove it from the list
+(its audio files stay).
 
 How it sounds: Mimvox reads whole sentences (a sentence is cut only when it is very long, and then only at a comma,
 semicolon, colon or dash), keeps the punctuation the model uses for intonation, and inserts pauses that follow it:
@@ -1016,6 +1020,35 @@ than it lasts (a real-time factor of 0.16-0.37 per chapter: 3.5 minutes of audio
 native accent adds a voice conversion per segment and is slower. The estimate before the start assumes 0.5 and is
 replaced by the measured pace once the book runs. A 350,000-token novel is roughly 28-30 hours of audio: about 5-15
 hours of generation, paused whenever you need the computer. As MP3 that is about 2.5 GB (192 kbps); as WAV about 9 GB.
+
+#### Character voices: men and women in their own voices
+
+With the optional **Character voices** component (Settings > Components, 7.4 GB: llama.cpp and the Gemma 4 12B
+language model; it needs a GPU with 10 GB of memory or a Mac), a book can be read by up to three voices.
+
+1. Open the book as above. Under **Voices** choose **One voice** (everything in the active voice, as before), **Two
+   voices** (the narrator and one more voice; pick whether the second voice reads the **Men** or the **Women**, and the
+   narrator reads everything else) or **Three voices** (a narrator, a voice for every man, a voice for every woman).
+2. **Accuracy**: **Fast** reads the book once; **Careful** reads it twice and leaves the lines the two readings
+   disagree on to the narrator: fewer lines in the wrong voice, a few more read by the narrator, twice the time.
+3. Press **Find who speaks**. The model reads the book on the GPU (the speech models leave the GPU meanwhile) and
+   reports how many lines each voice gets and who speaks most. On an RTX 4070 a novel takes about 15-20 minutes; asking
+   again for the same chapters and language is instant.
+4. For each role pick a saved voice, or press **Generate**: Mimvox makes a sample voice that suits the book (the
+   narrator calm, the characters ordinary people of the main characters' age) with OmniVoice. Play it, and press
+   Generate again for another one; picking a saved voice drops the sample.
+5. **Read the book**. The samples you kept become voices then, named after the book and the role. They are listed
+   apart, under **Book voices** in the voice menu and on the Voices screen, and the same book opened again picks them
+   up for its roles.
+
+How the lines are shared: speech goes to the voice of the speaker's gender, the author's words in the same paragraph
+(*"Wait, Arthur," he said*, or after a dash, *— Стривайте, Артуре,— мовив він*) stay with the narrator. In a book told
+in the first person, the narrator's own lines are the narrator's. Thoughts in quotes (*"He understands," was his
+thought*) and letters whose writer never speaks are read by the narrator, a little more expressively; a letter whose
+writer speaks elsewhere is read in the writer's voice. A word quoted in narration (*what a "lift" was*) stays
+narration. This works in any language the speech models speak: the model finds both the speaker and the remark. On
+English, Ukrainian, German, French, Italian and Spanish novels 96-100% of the lines got the right voice and at most 2%
+the wrong one (Careful: about 1%); the slips are mostly in long conversations without "he said".
 
 #### Example: an EPUB to MP3 chapters
 

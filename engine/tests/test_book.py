@@ -92,7 +92,7 @@ def run(data, bid, on_start=None, backend=None):
     async def main():
         job = f"job{time.time_ns()}"
         book._RUNNING[bid] = job
-        task = asyncio.ensure_future(book._run(ctx, job, data, bid, voice(backend)))
+        task = asyncio.ensure_future(book._run(ctx, job, data, bid, {"narrator": voice(backend)}))
         if on_start:
             on_start(asyncio.get_running_loop(), task)
         try:

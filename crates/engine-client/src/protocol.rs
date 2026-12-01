@@ -1360,6 +1360,9 @@ pub struct BookSummary {
     pub language: Option<String>,
     #[serde(default)]
     pub voice_id: Option<String>,
+    /// The voices of men's and women's lines, for a book read with several voices.
+    #[serde(default)]
+    pub voices: Option<std::collections::BTreeMap<String, Option<String>>>,
     /// `new` | `running` | `paused` | `done` | `error` | `cancelled`.
     #[serde(default)]
     pub status: String,
@@ -1480,15 +1483,106 @@ pub struct BookParams<'a> {
     pub m4b: bool,
     pub read_titles: bool,
     pub exact_stress: bool,
-    pub keep_voice: bool,
     /// `auto` or a `SpeechModel` id.
     pub model: &'a str,
+    /// Character voices: the men's and the women's lines; the narrator reads the rest.
+    pub men: Option<&'a str>,
+    pub women: Option<&'a str>,
+    pub cast: CastMode,
+}
+
+/// How carefully `book.cast` finds who speaks: careful reads twice and leaves lines it is unsure of to the narrator.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CastMode {
+    #[default]
+    Fast,
+    Careful,
+}
+
+impl CastMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CastMode::Fast => "fast",
+            CastMode::Careful => "careful",
+        }
+    }
+}
+
+pub fn book_cast(chapters: &[BookChapterIn<'_>], language: &str, cast: CastMode) -> Request {
+    ("book.cast", json!({ "chapters": chapters, "language": language, "cast": cast.as_str() }))
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct CastCharacter {
+    pub name: String,
+    /// `m` | `f`.
+    pub gender: String,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub lines: u32,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct CastNarrator {
+    #[serde(default)]
+    pub first_person: bool,
+    #[serde(default)]
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct CastLines {
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub men: u32,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub women: u32,
+    #[serde(default, deserialize_with = "de::u32_or_zero")]
+    pub narrator: u32,
+}
+
+/// OmniVoice design terms for a voice of each role (`voices.design` `description`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct CastVoices {
+    #[serde(default)]
+    pub narrator: String,
+    #[serde(default)]
+    pub men: String,
+    #[serde(default)]
+    pub women: String,
+}
+
+/// `book.cast`'s answer (`job` null when the cast was found before) and `book.cast_done`'s data.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct BookCast {
+    #[serde(default)]
+    pub key: String,
+    /// `fast` | `careful`.
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub job: Option<String>,
+    #[serde(default)]
+    pub narrator: Option<CastNarrator>,
+    #[serde(default)]
+    pub characters: Vec<CastCharacter>,
+    #[serde(default)]
+    pub lines: Option<CastLines>,
+    #[serde(default)]
+    pub voices: Option<CastVoices>,
+}
+
+/// `book.cast_progress`: `pct` is 0-100.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct BookCastProgress {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default, deserialize_with = "de::f32_or_zero")]
+    pub pct: f32,
 }
 
 pub fn book_start(p: &BookParams<'_>) -> Request {
     let params = json!({
         "exact_stress": p.exact_stress,
-        "keep_voice": p.keep_voice,
         "model": p.model,
         "title": p.title,
         "source": p.source,
@@ -1504,17 +1598,25 @@ pub fn book_start(p: &BookParams<'_>) -> Request {
         "m4b": p.m4b,
         "read_titles": p.read_titles,
     });
-    ("book.start", with_accent(params, p.accent))
+    let mut params = with_accent(params, p.accent);
+    if p.men.is_some() || p.women.is_some() {
+        params["voices"] = json!({ "men": p.men, "women": p.women });
+        params["cast"] = json!(p.cast.as_str());
+    }
+    ("book.start", params)
 }
 
 pub fn book_id_request(method: &'static str, id: &str) -> Request {
     (method, json!({ "id": id }))
 }
 
-pub fn book_reread(id: &str, voice_id: Option<&str>, chapters: Option<&[u32]>) -> Request {
+/// `voice`: (`narrator` | `men` | `women`, the voice id) to read on with.
+pub fn book_reread(id: &str, voice: Option<(&str, &str)>, chapters: Option<&[u32]>) -> Request {
     let mut params = json!({ "id": id });
-    if let Some(v) = voice_id {
-        params["voice_id"] = json!(v);
+    match voice {
+        Some(("narrator", v)) => params["voice_id"] = json!(v),
+        Some((role, v)) => params["voices"] = json!({ role: v }),
+        None => {}
     }
     if let Some(c) = chapters {
         params["chapters"] = json!(c);

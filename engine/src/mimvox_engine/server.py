@@ -278,7 +278,7 @@ def _zero_shot_vc(ctx: Server) -> bool:
 
 def _components(ctx: Server, translators: list[str], zero_shot_vc: bool) -> list[str]:
     """Setup's COMPONENTS found on disk, turned off or not."""
-    from . import rvc, speech
+    from . import cast, rvc, speech
     from .backends import holos, omnivoice
     from .backends.clone import CHATTERBOX, VOXCPM
 
@@ -293,6 +293,7 @@ def _components(ctx: Server, translators: list[str], zero_shot_vc: bool) -> list
         "ukrainian": holos.installed(ctx.runtime, honour_off=False),
         "voxcpm": VOXCPM.installed(ctx.runtime, honour_off=False),
         "chatterbox": CHATTERBOX.installed(ctx.runtime, honour_off=False),
+        "cast": cast.installed(ctx.data_dir, honour_off=False),
     }
     return [name for name, ok in found.items() if ok]
 
