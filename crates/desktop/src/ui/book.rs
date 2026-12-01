@@ -3669,10 +3669,22 @@ pub fn scene_cast_found(s: &mut AppState) {
     }
     s.book.cast.found = Some(BookCast {
         key: "k".into(),
-        characters: vec![who("Martin Eden", "m", 1312), who("Ruth", "f", 256), who("Arthur", "m", 90)],
-        lines: Some(crate::engine::protocol::CastLines { men: 1402, women: 268, narrator: 40 }),
+        characters: vec![who("Queequeg", "m", 212), who("Captain Peleg", "m", 148), who("Mrs. Hussey", "f", 31)],
+        lines: Some(crate::engine::protocol::CastLines { men: 1402, women: 68, narrator: 40 }),
         ..Default::default()
     });
+    for role in [Role::Narrator, Role::Men, Role::Women] {
+        let id = format!("moby-dick-{}", role.id());
+        s.shell.voices.push(VoiceInfo {
+            id: id.clone(),
+            name: format!("Moby-Dick · {}", role.id()),
+            language: "en".into(),
+            book: Some("Moby-Dick".into()),
+            book_role: Some(role.id().into()),
+            ..Default::default()
+        });
+        set_role_voice(s, role, &id);
+    }
 }
 
 pub fn scenes() -> &'static [super::Scene] {
