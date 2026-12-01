@@ -304,11 +304,16 @@ pub fn set_mode(s: &mut AppState, book: bool) {
 }
 
 fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
+    let to_text = purpose == Purpose::Auto && file.words <= LONG_WORDS;
     if !file.language.is_empty()
         && s.shell.languages.iter().any(|l| l.code == file.language)
         && file.language != super::speak::language(s)
     {
-        super::speak::set_language(s, &file.language);
+        // A book carries its language in its own draft; set here, it would land in the draft being left.
+        if to_text {
+            s.book.shown = false;
+            super::speak::set_language(s, &file.language);
+        }
         if file.language_detected {
             shell::toast(
                 s,
@@ -320,7 +325,7 @@ fn opened(s: &mut AppState, file: TextImport, purpose: Purpose) {
     for w in file.warnings.iter().take(2) {
         shell::toast(s, Tone::Warning, w.clone());
     }
-    if purpose == Purpose::Auto && file.words <= LONG_WORDS {
+    if to_text {
         let joined = file
             .chapters
             .iter()
@@ -1453,9 +1458,20 @@ fn load_drafts_index() -> Vec<(PathBuf, String)> {
     std::fs::read(slot_dir().join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
+#[cfg(test)]
+thread_local! {
+    static STASHED: std::cell::RefCell<Option<std::sync::Arc<std::sync::Mutex<Option<String>>>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// Keeps the open draft in its file's slot, so the book comes back as it was left.
 fn stash_current(s: &mut AppState) {
     let Some(d) = s.book.draft.clone() else { return };
+    #[cfg(test)]
+    STASHED.with(|k| {
+        if let Some(k) = k.borrow().as_ref() {
+            *k.lock().unwrap() = Some(d.file.language.clone());
+        }
+    });
     if !s.book.drafts.iter().any(|(p, _)| *p == d.file.path) {
         s.book.drafts.push((d.file.path.clone(), book_title(&d)));
     }
@@ -2968,6 +2984,7 @@ fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
         }
         "running" if s.book.m4b_making => format!("Making the M4B… {:.0}%", s.book.m4b_progress.0),
         "running" => format!("Chapter {k} of {} · {:.0}%", b.chapters, t.percent),
+        "done" if b.chapters == 1 => "The chapter is read".to_owned(),
         "done" => format!("All {} chapters read", b.chapters),
         _ => format!("{} of {} chapters done · {:.0}%", b.chapters_done, b.chapters, t.percent),
     };
@@ -4155,5 +4172,35 @@ mod cast_tests {
         );
         assert_eq!(with_gender("male, young adult", None), "male, young adult");
         assert_eq!(with_gender("young adult, moderate pitch", Some("female")), "female, young adult, moderate pitch");
+    }
+
+    #[test]
+    fn opening_a_book_leaves_the_language_of_the_draft_it_leaves() {
+        let mut s = AppState::default();
+        s.book.shown = true;
+        let mut uk = scene_file();
+        uk.path = std::env::temp_dir().join("mimvox-test-uk.epub");
+        uk.language = "uk".into();
+        s.book.draft =
+            Some(Draft { file: uk.clone(), chapters: vec![], auto: None, before_split: None, book_id: None });
+        s.shell.languages = ["en", "uk", "de"]
+            .iter()
+            .map(|c| crate::engine::protocol::SpeechLanguage {
+                code: (*c).into(),
+                name: String::new(),
+                native: String::new(),
+                common: true,
+            })
+            .collect();
+        let mut en = scene_file();
+        en.path = std::env::temp_dir().join("mimvox-test-de.epub");
+        en.language = "de".into();
+        en.words = LONG_WORDS + 1;
+        let left = std::sync::Arc::new(std::sync::Mutex::new(None));
+        STASHED.with(|k| *k.borrow_mut() = Some(left.clone()));
+        opened(&mut s, en, Purpose::Book);
+        STASHED.with(|k| *k.borrow_mut() = None);
+        assert_eq!(left.lock().unwrap().as_deref(), Some("uk"), "the draft left keeps its language");
+        assert_eq!(book_language(&s), "de");
     }
 }
