@@ -17,7 +17,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 const WAIT: Duration = Duration::from_secs(30);
-const TOOLS: [&str; 30] = [
+const TOOLS: [&str; 31] = [
     "engine_call",
     "list_voices",
     "speak",
