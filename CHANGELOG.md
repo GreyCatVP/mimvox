@@ -19,6 +19,31 @@
 * **A video made with photos is no longer squeezed:** a tall picture gave the video its own pixel shape, and players
   that honour it drew the whole frame narrow. Videos now have square pixels. The first photo's start, always 0:00, looks
   like the other start fields, dimmed.
+* **Books read in one, two or three voices:** with **Three voices**, the narrator, the men and the women each have
+  their own voice; **Two voices** gives the second one to the men or the women. **Find who speaks** has a local
+  language model (Gemma 4 12B through llama.cpp, the new *Character voices* part in **Settings** > **Modules**, 7.4 GB)
+  read the ticked chapters and say who says each line, in any language the speech models speak. **Fast** reads them
+  once (96% of 384 English lines right); **Careful** reads them twice and leaves the lines the two disagree on to the
+  narrator. Lines it cannot place go to the narrator. For programs: `book.cast`, `book.cast_status`, and `voices`
+  and `cast` in `book.start`.
+* **A voice for each role:** pick one of yours, or **Generate** one from Gemma's description of the book's narrator,
+  men and women (a plain one when no chapter picked has dialogue), as **Auto**, **Male** or **Female**. It is added to
+  Your voices as "Book · role" at once and made anew by the next Generate. Voices tells which role a book voice reads
+  and changes it; Book warns when a role's voice was made for another role.
+* **Chapters analysed once stay analysed:** each line is known by its text, so chapters merged or split again need
+  no new search; a brain marks the chapters Gemma has read (yellow: no dialogue, nothing to read), only the ones not
+  read yet are searched, and **Search again** reads the ticked ones anew.
+* **Every book has its own draft in the Book workspace:** Your books lists each book once as *Draft*, *In progress* or
+  *Finished*; chapters read are marked with ✓, ▶ and ↻ (read again), more chapters can be read into the same book,
+  chapters and drafts can be removed, and **Open folder** shows the files. Voices, accuracy and chapters are locked
+  while a book is read; Resume and ↻ take the settings set now; an M4B ticked during reading is made when it ends.
+  While a book is read, Redub and training wait, and Subtitle video works beside it.
+* **HolosTTS is picked in Speak's Model menu** for Ukrainian, in place of the *Exact stress* checkbox, and reads
+  without the zero-shot converter; *Closer voice* is gone, it made the Ukrainian r burr. Style shows only what
+  applies to the model reading.
+* **Fixes:** opening a book no longer gives its language to the draft left open; a new book no longer starts with the
+  last book's speakers and voices; the language and model menus stay in step in Book; the player plays a voice's new
+  clip after Generate, not the old one.
 
 ## 0.8.0
 
