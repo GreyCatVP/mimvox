@@ -830,18 +830,26 @@ fn menu_body(s: &AppState, p: Palette, m: &Menu) -> Vec<El> {
         .build(p);
     let cancel =
         Button::new("Cancel").ghost().small().key("export-cancel").on_press(|s| s.formats.menu = None).build(p);
-    let mut body = vec![
+    let choices = col()
+        .key("export-choices")
+        .w_full()
+        .shrink()
+        .min_h(0.0)
+        .gap(12.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .scroll_edge_fade(12.0)
+        .child(format_chips(s, p, m))
+        .child(text(blurb_text).font(ty::CAPTION).color(p.text_dim).wrap())
+        .children(options);
+    vec![
         col()
             .w_full()
             .gap(1.0)
             .child(text(if m.lines.is_some() { "Save subtitles" } else { "Export as" }).font(ty::TITLE).color(p.text))
             .child(text(file_name(&m.src)).font(ty::CAPTION).color(p.text_faint).truncate()),
-        format_chips(s, p, m),
-        text(blurb_text).font(ty::CAPTION).color(p.text_dim).wrap(),
-    ];
-    body.extend(options);
-    body.push(row().w_full().justify_between().center_y().child(cancel).child(go));
-    body
+        choices,
+        row().w_full().justify_between().center_y().child(cancel).child(go),
+    ]
 }
 
 /// Added at the root after the screens so it draws above them.
