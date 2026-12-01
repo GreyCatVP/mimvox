@@ -5044,6 +5044,125 @@
       }
     },
     {
+      "name": "subtitles.export",
+      "summary": "Save timed lines as a subtitle file",
+      "description": "Writes SRT, WebVTT or SBV (YouTube's own format) to dest, in UTF-8, with the cues of a burned video: sentences of at most two lines of 42 characters, never overlapping. The lines come from segments, segments_path, or a result file's sidecar (its segments, else its text laid over the speech, as video.export does); an existing dest is replaced. Errors: bad_request (format, dest, segments, no lines or none with a length), not_found (path, segments_path or sidecar missing).",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "description": "Subtitle format; dest ends in .<format>",
+            "enum": [
+              "srt",
+              "vtt",
+              "sbv"
+            ]
+          },
+          "dest": {
+            "type": "string",
+            "description": "Absolute path of the file to write, ending in .<format>"
+          },
+          "segments": {
+            "type": "array",
+            "description": "Timed lines, such as a redub.transcribe transcript; win over segments_path and path",
+            "items": {
+              "type": "object",
+              "description": "A subtitle line",
+              "properties": {
+                "start": {
+                  "type": "number",
+                  "description": "Seconds"
+                },
+                "end": {
+                  "type": "number",
+                  "description": "Seconds"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "The words"
+                },
+                "words": {
+                  "type": "array",
+                  "description": "Whisper's words of the line, [start, end, word] in seconds (from redub.transcript): subtitles are timed by them, also after the text was edited",
+                  "items": {
+                    "type": "array",
+                    "prefixItems": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ],
+                    "minItems": 3,
+                    "maxItems": 3
+                  }
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "text"
+              ]
+            }
+          },
+          "segments_path": {
+            "type": "string",
+            "description": "A book's segment file or any JSON object with a segments list, such as a .result.json"
+          },
+          "path": {
+            "type": "string",
+            "description": "A result file (a Speak take, a Redub result, a book chapter): the lines of its sidecar"
+          },
+          "sidecar": {
+            "type": "string",
+            "description": "With path: the sidecar to read instead of <name>.result.json (a Design take's take.json)"
+          }
+        },
+        "required": [
+          "format",
+          "dest"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute path of the written file"
+          },
+          "cues": {
+            "type": "integer",
+            "description": "Subtitles written"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the lines came from",
+            "enum": [
+              "given",
+              "recorded",
+              "estimated"
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "description": "Size of the written file in bytes"
+          }
+        },
+        "required": [
+          "path",
+          "cues",
+          "source",
+          "size_bytes"
+        ]
+      }
+    },
+    {
       "name": "voices.add_reference",
       "summary": "Add a reference clip for another language",
       "description": "Cleans, trims and normalises an audio file and stores it as reference_<language>.wav (replacing an existing one) for speech in that language. Needs 3-40 s of speech. Errors: bad_request, not_found (voice or file), busy.",

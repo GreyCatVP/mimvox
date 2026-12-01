@@ -193,6 +193,25 @@ def test_srt_keeps_braces_and_breaks_lines():
     assert doc == "1\n00:00:00,500 --> 00:00:02,000\nHi {there}\nline two\n"
 
 
+def test_subtitle_files_time_each_cue_past_an_hour():
+    cues = [subtitles.Cue(0.5, 2.0, ("Hi",)), subtitles.Cue(3599.9996, 3725.0424, ("Over", "an hour"))]
+    assert subtitles.srt(cues).splitlines()[5] == "01:00:00,000 --> 01:02:05,042"
+    assert subtitles.vtt(cues) == (
+        "WEBVTT\n\n00:00:00.500 --> 00:00:02.000\nHi\n\n01:00:00.000 --> 01:02:05.042\nOver\nan hour\n"
+    )
+    assert subtitles.sbv(cues) == "0:00:00.500,0:00:02.000\nHi\n\n1:00:00.000,1:02:05.042\nOver\nan hour\n"
+    assert subtitles.vtt([subtitles.Cue(-0.2, 100 * 3600.0, ("x",))]).splitlines()[2] == (
+        "00:00:00.000 --> 100:00:00.000"
+    )
+
+
+def test_subtitle_files_escape_what_their_format_reads_as_markup():
+    cue = subtitles.Cue(1.0, 2.0, ("a <b> & c --> d", "  tabs\tand\nbreaks "))
+    assert subtitles.vtt([cue]).splitlines()[3:5] == ["a &lt;b&gt; &amp; c --&gt; d", "tabs and breaks"]
+    assert subtitles.srt([subtitles.Cue(1.0, 2.0, ("C:\\N {x}",))]).splitlines()[2] == "C:\\\u200bN {x}"
+    assert subtitles.sbv([cue]).splitlines()[1:3] == ["a <b> & c --> d", "tabs and breaks"]
+
+
 def test_fonts_by_script_and_platform():
     assert subtitles.font_name("zh", "win32") == "Microsoft YaHei"
     assert subtitles.font_name("ja", "darwin") == "Hiragino Sans"

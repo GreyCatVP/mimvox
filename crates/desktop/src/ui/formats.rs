@@ -5,7 +5,8 @@ use super::theme::{Palette, motion, radius, ty};
 use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{
-    self, EngineError, EngineEvent, JobStarted, SubtitlePosition, VideoDone, VideoExportParams, VideoImage,
+    self, EngineError, EngineEvent, JobStarted, RedubSegmentIn, SubtitlePosition, VideoDone, VideoExportParams,
+    VideoImage,
 };
 use crate::state::{AppState, Screen};
 use rune::{Align, Color, El, Icon, ScrollSpec, Side, col, el, row, text};
@@ -24,6 +25,8 @@ pub const EXPORT_ALL: [(&str, &str); 7] = [
 ];
 
 pub const EXPORT_VIDEO: [(&str, &str); 4] = [("mp4", "MP4"), ("mkv", "MKV"), ("webm", "WebM"), ("mov", "MOV")];
+
+pub const EXPORT_SUBTITLES: [(&str, &str); 3] = [("srt", "SRT"), ("vtt", "WebVTT"), ("sbv", "SBV")];
 
 /// Used until the engine answers `formats.list`.
 const DEFAULT_IMPORT: &[&str] = &[
@@ -89,6 +92,8 @@ pub struct Menu {
     pub duration_s: f32,
     /// A Design take's take.json; other results keep their sidecar next to `src`.
     pub sidecar: Option<PathBuf>,
+    /// Timed lines to save as subtitles, the only formats then offered; `src` names the file.
+    pub lines: Option<Vec<RedubSegmentIn>>,
 }
 
 #[derive(Clone, Debug)]
@@ -123,7 +128,7 @@ struct VideoRun {
 enum Phase {
     #[default]
     Idle,
-    Picking(Job),
+    Picking(Box<Job>),
     Exporting {
         req: u64,
         dest: PathBuf,
@@ -195,12 +200,21 @@ fn is_video(ext: &str) -> bool {
     EXPORT_VIDEO.iter().any(|(e, _)| *e == ext)
 }
 
+fn is_subtitles(ext: &str) -> bool {
+    EXPORT_SUBTITLES.iter().any(|(e, _)| *e == ext)
+}
+
 fn known(ext: &str) -> bool {
-    EXPORT_ALL.iter().any(|(e, _)| *e == ext) || is_video(ext)
+    EXPORT_ALL.iter().any(|(e, _)| *e == ext) || is_video(ext) || is_subtitles(ext)
 }
 
 fn label_of(ext: &str) -> &'static str {
-    EXPORT_ALL.iter().chain(EXPORT_VIDEO.iter()).find(|(e, _)| *e == ext).map_or("", |(_, l)| l)
+    EXPORT_ALL.iter().chain(&EXPORT_VIDEO).chain(&EXPORT_SUBTITLES).find(|(e, _)| *e == ext).map_or("", |(_, l)| l)
+}
+
+/// The format the menu saves in: a menu of lines offers subtitle formats only.
+fn chosen<'a>(f: &'a FormatsState, m: &Menu) -> &'a str {
+    if m.lines.is_some() && !is_subtitles(&f.format) { EXPORT_SUBTITLES[0].0 } else { &f.format }
 }
 
 fn position(f: &FormatsState) -> SubtitlePosition {
@@ -220,6 +234,9 @@ fn blurb(ext: &str) -> &'static str {
         "mkv" => "An open container, for players like VLC.",
         "webm" => "An open format for the web.",
         "mov" => "For Apple devices and video editors.",
+        "srt" => "Subtitles for YouTube, players and video editors.",
+        "vtt" => "Subtitles for YouTube and web players.",
+        "sbv" => "YouTube's own subtitle format.",
         _ => "",
     }
 }
@@ -326,7 +343,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 let f = &mut s.formats;
                 f.export_video = ext_list(v.get("export_video"));
-                if !f.export.contains(&f.format) && !f.export_video.contains(&f.format) {
+                if !f.export.contains(&f.format) && !f.export_video.contains(&f.format) && !is_subtitles(&f.format) {
                     f.format = f.export.first().cloned().unwrap_or_else(|| "wav".into());
                 }
             }
@@ -462,7 +479,7 @@ fn on_picked(s: &mut AppState, choice: Option<PathBuf>) {
     if let Phase::Picking(job) = std::mem::take(&mut s.formats.phase)
         && let Some(dest) = choice
     {
-        finish_pick(s, job, dest);
+        finish_pick(s, *job, dest);
     }
 }
 
@@ -487,7 +504,7 @@ pub fn export_button(p: Palette, menu: Menu, grow: bool) -> El {
     b.build(p)
 }
 
-fn toggle_menu(s: &mut AppState, menu: Menu) {
+pub fn toggle_menu(s: &mut AppState, menu: Menu) {
     let f = &mut s.formats;
     if f.menu.as_ref().is_some_and(|m| m.anchor == menu.anchor) {
         f.menu = None;
@@ -554,7 +571,7 @@ fn start_export(s: &mut AppState) {
     if s.shell.scripted() {
         return;
     }
-    let format = s.formats.format.clone();
+    let format = chosen(&s.formats, &menu).to_owned();
     let video = if is_video(&format) {
         match video_job(&s.formats, &menu) {
             Ok(v) => Some(v),
@@ -572,9 +589,13 @@ fn start_export(s: &mut AppState) {
         menu.src.file_stem().map_or_else(|| "audio".into(), |n| n.to_string_lossy().into_owned())
     );
     let (ext, label) = (format.clone(), label_of(&format).to_owned());
-    let title = if video.is_some() { "Export video" } else { "Export audio" };
+    let title = match () {
+        _ if is_subtitles(&format) => "Save subtitles",
+        _ if video.is_some() => "Export video",
+        _ => "Export audio",
+    };
     let dir = menu.src.parent().map(Path::to_path_buf).filter(|d| d.is_dir());
-    s.formats.phase = Phase::Picking(Job { menu, format, quality: s.formats.quality, video });
+    s.formats.phase = Phase::Picking(Box::new(Job { menu, format, quality: s.formats.quality, video }));
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new().set_title(title).set_file_name(name).add_filter(label, &[ext]);
         if let Some(d) = dir {
@@ -596,6 +617,14 @@ fn finish_pick(s: &mut AppState, job: Job, mut dest: PathBuf) {
         start_video(s, job.menu.clone(), &job.format, v, dest);
         return;
     }
+    if is_subtitles(&job.format) {
+        let params = subtitles_params(&job.menu, &job.format, &dest);
+        match shell::request(s, "subtitles.export", params) {
+            Some(req) => s.formats.phase = Phase::Exporting { req, dest },
+            None => shell::toast(s, Tone::Danger, "The engine is not running, so the subtitles cannot be saved yet."),
+        }
+        return;
+    }
     // tmp is emptied when the engine starts, so the playback WAV may be gone.
     let audio = if job.menu.audio.is_file() { job.menu.audio } else { job.menu.src };
     let audio_is_wav = audio.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("wav"));
@@ -615,6 +644,20 @@ fn finish_pick(s: &mut AppState, job: Job, mut dest: PathBuf) {
         Some(req) => s.formats.phase = Phase::Exporting { req, dest },
         None => shell::toast(s, Tone::Danger, "The engine is not running, so this format cannot be made yet."),
     }
+}
+
+fn subtitles_params(m: &Menu, format: &str, dest: &Path) -> Value {
+    let mut params = json!({ "format": format, "dest": dest });
+    match &m.lines {
+        Some(lines) => params["segments"] = json!(lines),
+        None => {
+            params["path"] = json!(m.src);
+            if let Some(side) = &m.sidecar {
+                params["sidecar"] = json!(side);
+            }
+        }
+    }
+    params
 }
 
 fn start_video(s: &mut AppState, menu: Menu, format: &str, v: &VideoJob, dest: PathBuf) {
@@ -644,12 +687,12 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn chip_grid(s: &AppState, p: Palette, formats: &[&(&str, &str)]) -> El {
+fn chip_grid(p: Palette, cur: &str, formats: &[&(&str, &str)]) -> El {
     let mut grid = col().w_full().gap(6.0);
     for chunk in formats.chunks(4) {
         let mut r = row().w_full().gap(6.0);
         for (ext, label) in chunk {
-            let on = s.formats.format == *ext;
+            let on = cur == *ext;
             let ext_owned = (*ext).to_owned();
             r = r.child(
                 row()
@@ -679,20 +722,20 @@ fn chip_grid(s: &AppState, p: Palette, formats: &[&(&str, &str)]) -> El {
     grid
 }
 
-fn format_chips(s: &AppState, p: Palette) -> El {
+fn format_chips(s: &AppState, p: Palette, m: &Menu) -> El {
+    let cur = chosen(&s.formats, m);
+    let subtitles: Vec<_> = EXPORT_SUBTITLES.iter().collect();
+    if m.lines.is_some() {
+        return chip_grid(p, cur, &subtitles);
+    }
     let audio = writable(s);
     let video: Vec<_> = EXPORT_VIDEO.iter().filter(|(e, _)| s.formats.export_video.iter().any(|x| x == e)).collect();
-    if video.is_empty() {
-        return chip_grid(s, p, &audio);
-    }
     let group = |label: &str| text(label.to_owned()).font(ty::CAPTION).color(p.text_faint);
-    col()
-        .w_full()
-        .gap(6.0)
-        .child(group("Audio"))
-        .child(chip_grid(s, p, &audio))
-        .child(group("Video").mt(4.0))
-        .child(chip_grid(s, p, &video))
+    let mut c = col().w_full().gap(6.0).child(group("Audio")).child(chip_grid(p, cur, &audio));
+    if !video.is_empty() {
+        c = c.child(group("Video").mt(4.0)).child(chip_grid(p, cur, &video));
+    }
+    c.child(group("Subtitles").mt(4.0)).child(chip_grid(p, cur, &subtitles))
 }
 
 fn quality_block(s: &AppState, p: Palette) -> El {
@@ -767,26 +810,33 @@ fn progress_body(p: Palette, run: &VideoRun) -> Vec<El> {
 }
 
 fn menu_body(s: &AppState, p: Palette, m: &Menu) -> Vec<El> {
-    let blurb_text = if lossless(&s.formats.format) {
+    let format = chosen(&s.formats, m);
+    let blurb_text = if lossless(format) {
         "Lossless: every detail is kept, so quality does not apply.".to_owned()
     } else {
-        blurb(&s.formats.format).to_owned()
+        blurb(format).to_owned()
     };
-    let options = if is_video(&s.formats.format) {
+    let options = if is_video(format) {
         Some(video_block(s, p, m))
     } else {
-        (!lossless(&s.formats.format)).then(|| quality_block(s, p))
+        (!lossless(format) && !is_subtitles(format)).then(|| quality_block(s, p))
     };
-    let go = Button::new("Export…").primary().small().icon(&DOWNLOAD).key("export-go").on_press(start_export).build(p);
+    let go = Button::new(if m.lines.is_some() { "Save…" } else { "Export…" })
+        .primary()
+        .small()
+        .icon(&DOWNLOAD)
+        .key("export-go")
+        .on_press(start_export)
+        .build(p);
     let cancel =
         Button::new("Cancel").ghost().small().key("export-cancel").on_press(|s| s.formats.menu = None).build(p);
     let mut body = vec![
         col()
             .w_full()
             .gap(1.0)
-            .child(text("Export as").font(ty::TITLE).color(p.text))
+            .child(text(if m.lines.is_some() { "Save subtitles" } else { "Export as" }).font(ty::TITLE).color(p.text))
             .child(text(file_name(&m.src)).font(ty::CAPTION).color(p.text_faint).truncate()),
-        format_chips(s, p),
+        format_chips(s, p, m),
         text(blurb_text).font(ty::CAPTION).color(p.text_dim).wrap(),
     ];
     body.extend(options);
@@ -806,7 +856,7 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
         _ => menu_body(s, p, m),
     };
     // The photo rows need room for their names next to a preview, a folder button, a time and a remove button.
-    let wide = is_video(&s.formats.format) && s.formats.photos.on;
+    let wide = is_video(chosen(&s.formats, m)) && s.formats.photos.on;
     let panel = col()
         .key("export-menu")
         .w(if wide { 420.0 } else { 318.0 })
@@ -1014,7 +1064,31 @@ mod tests {
             video: video.map(PathBuf::from),
             duration_s: 60.0,
             sidecar: sidecar.map(PathBuf::from),
+            lines: None,
         }
+    }
+
+    #[test]
+    fn subtitles_come_from_the_lines_or_the_result() {
+        let mut m = menu(None, Some("/d/design/1/take.json"));
+        let dest = Path::new("/out/take.srt");
+        assert_eq!(
+            subtitles_params(&m, "srt", dest),
+            json!({"format": "srt", "dest": "/out/take.srt", "path": "/o/take.wav", "sidecar": "/d/design/1/take.json"})
+        );
+        let f = FormatsState { format: "mp3".into(), ..Default::default() };
+        assert_eq!(chosen(&f, &m), "mp3");
+        let words = vec![(1.0, 1.5, "Hi.".to_owned())];
+        m.lines = Some(vec![RedubSegmentIn { start: 1.0, end: 2.5, text: "Hi.".into(), words }]);
+        assert_eq!(chosen(&f, &m), "srt");
+        assert_eq!(
+            subtitles_params(&m, "vtt", Path::new("/out/take.vtt")),
+            json!({
+                "format": "vtt",
+                "dest": "/out/take.vtt",
+                "segments": [{"start": 1.0, "end": 2.5, "text": "Hi.", "words": [[1.0, 1.5, "Hi."]]}],
+            })
+        );
     }
 
     fn sent(f: &FormatsState, m: &Menu) -> (&'static str, Value) {

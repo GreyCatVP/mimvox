@@ -405,6 +405,7 @@ The tools:
 | `import_text`, `find_speakers`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook, in one voice or with the men and women in their own voices |
 | `transcribe` | the speech of a file as timed lines, optionally translated |
 | `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Subtitle video (photos over the sound, optionally fading), each in one call |
+| `export_subtitles` | timed lines (given, or a file transcribed first) saved as an SRT, WebVTT or SBV subtitle file, to upload to YouTube or open in a player |
 | `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |
 | `list_results`, `export_audio`, `delete_result` | your saved results: list them, save one in another format, delete one |
 | `job_status`, `wait_job` | long jobs (books, training), with progress |
@@ -855,6 +856,10 @@ for the lossy formats (for example MP3 at 320, 192 or 128 kbps). Your last choic
 
 The same menu also makes a **video** of any result (Speak, Redub, Design): MP4, MKV, WebM or MOV.
 
+Its **Subtitles** formats save the result's spoken text as a subtitle file instead: **SRT** (YouTube, players and
+video editors), **WebVTT** (YouTube and web players) or **SBV** (YouTube's own format). The text and its times are
+those a video's subtitles would get (below), cut into the same lines of at most two rows.
+
 ![Export as a video: subtitles and photos](screenshots/usage-export-video.png)
 
 - **Subtitles** (off by default) draw the spoken text at the **Bottom** or the **Top**. Results made since this
@@ -1252,11 +1257,15 @@ it.
    **Photos**. Photos show over the sound in the same box as in [Export as…](#results-and-export): **Add photos…**,
    previews, drag to reorder, the folder button to replace one, start times, **Even starts** and **Fade in and
    between**.
-6. Press **Make video**.
+6. Press **Make video**, or **Save subtitles…** above the lines to save them as a subtitle file (SRT, WebVTT or
+   SBV) to upload with the video to YouTube or open in a player, with nothing burned in.
 
 A video keeps its picture (unless Black or photos replace it), encoded again with the words drawn in, and its original sound,
 in its own container. An audio file, or a video with photos, gets a 1920x1080 picture with the words on it, on black or
 over your photos.
+
+**Save subtitles…** is above the transcript in every mode, and above the translation in Translate & dub's review, so
+a translation can be saved as subtitles too. The file is named after the source file and saved where you choose.
 
 Redub remembers what you were working on: the file, each mode's transcript with your edits (switching modes keeps
 them apart), its language and the photos come back after the app restarts (unless the file has been moved or deleted). The sound is also saved as the result's audio, in the
@@ -1272,8 +1281,8 @@ subtitled videos yet* before the first one); each row says *Subtitled* and has *
   `outputs/redub_<date>_<time>.wav`, or in the format chosen with **Save as** in the Results header (shared with
   Speak, see [Results and export](#results-and-export)). For a video with **Output: Video with new voice**, also
   `outputs/redub_<date>_<time>.mp4` (or the source's container) next to it.
-- **Export as…** on a result converts its audio to WAV, MP3, FLAC, OGG, Opus, M4A or AIFF, or makes a video (MP4,
-  MKV, WebM, MOV), as on Speak. A result with a video exports that video, in another container when asked.
+- **Export as…** on a result converts its audio to WAV, MP3, FLAC, OGG, Opus, M4A or AIFF, makes a video (MP4,
+  MKV, WebM, MOV) or saves its text as subtitles (SRT, WebVTT, SBV), as on Speak. A result with a video exports that video, in another container when asked.
 - The **trash** button on a result in the Results list deletes it, after asking, exactly as on Speak: the saved file
   in `outputs` and its playback copy are removed and the row leaves the list. The original file you dropped is never
   touched.

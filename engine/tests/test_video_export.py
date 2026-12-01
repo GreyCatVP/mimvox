@@ -764,3 +764,57 @@ def test_a_failing_encoder_falls_back_to_the_next(tmp_path, clip, monkeypatch):
     event, data = export(Ctx(tmp_path), path=str(clip), dest=str(dest), format="mp4", subtitles=None)
     assert event == "video.done", data
     assert picture_and_length(dest) == (True, pytest.approx(1.5, abs=0.1))
+
+
+def save(**params):
+    return videoexport.save_subtitles(params)
+
+
+def test_subtitle_file_of_given_lines_uses_their_words(tmp_path):
+    words = [[0.5, 0.9, "Hello"], [1.0, 1.4, "there."], [5.0, 5.5, "Bye."]]
+    lines = [{"start": 0.5, "end": 5.5, "text": "Hello there. Bye.", "words": words}]
+    r = save(dest=str(tmp_path / "a.vtt"), format="vtt", segments=lines)
+    assert (r["cues"], r["source"]) == (2, "given")
+    doc = (tmp_path / "a.vtt").read_text(encoding="utf-8")
+    assert doc.startswith("WEBVTT\n\n00:00:00.500 --> 00:00:01.700\nHello there.\n")
+    assert "00:00:05.000 --> " in doc
+    assert r["size_bytes"] == (tmp_path / "a.vtt").stat().st_size
+    assert not list(tmp_path.glob("*.part*"))
+
+
+def test_subtitle_file_of_a_result_reads_its_sidecar_or_estimates(tmp_path):
+    path = tmp_path / "take.wav"
+    sf.write(path, bursts((0.1, False), (0.5, True), (0.4, False), (0.4, True), (0.1, False)), SR)
+    side = tmp_path / "take.result.json"
+    side.write_text(json.dumps({"segments": [{"start": 0.1, "end": 0.6, "text": "Recorded."}]}), encoding="utf-8")
+    r = save(path=str(path), dest=str(tmp_path / "take.srt"), format="srt")
+    assert (r["cues"], r["source"]) == (1, "recorded")
+    assert (tmp_path / "take.srt").read_text(encoding="utf-8").startswith("1\n00:00:00,100 --> ")
+    if media.ffmpeg_path() is None:
+        return
+    side.write_text(json.dumps({"text": "Hello there. Second line."}), encoding="utf-8")
+    r = save(path=str(path), dest=str(tmp_path / "take.sbv"), format="sbv")
+    assert (r["cues"], r["source"]) == (2, "estimated")
+
+
+def test_subtitle_file_refuses_bad_requests(tmp_path):
+    path = tmp_path / "take.wav"
+    sf.write(path, np.zeros(SR, np.float32), SR)
+    lines = [{"start": 0, "end": 1, "text": "Hi."}]
+    cases = [
+        ({"format": "ass", "dest": str(tmp_path / "a.ass"), "segments": lines}, "bad_request"),
+        ({"format": "srt", "dest": "a.srt", "segments": lines}, "bad_request"),
+        ({"format": "srt", "dest": str(tmp_path / "a.vtt"), "segments": lines}, "bad_request"),
+        ({"format": "srt", "dest": str(tmp_path / "a.srt")}, "bad_request"),
+        (
+            {"format": "srt", "dest": str(tmp_path / "a.srt"), "segments": [{"start": 1, "end": 1, "text": "x"}]},
+            "bad_request",
+        ),
+        ({"format": "srt", "dest": str(tmp_path / "a.srt"), "path": str(path)}, "bad_request"),
+        ({"format": "srt", "dest": str(tmp_path / "a.srt"), "path": str(tmp_path / "gone.wav")}, "not_found"),
+    ]
+    for params, code in cases:
+        with pytest.raises(EngineError) as e:
+            save(**params)
+        assert e.value.code == code, params
+    assert not (tmp_path / "a.srt").exists()
