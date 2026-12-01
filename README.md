@@ -106,7 +106,7 @@ recordings joined with short pauses).
 | **One-click training** | Press **Train**. The app prepares the dataset, extracts features, trains the timbre model, builds its index, shows progress and an estimated time, and can be cancelled. The number of epochs is chosen from the length of your recording. |
 | **Fast streaming generation** | Type text in English, Ukrainian or another supported language and press **Speak**. Long text is split into segments and each segment plays as soon as it is ready, while the rest is still being generated. The models stay loaded while you work, so the second phrase is much faster than the first. |
 | **Light when idle, safe when full** | The models load when they are needed and leave memory after 10 idle minutes: an idle Mimvox keeps about 0.3 GB of RAM and nothing on the graphics card. Each model process is fenced to the memory that is free, so a generation that does not fit stops with a plain message; it cannot run the computer out of memory. |
-| **Audiobooks** | Open a book (EPUB, DOCX, ODT, FB2, PDF with text, TXT in any encoding, Markdown, HTML, RTF, subtitles) and **Book** mode reads it in your voice, one file per chapter (WAV, MP3, ...; optionally one M4B with chapter marks). Chapters are found from the book's structure and can be ticked, renamed, split or joined. Whole sentences, pauses that follow the punctuation, every chapter levelled to the same loudness. Pause and resume at any time, even after closing the app; progress shows the chapter, the time left and the speed. Short text files open straight in Speak. |
+| **Audiobooks** | Open a book (EPUB, DOCX, ODT, FB2, PDF with text, TXT in any encoding, Markdown, HTML, RTF, subtitles) and **Book** mode reads it in your voice, one file per chapter (WAV, MP3, ...; optionally one M4B with chapter marks). Chapters are found from the book's structure and can be ticked, renamed, split or joined. Whole sentences, pauses that follow the punctuation, every chapter levelled to the same loudness. Pause and resume at any time, even after closing the app; progress shows the chapter, the time left and the speed. Short text files open straight in Speak. **One, two or three voices:** a local language model (Gemma 4, optional) finds who says each line, and the narrator, the men and the women read in their own voices, yours or generated for the book. |
 | **Native English accent** | A voice recorded in Ukrainian (or any other language) would speak English with your accent. **Native (American)**, the default when the reference clip is not English, has a native US speaker from the public CMU ARCTIC corpus say the text, then gives it your timbre: with no training at all, from your reference clip (Seed-VC zero-shot voice conversion, installed by setup), or, once the voice is trained, with your own voice model at your pitch, which is closer to you. Also in Redub's Translate & dub and Re-speak into English. |
 | **Redub a video, music kept** | Drop a video and Redub translates and dubs it (or re-speaks it, or converts the voice) in your voice, then writes a copy of the video with the new voice: the original music and sound effects are separated from the old voice and kept under yours, at the original balance, and the picture is copied without re-encoding. Or save the audio only. |
 | **History and export** | Every result is saved as one file in the format you pick (WAV by default, or MP3, FLAC, OGG, Opus, M4A, AIFF). Play it again, or export it to another format. |
@@ -317,21 +317,25 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 | --- | --- |
 | ![Typing text and playing it in your voice](docs/screenshots/speak.png) | ![Your voices](docs/screenshots/voices.png) |
 
-| Book | Redub |
+| Book | Book in three voices |
 | --- | --- |
-| ![Reading a book into an audiobook, chapter by chapter](docs/screenshots/book.png) | ![A video dubbed into English in your voice](docs/screenshots/redub.png) |
+| ![Reading a book into an audiobook, chapter by chapter](docs/screenshots/book.png) | ![A voice for the narrator, the men and the women, the speakers found by a local model](docs/screenshots/book-voices.png) |
+
+| Redub | Subtitle video |
+| --- | --- |
+| ![A video dubbed into English in your voice](docs/screenshots/redub.png) | ![Subtitles over your photos, each starting at its own time](docs/screenshots/redub-subtitles.png) |
 
 | Design | Design takes |
 | --- | --- |
 | ![Making a new voice from gender, age, pitch and accent](docs/screenshots/design.png) | ![Takes of new voices, one being kept as a voice](docs/screenshots/design-takes.png) |
 
-| Subtitle video | Export as video |
+| Export as video | Settings |
 | --- | --- |
-| ![Subtitles over your photos, each starting at its own time](docs/screenshots/redub-subtitles.png) | ![Export as: a video with subtitles over photos](docs/screenshots/usage-export-video.png) |
+| ![Export as: a video with subtitles over photos](docs/screenshots/usage-export-video.png) | ![Settings: the optional parts of the speech engine](docs/screenshots/settings.png) |
 
-| Settings | API |
+| API | |
 | --- | --- |
-| ![Settings: the optional parts of the speech engine](docs/screenshots/settings.png) | ![Settings: the local API for scripts and AI assistants](docs/screenshots/usage-settings-api.png) |
+| ![Settings: the local API for scripts and AI assistants](docs/screenshots/usage-settings-api.png) | |
 
 ---
 

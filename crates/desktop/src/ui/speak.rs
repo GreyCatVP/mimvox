@@ -1088,9 +1088,9 @@ fn model_label(s: &AppState, id: &str) -> String {
 
 fn auto_help(s: &AppState) -> &'static str {
     if s.shell.speech_models.iter().any(|m| m.id == "omnivoice") {
-        "OmniVoice (HolosTTS for Ukrainian with exact stress), or another model for a language OmniVoice does not speak"
+        "OmniVoice, or another model for a language OmniVoice does not speak"
     } else {
-        "The first installed model that speaks the language (HolosTTS for Ukrainian with exact stress)"
+        "The first installed model that speaks the language"
     }
 }
 

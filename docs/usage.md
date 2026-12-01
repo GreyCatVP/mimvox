@@ -1023,7 +1023,7 @@ hours of generation, paused whenever you need the computer. As MP3 that is about
 
 #### Character voices: men and women in their own voices
 
-With the optional **Character voices** component (Settings > Components, 7.4 GB: llama.cpp and the Gemma 4 12B
+With the optional **Character voices** component (Settings > Modules, 7.4 GB: llama.cpp and the Gemma 4 12B
 language model; it needs a GPU with 10 GB of memory or a Mac), a book can be read by up to three voices.
 
 1. Open the book as above. Under **Voices** choose **One voice** (everything in the active voice, as before), **Two
@@ -1034,12 +1034,17 @@ language model; it needs a GPU with 10 GB of memory or a Mac), a book can be rea
 3. Press **Find who speaks**. The model reads the book on the GPU (the speech models leave the GPU meanwhile) and
    reports how many lines each voice gets and who speaks most. On an RTX 4070 a novel takes about 15-20 minutes; asking
    again for the same chapters and language is instant.
-4. For each role pick a saved voice, or press **Generate**: Mimvox makes a sample voice that suits the book (the
-   narrator calm, the characters ordinary people of the main characters' age) with OmniVoice. Play it, and press
-   Generate again for another one; picking a saved voice drops the sample.
-5. **Read the book**. The samples you kept become voices then, named after the book and the role. They are listed
-   apart, under **Book voices** in the voice menu and on the Voices screen, and the same book opened again picks them
-   up for its roles.
+   Chapters Gemma has read get a brain beside them (yellow: no dialogue, nothing to read); only the ones not read yet
+   are searched, and **Search again** reads the ticked ones anew.
+4. For each role pick a saved voice, or press **Generate**: Mimvox makes a voice that suits the book (the narrator
+   calm, the characters ordinary people of the main characters' age) with OmniVoice. **Auto** takes the gender Gemma
+   chose; **Male** or **Female** sets it yourself. The voice joins your voices at once as "Book · role", and the next
+   Generate makes it anew. Book voices are listed apart, under **Book voices** in the voice menu and on the Voices
+   screen, where **Reads** changes the role a voice reads; the same book opened again picks them up for its roles.
+5. **Read the book**. Read chapters are marked in the list with ✓, ▶ to play and ↻ to read again; more chapters can be
+   ticked and read into the same book later.
+
+![Three voices: the speakers found and a voice for each role](screenshots/book-voices.png)
 
 How the lines are shared: speech goes to the voice of the speaker's gender, the author's words in the same paragraph
 (*"Wait, Arthur," he said*, or after a dash, *— Стривайте, Артуре,— мовив він*) stay with the narrator. In a book told

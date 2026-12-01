@@ -1,24 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
-* **A voice can be in any language the speech models speak:** keeping a Design take in Italian, Portuguese, Japanese
-  and the other languages without reading texts, or switching a voice to one, no longer fails with "Unsupported
-  language". Opening a book detects its language among all of them too, so a Japanese or Arabic book is no longer
-  taken for English.
-* **Redub's fourth mode is called Subtitle video,** so its card fits the narrowest window.
-* **Reading texts in all 67 languages the speech models speak:** Quick, Standard and Pro are now written for 60 more
-  languages, each for its own language and culture rather than translated. Record's **Reading language** is a menu
-  with search, and text in Punjabi, Tamil, Telugu, Kannada, Malayalam, Georgian, Lao, Khmer and Burmese now shows in
-  the system's fonts. **Use my own text** counts characters for Chinese, Japanese, Thai and the other languages
-  written without spaces, and no longer splits Hindi, Bengali or Tamil words apart.
-* **Recording into a voice that already has recordings asks first:** read in another language, **This is for**
-  offers a new voice named "My voice (French) #1" or recording over the old one; in the same language, adding to it
-  or recording over it. Nothing changes until the first part is saved, and recording over also replaces the voice's
-  reference clips and trained model. The **Continue** box has an × that drops an unfinished reading.
-* **A video made with photos is no longer squeezed:** a tall picture gave the video its own pixel shape, and players
-  that honour it drew the whole frame narrow. Videos now have square pixels. The first photo's start, always 0:00, looks
-  like the other start fields, dimmed.
 * **Books read in one, two or three voices:** with **Three voices**, the narrator, the men and the women each have
   their own voice; **Two voices** gives the second one to the men or the women. **Find who speaks** has a local
   language model (Gemma 4 12B through llama.cpp, the new *Character voices* part in **Settings** > **Modules**, 7.4 GB)
@@ -44,6 +27,23 @@
 * **Fixes:** opening a book no longer gives its language to the draft left open; a new book no longer starts with the
   last book's speakers and voices; the language and model menus stay in step in Book; the player plays a voice's new
   clip after Generate, not the old one.
+* **A voice can be in any language the speech models speak:** keeping a Design take in Italian, Portuguese, Japanese
+  and the other languages without reading texts, or switching a voice to one, no longer fails with "Unsupported
+  language". Opening a book detects its language among all of them too, so a Japanese or Arabic book is no longer
+  taken for English.
+* **Redub's fourth mode is called Subtitle video,** so its card fits the narrowest window.
+* **Reading texts in all 67 languages the speech models speak:** Quick, Standard and Pro are now written for 60 more
+  languages, each for its own language and culture rather than translated. Record's **Reading language** is a menu
+  with search, and text in Punjabi, Tamil, Telugu, Kannada, Malayalam, Georgian, Lao, Khmer and Burmese now shows in
+  the system's fonts. **Use my own text** counts characters for Chinese, Japanese, Thai and the other languages
+  written without spaces, and no longer splits Hindi, Bengali or Tamil words apart.
+* **Recording into a voice that already has recordings asks first:** read in another language, **This is for**
+  offers a new voice named "My voice (French) #1" or recording over the old one; in the same language, adding to it
+  or recording over it. Nothing changes until the first part is saved, and recording over also replaces the voice's
+  reference clips and trained model. The **Continue** box has an × that drops an unfinished reading.
+* **A video made with photos is no longer squeezed:** a tall picture gave the video its own pixel shape, and players
+  that honour it drew the whole frame narrow. Videos now have square pixels. The first photo's start, always 0:00, looks
+  like the other start fields, dimmed.
 
 ## 0.8.0
 

@@ -861,6 +861,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
 const NOTES_030: &str = "\n* **Romanian:** Speak, Book and Redub now offer Romanian. Record has Romanian reading texts too (Quick,\n  Standard and Pro), so a voice can be recorded and trained in Romanian from start to finish.\n* **A voice from recordings you already have:** Record's start page now begins with a card for audio or video\n  files of one person: no reading and no preset.\n* **Player:** no Stop button any more (pause, the knob and Close cover it).\n";
 const NOTES_020: &str = "\n* **Installers for every platform:** Windows x64 (setup .exe), Linux x64 (AppImage and .deb) and macOS on Apple\n  Silicon (.dmg), built by GitHub Actions for every release.\n* **Updates from inside the app:** a new version shows a banner under the header.\n* **Install only what you need:** the welcome screen lists the parts of the runtime with their sizes.\n";
 
+const NOTES_090: &str = "\n* **Books in three voices:** the narrator, the men and the women each read in their own voice; a local model\n  finds who says each line, and each role's voice is yours or generated in one click.\n* **Every book has its own draft** in Book, with the chapters read marked and more read into the same book.\n* **HolosTTS is picked in the Model menu** for Ukrainian, and reading texts come in all 67 languages.\n";
 const NOTES_080: &str = "\n* **Videos with subtitles:** Redub's new mode puts any audio or video on screen with its words, over\n  photos if you like; Export as makes a video of any result.\n* **The player shows video,** and Redub keeps each mode's work after a restart.\n* **Design takes at one loudness,** number ranges read as ranges, and MCP tools for most of the app.\n";
 const NOTES_070: &str = "\n* **Design, a new tab:** makes a voice with no recording, from a few choices or your own words; keep the\n  take you like as a voice for Speak and Redub.\n* **Text language** is told by fastText in 176 languages: Design warns when the text is in another one.\n* **API and MCP:** programs and AI assistants can make, keep and delete Design takes.\n";
 const NOTES_063: &str = "\n* **AMD GPUs on Linux** read new text about eight times faster.\n* **Voices made from files** are in the language spoken or sung in them.\n* **Redub's transcript** scrolls while a line is being edited (Wayland).\n";
@@ -879,10 +880,11 @@ fn demo(s: &mut AppState, newer: bool) {
     let current = env!("CARGO_PKG_VERSION");
     let mut list = Vec::new();
     if newer {
-        list.push(Release { version: "0.8.1".into(), date: "2026-12-08".into(), notes: "\n* **Updates window:** every version with its notes; install any of them, older ones too.\n* **Check for updates** whenever you like, from the version in the header.\n".into() });
+        list.push(Release { version: "0.9.1".into(), date: "2026-12-08".into(), notes: "\n* **Updates window:** every version with its notes; install any of them, older ones too.\n* **Check for updates** whenever you like, from the version in the header.\n".into() });
     }
-    list.push(Release { version: current.into(), date: "2026-11-29".into(), notes: NOTES_080.into() });
+    list.push(Release { version: current.into(), date: "2026-12-01".into(), notes: NOTES_090.into() });
     for (version, date, notes) in [
+        ("0.8.0", "2026-11-29", NOTES_080),
         ("0.7.0", "2026-11-29", NOTES_070),
         ("0.6.3", "2026-11-28", NOTES_063),
         ("0.6.2", "2026-11-27", NOTES_062),
@@ -913,9 +915,9 @@ pub fn scene_docs(s: &mut AppState) {
 
 pub fn scene_newer(s: &mut AppState) {
     demo(s, true);
-    s.update.found = Some(Found::preview("0.8.1", Some("\n* **Updates window:** every version with its notes.\n")));
-    s.update.selected = Some("0.8.1".into());
-    s.update.checked = Some((Tone::Accent, "Mimvox 0.8.1 is available.".into()));
+    s.update.found = Some(Found::preview("0.9.1", Some("\n* **Updates window:** every version with its notes.\n")));
+    s.update.selected = Some("0.9.1".into());
+    s.update.checked = Some((Tone::Accent, "Mimvox 0.9.1 is available.".into()));
 }
 
 pub fn scene_dev(s: &mut AppState) {
@@ -930,14 +932,14 @@ pub fn scene_older(s: &mut AppState) {
 
 pub fn scene_downloading(s: &mut AppState) {
     demo(s, true);
-    s.update.found = Some(Found::preview("0.8.1", None));
+    s.update.found = Some(Found::preview("0.9.1", None));
     s.update.phase = Phase::Downloading { got: 96_468_992, total: Some(214_958_080) };
 }
 
 pub fn scene_waiting(s: &mut AppState) {
     super::speak::scene_idle(s);
     s.update.kind = Some(Kind::Auto);
-    s.update.found = Some(Found::preview("0.8.1", Some("\n* **Updates window:** every version with its notes.\n")));
+    s.update.found = Some(Found::preview("0.9.1", Some("\n* **Updates window:** every version with its notes.\n")));
 }
 
 pub fn scene_loading(s: &mut AppState) {
