@@ -162,7 +162,7 @@ async def _exact_stress(ctx: Context, data: config.DataDir, text: str, designed:
     while HOLOS.status() == "loading" and waited < HOLOS_WAIT_S:
         await asyncio.sleep(0.5)
         waited += 0.5
-    if HOLOS.status() != "ready":
+    if not HOLOS.available():
         return False
     await HOLOS.synthesize(text, "uk", str(designed), SynthParams(out_path=out))
     return True

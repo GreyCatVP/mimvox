@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Speech works on a 4 GB graphics card with Ukrainian speech installed:** HolosTTS now loads with the first
+  Ukrainian request instead of at start, so OmniVoice has the card to itself; when the card is full, the model not in
+  use is stopped, and HolosTTS moves to the processor if it still does not fit.
 * **Errors are plain sentences:** the app no longer shows exception names, HTTP codes, file paths or tool output,
   only what failed and what to do (try again, choose another file, install a part in Settings > Modules). The details
   go to the log, and the HTTP API and MCP send them in a new `detail` field next to the message.

@@ -246,3 +246,75 @@ def test_every_environment_has_a_lock_that_agrees_with_setup():
         for pin in (p for p in packages if "==" in p):
             name, version = pin.split("==", 1)
             assert locked.get(name.lower().replace("_", "-")) == version, (env, pin)
+
+
+def test_holos_loads_with_the_first_request_and_moves_to_the_processor_without_room(tmp_path, monkeypatch):
+    import asyncio
+
+    from mimvox_engine.backends import SynthParams, holos
+    from mimvox_engine.workerproc import WorkerError
+
+    b = holos.HolosBackend()
+    monkeypatch.setattr(holos, "installed", lambda runtime, honour_off=True: True)
+    made, stopped = [], []
+
+    class Client:
+        def __init__(self, device):
+            self.device, self.calls = device, []
+
+        async def call(self, op, params=None, **kw):
+            self.calls.append(op)
+            if self.device == "cuda":
+                raise WorkerError("no_vram", "no room")
+            return {"op": op, "out": "x.wav"}
+
+        def alive(self):
+            return True
+
+        async def stop(self):
+            pass
+
+    def ensure(self, runtime):
+        if self._client is None:
+            self._client = Client("cpu" if self._cpu else "cuda")
+            made.append(self._client)
+        return self._client
+
+    async def stop_others(client):
+        stopped.append(client)
+        return ["omnivoice"]
+
+    monkeypatch.setattr(holos.HolosBackend, "_ensure_client", ensure)
+    monkeypatch.setattr(holos, "stop_idle", stop_others)
+    asyncio.run(b.load({"device": {"backend": "cuda"}}))
+    assert b.status() == "idle" and b.available() and made == []
+    out = asyncio.run(b.synthesize("Привіт", "uk", str(tmp_path / "ref.wav"), SynthParams(out_path="x.wav")))
+    assert out == "x.wav" and b.status() == "ready"
+    assert [c.device for c in made] == ["cuda", "cpu"]
+    assert made[0].calls == ["load", "load"] and made[1].calls == ["load", "synth"]
+    assert len(stopped) == 1
+
+
+def test_omnivoice_stops_idle_workers_once_when_the_gpu_is_full(monkeypatch):
+    import asyncio
+
+    from mimvox_engine.backends import omnivoice
+    from mimvox_engine.workerproc import WorkerError
+
+    b = omnivoice.OmniVoiceBackend()
+
+    class Client:
+        calls = 0
+
+        async def call(self, op, params=None, **kw):
+            Client.calls += 1
+            if Client.calls == 1:
+                raise WorkerError("no_vram", "no room")
+            return {"ok": True, "retry": kw.get("retry")}
+
+    async def stop_others(client):
+        return ["holos"]
+
+    b._client = Client()
+    monkeypatch.setattr(omnivoice, "stop_idle", stop_others)
+    assert asyncio.run(b._op("synth", {})) == {"ok": True, "retry": False}
