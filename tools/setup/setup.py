@@ -163,7 +163,7 @@ UKRAINIAN_GB = 1.5  # weights 0.9 GB + the packages the engine venv does not sha
 CLONE_MODELS = {
     "voxcpm": {
         "label": "VoxCPM2",
-        "packages": ("voxcpm==2.0.3", "num2words==0.5.14"),
+        "packages": ("voxcpm==2.0.3", "transformers==5.24.1", "huggingface-hub==2.5.0", "num2words==0.5.14"),
         "repo": "openbmb/VoxCPM2",
         "revision": "7936080b41163874f38610f46f438e2c0757f9fd",
         "files": (),
@@ -265,6 +265,8 @@ ENGINE_TORCH = ("torch==2.11.0", "torchaudio==2.11.0")
 # pypdf (BSD-3-Clause, pure Python): PDF books; every other book format is read with the standard library.
 ENGINE_PACKAGES = (
     "omnivoice==0.2.1",
+    "transformers==5.24.1",
+    "huggingface-hub==2.5.0",
     "openai-whisper==20250625",
     "num2words==0.5.14",
     "sentencepiece",
@@ -1917,7 +1919,7 @@ class Setup:
             [py, "-I", "-c", NLLB_FP16_SCRIPT, target, tmp],
             "Converting the better translation model",
             cwd=self.runtime,
-            extra_env={"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"},
+            extra_env={"HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "USE_HUB_KERNELS": "0"},
         )
         if not (tmp / "model.safetensors").is_file():
             raise SetupError(f"Converting the better translation model wrote no model.safetensors in {tmp}.")

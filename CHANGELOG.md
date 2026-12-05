@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+* **OmniVoice loads again on new installs:** since transformers 5.25 (2026-12-01), setup installed a version that tries
+  to download extra model code from the internet while the speech model loads offline, so OmniVoice failed and the app
+  said it was not installed. Setup now installs transformers 5.24.1 and huggingface-hub 2.5.0 for OmniVoice and
+  VoxCPM2, and the speech workers never download that code. After the update, the app asks to run setup once more.
+* **A speech model that fails to load is no longer reported as not installed,** and a turned-off voice training
+  component is named as such instead of "RVC runtime not found".
+
 ## 0.9.1
 
 * **The MCP server reads books in character voices:** `start_book` takes `men_voice`, `women_voice` and `cast`, and
