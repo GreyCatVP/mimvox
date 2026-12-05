@@ -1,4 +1,4 @@
-name: CI
+name: Fresh setup
 
 on:
   push:
@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   setup:
-    name: Fresh setup (${{ matrix.name }})
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
