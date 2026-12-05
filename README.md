@@ -50,8 +50,8 @@ PyTorch, so everything would run on the processor, and nobody has tried them.
   60 s recording; longer inputs take a little more, and Windows keeps part of a card for the desktop. These figures are
   a guide only: Mimvox checks nothing against them. Every model tries the graphics card, then the processor; one that
   does not fit in what is free at that moment is unloaded, and the app says which model could not run and what was
-  short. When RAM runs short is the operating system's call (Linux: its memory pressure; Windows: its commit
-  limit, less what other programs use), so the same holds on any hardware.
+  short. When RAM runs short is the operating system's call (Linux: its memory pressure; Windows: memory that
+  is in use being evicted, and its commit limit), so the same holds on any hardware.
 
   | Model | Graphics memory | RAM |
   | --- | --- | --- |

@@ -79,9 +79,11 @@ When RAM runs short is the operating system's call, not a figure of Mimvox's. Li
 stall information (`/proc/pressure/memory`) shows 30 % or more of the last second with some task waiting for memory (a
 normal model load stays near 10 %, a real shortage at 70-90 %) and Mimvox's workers are growing, the engine stops the
 largest worker and reports it as above; the engine runs in its own systemd scope (`systemd-run --user --scope`, no
-swap, `OOMPolicy=continue`), so its workers never swap and the kernel's OOM killer stops only a worker. Windows: a Job
-Object caps the engine and its workers at the commit limit less what other programs use (its low-memory notification
-fires on ordinary paging: on an 8 GB laptop it would have stopped Chatterbox and Whisper, which finish there). `MIMVOX_RAM_LIMIT_GB` sets
+swap, `OOMPolicy=continue`), so its workers never swap and the kernel's OOM killer stops only a worker. Windows: the
+same watcher, but the sign is a 32 MB canary it touches every 0.2 s taking longer than that to touch, as Windows then
+evicts memory in use (its low-memory notification fires on ordinary paging: on an 8 GB laptop it would have stopped
+Chatterbox and Whisper, which finish there); a Job Object caps the engine and its workers at the commit limit less
+what other programs use. `MIMVOX_RAM_LIMIT_GB` sets
 a hard cap instead (tests). A client that does not know a code
 shows the message. As a last resort a job that crashes without reporting itself emits
 `job.error {"code":"internal","message","detail"?}`.

@@ -94,9 +94,10 @@ flowchart LR
   reports memory pressure (30 % of the last second with some task waiting for memory, from `/proc/pressure/memory`)
   and Mimvox's workers grow; the engine starts itself again in its own systemd scope with no swap and
   `OOMPolicy=continue`, so the OOM killer stops only a worker, and the engine reads such a kill from the scope's
-  `memory.events`. Windows: the engine and its workers share one Job Object capped at the commit limit less what other
-  programs use (GPU memory counts against commit under WDDM); the low-memory notification fires on ordinary paging, so
-  it is not used. A worker stopped for memory, or still out of it after the retries, is ended so nothing stays half loaded, and
+  `memory.events`. Windows: the same watcher, with a 32 MB canary it touches every cycle as the sign (touching it takes
+  longer than a cycle once Windows evicts memory in use; the low-memory notification fires on ordinary paging, so it
+  is not used); the engine and its workers share one Job Object capped at the commit limit less what other programs
+  use (GPU memory counts against commit under WDDM). A worker stopped for memory, or still out of it after the retries, is ended so nothing stays half loaded, and
   the request fails with `no_memory` and a sentence naming the model and what was short (`workerproc.out_of_memory`).
 - **A persistent engine.** Loading the models is the slow part. The engine starts once with the app and keeps OmniVoice
   and the RVC worker loaded in GPU memory, so each phrase pays only for synthesis (see
