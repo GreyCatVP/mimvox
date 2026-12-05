@@ -882,6 +882,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
 const NOTES_030: &str = "\n* **Romanian:** Speak, Book and Redub now offer Romanian. Record has Romanian reading texts too (Quick,\n  Standard and Pro), so a voice can be recorded and trained in Romanian from start to finish.\n* **A voice from recordings you already have:** Record's start page now begins with a card for audio or video\n  files of one person: no reading and no preset.\n* **Player:** no Stop button any more (pause, the knob and Close cover it).\n";
 const NOTES_020: &str = "\n* **Installers for every platform:** Windows x64 (setup .exe), Linux x64 (AppImage and .deb) and macOS on Apple\n  Silicon (.dmg), built by GitHub Actions for every release.\n* **Updates from inside the app:** a new version shows a banner under the header.\n* **Install only what you need:** the welcome screen lists the parts of the runtime with their sizes.\n";
 
+const NOTES_093: &str = "\n* **Setup finishes even when an optional part does not install:** the app says which one and\n  why in plain words, with Retry.\n* **Plain messages everywhere:** no more technical errors on screen.\n* **Character voices install again,** and speech works on 4 GB graphics cards.\n";
 const NOTES_092: &str = "\n* **OmniVoice loads again on new installs:** a new transformers release had broken it; run setup\n  once more when the app asks.\n* **Every package setup installs has a fixed version,** so a new library release cannot break an install.\n";
 const NOTES_091: &str = "\n* **Subtitles as files:** Save subtitles… in Redub and Export as… save the timed text as SRT, WebVTT\n  or SBV, to upload to YouTube or open in a player.\n* **MCP:** books read in character voices, and a tool that finds who speaks each line.\n";
 const NOTES_090: &str = "\n* **Books in three voices:** the narrator, the men and the women each read in their own voice; a local model\n  finds who says each line, and each role's voice is yours or generated in one click.\n* **Every book has its own draft** in Book, with the chapters read marked and more read into the same book.\n* **HolosTTS is picked in the Model menu** for Ukrainian, and reading texts come in all 67 languages.\n";
@@ -903,10 +904,11 @@ fn demo(s: &mut AppState, newer: bool) {
     let current = env!("CARGO_PKG_VERSION");
     let mut list = Vec::new();
     if newer {
-        list.push(Release { version: "0.9.3".into(), date: "2026-12-08".into(), notes: "\n* **Updates window:** every version with its notes; install any of them, older ones too.\n* **Check for updates** whenever you like, from the version in the header.\n".into() });
+        list.push(Release { version: "0.9.4".into(), date: "2026-12-08".into(), notes: "\n* **Updates window:** every version with its notes; install any of them, older ones too.\n* **Check for updates** whenever you like, from the version in the header.\n".into() });
     }
-    list.push(Release { version: current.into(), date: "2026-12-05".into(), notes: NOTES_092.into() });
+    list.push(Release { version: current.into(), date: "2026-12-05".into(), notes: NOTES_093.into() });
     for (version, date, notes) in [
+        ("0.9.2", "2026-12-05", NOTES_092),
         ("0.9.1", "2026-12-01", NOTES_091),
         ("0.9.0", "2026-12-01", NOTES_090),
         ("0.8.0", "2026-11-29", NOTES_080),
@@ -940,9 +942,9 @@ pub fn scene_docs(s: &mut AppState) {
 
 pub fn scene_newer(s: &mut AppState) {
     demo(s, true);
-    s.update.found = Some(Found::preview("0.9.3", Some("\n* **Updates window:** every version with its notes.\n")));
-    s.update.selected = Some("0.9.3".into());
-    s.update.checked = Some((Tone::Accent, "Mimvox 0.9.3 is available.".into()));
+    s.update.found = Some(Found::preview("0.9.4", Some("\n* **Updates window:** every version with its notes.\n")));
+    s.update.selected = Some("0.9.4".into());
+    s.update.checked = Some((Tone::Accent, "Mimvox 0.9.4 is available.".into()));
 }
 
 pub fn scene_dev(s: &mut AppState) {
@@ -957,14 +959,14 @@ pub fn scene_older(s: &mut AppState) {
 
 pub fn scene_downloading(s: &mut AppState) {
     demo(s, true);
-    s.update.found = Some(Found::preview("0.9.3", None));
+    s.update.found = Some(Found::preview("0.9.4", None));
     s.update.phase = Phase::Downloading { got: 96_468_992, total: Some(214_958_080) };
 }
 
 pub fn scene_waiting(s: &mut AppState) {
     super::speak::scene_idle(s);
     s.update.kind = Some(Kind::Auto);
-    s.update.found = Some(Found::preview("0.9.3", Some("\n* **Updates window:** every version with its notes.\n")));
+    s.update.found = Some(Found::preview("0.9.4", Some("\n* **Updates window:** every version with its notes.\n")));
 }
 
 pub fn scene_loading(s: &mut AppState) {
