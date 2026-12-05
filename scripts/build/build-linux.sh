@@ -91,7 +91,7 @@ case "$(uname -m)" in
     aarch64|arm64) UV_TARGET=aarch64-unknown-linux-musl ;;
     *) UV_TARGET=x86_64-unknown-linux-musl ;;
 esac
-uv run --no-project python "$REPO_ROOT/scripts/build/stage_resources.py" --uv "$UV_TARGET"
+uv run --no-project --python 3.14 python "$REPO_ROOT/scripts/build/stage_resources.py" --uv "$UV_TARGET"
 
 if [ "$SKIP_COMPILE" = "0" ]; then
     echo "[build-linux] Compiling the release binary..." >&2

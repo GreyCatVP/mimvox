@@ -85,7 +85,7 @@ if (-not (Get-Command cargo-packager -ErrorAction SilentlyContinue)) {
 
 Write-Host "[build-win] Staging bundled resources..."
 $uvTarget = if ($hostLine -match "aarch64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
-uv run --no-project python (Join-Path $repoRoot "scripts\build\stage_resources.py") --uv $uvTarget
+uv run --no-project --python 3.14 python (Join-Path $repoRoot "scripts\build\stage_resources.py") --uv $uvTarget
 Check-Exit "Staging resources"
 
 if (-not $SkipCompile) {
@@ -125,7 +125,7 @@ if ($Format -ne "msi") {
     Copy-Item -Recurse -Force (Join-Path $appDir "target\bundle-resources\*") $stage
     $innoCache = if ($env:MIMVOX_INNO_CACHE) { $env:MIMVOX_INNO_CACHE } else { Join-Path $appDir "target\inno" }
     Write-Host "[build-win] Building the setup .exe (Inno Setup)..."
-    uv run --no-project --with pillow python (Join-Path $repoRoot "scripts\build\inno.py") --version $cargoVersion --arch $arch `
+    uv run --no-project --python 3.14 --with pillow python (Join-Path $repoRoot "scripts\build\inno.py") --version $cargoVersion --arch $arch `
         --stage $stage --out $distDir --cache $innoCache
     Check-Exit "Inno Setup"
     if ($env:CARGO_PACKAGER_SIGN_PRIVATE_KEY) {
