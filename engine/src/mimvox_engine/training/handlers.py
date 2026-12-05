@@ -578,7 +578,7 @@ async def _train(
                 ],
             )
 
-        free_gb, _total_gb = await aio.run_io(free_vram_gb)
+        free_gb, _total_gb = await aio.run_io(free_vram_gb, interp) if backend == "cuda" else (None, None)
         if batch is None or cache is None:
             batch, cache = pick_batch_size(free_gb, seconds, backend)
         applog.write(

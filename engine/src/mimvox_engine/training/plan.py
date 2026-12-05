@@ -12,6 +12,7 @@ REF_EPOCHS = 300
 MIN_EPOCHS = 150
 MAX_EPOCHS = 450
 MIN_TRAIN_MINUTES = 1.0
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def recommended_epochs(minutes: float) -> int:
@@ -38,8 +39,7 @@ def dataset_parts(dataset_dir: Path) -> list[Path]:
     return sorted(p for p in dataset_dir.glob("part*.wav") if p.is_file())
 
 
-def free_vram_gb() -> tuple[float | None, float | None]:
-    """(free, total) GiB of GPU 0 from nvidia-smi."""
+def _nvidia_vram_gb() -> tuple[float | None, float | None]:
     exe = shutil.which("nvidia-smi")
     if exe is None and sys.platform != "win32":
         for cand in ("/usr/lib/wsl/lib/nvidia-smi", "/usr/bin/nvidia-smi"):
@@ -54,12 +54,44 @@ def free_vram_gb() -> tuple[float | None, float | None]:
             capture_output=True,
             text=True,
             timeout=15,
+            stdin=subprocess.DEVNULL,
+            creationflags=_NO_WINDOW,
             check=True,
         ).stdout
         free_mib, total_mib = (float(x) for x in out.strip().splitlines()[0].split(","))
         return free_mib / 1024.0, total_mib / 1024.0
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
         return None, None
+
+
+# Subprocess so the engine itself does not import torch or hold a GPU context while idle.
+def _torch_vram_gb(python: str) -> tuple[float | None, float | None]:
+    script = "import torch\nif torch.cuda.is_available():\n    f, t = torch.cuda.mem_get_info()\n    print(f, t)\n"
+    try:
+        out = subprocess.run(
+            [python, "-I", "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            stdin=subprocess.DEVNULL,
+            creationflags=_NO_WINDOW,
+            check=True,
+        ).stdout
+        lines = [line.strip() for line in out.splitlines() if line.strip()]
+        if not lines:
+            return None, None
+        free_b, total_b = (float(x) for x in lines[-1].split())
+        return free_b / 2**30, total_b / 2**30
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None, None
+
+
+def free_vram_gb(python: str | None = None) -> tuple[float | None, float | None]:
+    """(free, total) GiB of GPU 0, from nvidia-smi or torch.cuda.mem_get_info."""
+    free_gb, total_gb = _nvidia_vram_gb()
+    if free_gb is not None:
+        return free_gb, total_gb
+    return _torch_vram_gb(python or sys.executable)
 
 
 # Measured on an RTX 4070 (HiFi-GAN, 40 kHz, fp32): the training process itself needs roughly
