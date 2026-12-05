@@ -745,3 +745,27 @@ def test_too_little_space_before_the_steps_tells_the_app_why(tmp_path, monkeypat
     out = capsys.readouterr().out
     assert '@@mimvox {"event": "stopped", "kind": "disk"}' in out
     assert not s.runtime_toml.exists()
+
+
+def test_a_first_install_from_the_app_leaves_out_what_this_computer_cannot_run(tmp_path, nvidia, monkeypatch):
+    monkeypatch.setattr(setup, "GUI", True)
+    monkeypatch.setattr(setup.Setup, "ram_gb", lambda self: 8.0)
+    s = make(tmp_path / "a")
+    s.detect()
+    s.resolve_components(setup.parse_args(["--components", ",".join(setup.COMPONENTS)]))
+    assert "omnivoice" not in s.components and "cast" not in s.components
+    assert "chatterbox" in s.components
+    assert {k: v[1] for k, v in s.left_out.items()} == {"omnivoice": "hardware", "cast": "hardware"}
+
+    monkeypatch.setattr(setup.Setup, "ram_gb", lambda self: 16.0)
+    s = make(tmp_path / "b")
+    s.detect()
+    s.resolve_components(setup.parse_args(["--components", ",".join(setup.COMPONENTS)]))
+    assert "omnivoice" in s.components and set(s.left_out) == {"cast"}
+
+    monkeypatch.setattr(setup, "GUI", False)
+    monkeypatch.setattr(setup.Setup, "ram_gb", lambda self: 8.0)
+    s = make(tmp_path / "c")
+    s.detect()
+    s.resolve_components(setup.parse_args(["--components", "speech,omnivoice,cast"]))
+    assert {"omnivoice", "cast"} <= s.components and s.left_out == {}

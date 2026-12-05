@@ -81,6 +81,13 @@ SIDECAR_VERSION = 3
 # Measured in fp32: the worker peaked at 7.45 GB (Windows) and 7.1 GB (Linux) with Whisper loaded; the system, the
 # engine and the app need about 3.5 GB beside it.
 CPU_RAM_NEED_GB = float(os.environ.get("MIMVOX_CPU_RAM_NEED_GB", "11"))
+# Measured on a 4 GB GTX 1650: synthesis needs more than 3.1 GB, and the card leaves less than that to one process.
+GPU_NEED_GB = float(os.environ.get("MIMVOX_OMNIVOICE_GPU_NEED_GB", "5"))
+TOO_SMALL = (
+    "OmniVoice does not fit on this computer: it needs a graphics card with {gpu:.0f} GB of memory or more, or "
+    "{ram:.0f} GB of RAM to run on the processor. Pick another voice model in the Model menu."
+)
+_small_gpu = [False]
 # Measured on an 8 GB laptop: the first voice-clone prompt after loading took the worker from 3.6 to 6.8 GB in 6 s.
 CPU_PROMPT_GB = float(os.environ.get("MIMVOX_CPU_PROMPT_GB", "3.2"))
 
@@ -130,9 +137,19 @@ def _rss_gb():
         return 0.0
 
 
+def _card_gb():
+    try:
+        return torch.cuda.get_device_properties(0).total_memory / 2**30
+    except Exception:
+        return None
+
+
 def _device():
     want = args.device
     if want == "cuda" and not torch.cuda.is_available():
+        want = "cpu"
+    if want == "cuda" and (_card_gb() or GPU_NEED_GB) < GPU_NEED_GB - 0.5:
+        _small_gpu[0] = True
         want = "cpu"
     if want == "mps" and not (getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()):
         want = "cpu"
@@ -421,6 +438,8 @@ def _check_ram(grow_gb=0.0):
         return
     model = _state["model"]
     too_small = kit.ram_too_small(CPU_RAM_NEED_GB)
+    if too_small and _small_gpu[0]:
+        too_small = TOO_SMALL.format(gpu=GPU_NEED_GB, ram=CPU_RAM_NEED_GB + 1)
     msg = too_small
     if not msg and model is not None:
         msg = kit.ram_short([(p.data_ptr(), p.numel() * p.element_size()) for p in model.parameters()])

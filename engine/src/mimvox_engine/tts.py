@@ -44,13 +44,13 @@ _SETTLED: asyncio.Event | None = None  # set while no model is "loading"
 
 def speech_status() -> str:
     own = OMNIVOICE.status()
-    if own != "missing":
+    if own not in ("missing", "no_memory"):
         return own
     others = {b.status() for b in backends.selectable() if b is not OMNIVOICE}
     for state in ("ready", "idle", "loading", "paused"):
         if state in others:
             return "ready" if state == "idle" else state
-    return "missing"
+    return own
 
 
 def models_status() -> dict[str, str]:
@@ -327,9 +327,11 @@ async def load_models(ctx: Context) -> None:
         log.info("model loading stopped: the engine is shutting down")
         return
     tts_state = "ready" if "tts" not in errors else "no_memory" if OMNIVOICE.status() == "no_memory" else "missing"
+    if tts_state == "no_memory" and speech_status() == "ready":  # another model speaks while OmniVoice cannot
+        tts_state = "ready"
     if OMNIVOICE.status() == "missing" and speech_status() == "missing" and "tts" not in errors:
         errors["tts"] = "no voice-cloning model is installed; run setup"
-    if tts_state == "ready" and OMNIVOICE.status() != "missing" and not OMNIVOICE.on_cpu():
+    if tts_state == "ready" and OMNIVOICE.available() and not OMNIVOICE.on_cpu():
         await _warm_up(data)
     if aio.closing():
         return

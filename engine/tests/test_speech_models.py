@@ -371,3 +371,22 @@ def test_a_worker_short_of_vram_tries_once_more_with_the_last_free_memory(monkey
     w._run_op({"id": 2, "op": "synth"})
     assert json.loads(out.getvalue())["code"] == "no_vram"
     assert tries == [1]
+
+
+def test_an_omnivoice_that_does_not_fit_leaves_the_speech_to_another_model(tmp_path, monkeypatch):
+    from mimvox_engine.backends.omnivoice import OMNIVOICE
+
+    monkeypatch.setattr(OMNIVOICE, "_status", "no_memory")
+    monkeypatch.setattr(OMNIVOICE, "_no_memory", "OmniVoice does not fit on this computer.")
+    assert not OMNIVOICE.available()
+    assert tts.speech_status() == "no_memory"
+    with pytest.raises(EngineError) as e:
+        tts.check_speech_ready()
+    assert e.value.code == "no_memory"
+    probe(install(tmp_path, "chatterbox"))
+    assert tts.speech_status() == "ready"
+    tts.check_speech_ready()
+    assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
+    with pytest.raises(EngineError) as e:
+        OMNIVOICE._ready_for("en")
+    assert e.value.code == "no_memory" and "does not fit" in e.value.message
