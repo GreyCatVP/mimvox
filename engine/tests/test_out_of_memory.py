@@ -272,3 +272,11 @@ def test_windows_is_short_when_the_canary_is_slow_to_touch(monkeypatch):
     assert not memguard._short()
     monkeypatch.setattr(memguard, "_canary_s", lambda: 2.0)
     assert memguard._short()
+
+
+def test_windows_counts_only_the_worker_the_watcher_stopped(monkeypatch):
+    monkeypatch.setattr(memguard, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(memguard, "peak_gb", lambda: None)
+    monkeypatch.setitem(memguard._job, "kills", 1)
+    assert memguard.ran_out(0, memguard.WIN_KILL_CODE)
+    assert not memguard.ran_out(0, 0)

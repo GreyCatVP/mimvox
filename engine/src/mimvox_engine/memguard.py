@@ -120,7 +120,7 @@ def ran_out(since: int, code: int | None) -> bool:
             return False
         return _stops() > since if "cgroup" in _job else True
     if sys.platform == "win32":
-        if _stops() > since:
+        if code is not None and code & 0xFFFFFFFF == WIN_KILL_CODE and _stops() > since:
             return True
         peak = peak_gb()
         return (
