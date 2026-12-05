@@ -1,9 +1,9 @@
 """Host memory guard. Mimvox does not decide how much memory there is or how much a model needs: the operating system
-says when memory runs short (Linux: the kernel's pressure stall information; Windows: its low-memory notification), and
-when it does while Mimvox's workers are growing, the largest worker is stopped and reported as out of memory.
-
-Backstops the kernel enforces: on Linux a systemd scope without swap for the engine and its workers; on Windows a Job
-Object capped at the commit the other programs leave (under WDDM GPU memory is charged to commit too).
+does. Linux: while the kernel's pressure stall information says tasks wait for memory and Mimvox's workers grow, the
+largest worker is stopped and reported as out of memory; a systemd scope without swap is the kernel's backstop.
+Windows: a Job Object caps the engine and its workers at the commit the other programs leave (under WDDM GPU memory is
+charged to commit too). Its low-memory notification is no use here: it fires on ordinary paging (measured on an 8 GB
+laptop, where Chatterbox and Whisper still finished at that point).
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ WATCH_S = 0.2
 # Share of the last second in which some task waited for memory (PSI). Measured on Debian with 13 GB: a normal 5 GB
 # model load peaked at 0.12, a real shortage stayed at 0.7-0.9 while 5.5 GB went to swap.
 STALL_WINDOW_S, STALL_SHARE = 1.0, 0.3
-WIN_KILL_CODE = 0xC0000017  # STATUS_NO_MEMORY
 LINUX_OOM_SCORE_ADJ = 500  # raising it needs no privileges
 SCOPED = "MIMVOX_MEMORY_SCOPE"
 # Exit codes of a Windows process whose allocation failed in native code (measured: VoxCPM2 under the job cap).
@@ -37,6 +36,7 @@ WIN_ALLOC_CRASH = {0xC0000005, 0xC0000017, 0xC0000409}
 _job: dict[str, object] = {"kills": 0}
 _wake = threading.Event()
 _psi: collections.deque[tuple[float, int]] = collections.deque()
+_stopped: set[int] = set()  # stopped by the watcher and not gone yet
 
 
 def enter_scope() -> None:
@@ -62,9 +62,7 @@ def setup() -> None:
             _setup_windows()
         elif sys.platform.startswith("linux"):
             _setup_linux()
-        else:
-            return
-        threading.Thread(target=_watch, name="memory-watch", daemon=True).start()
+            threading.Thread(target=_watch, name="memory-watch", daemon=True).start()
     except Exception:
         log.exception("could not set up the memory guard")
 
@@ -113,8 +111,6 @@ def ran_out(since: int, code: int | None) -> bool:
             return False
         return _stops() > since if "cgroup" in _job else True
     if sys.platform == "win32":
-        if _stops() > since:
-            return True
         peak = peak_gb()
         return (
             "limit" in _job
@@ -139,17 +135,18 @@ def _watch() -> None:
     while True:
         _wake.clear()
         pids = _children()
+        _stopped.intersection_update(pids)
         if not pids:
             _wake.wait()
             continue
         try:
-            sizes = {p: _size(p) for p in pids}
+            sizes = {p: _size(p) for p in pids if p not in _stopped}
             ours = sum(sizes.values())
-            _job["peak_rss"] = max(ours, int(_job.get("peak_rss", 0)))
-            if over(ours, int(_job.get("base", ours)), _short()):
+            if sizes and over(ours, int(_job.get("base", ours)), _stall() >= STALL_SHARE):
                 pid = max(sizes, key=lambda p: sizes[p])
                 _job["kills"] = int(_job["kills"]) + 1
-                _kill(pid)
+                _stopped.add(pid)
+                os.kill(pid, signal.SIGKILL)
                 _job["base"] = ours - sizes[pid]
                 log.warning(
                     "stopped pid %d (%.1f GB) for want of memory: the computer ran short while Mimvox grew to %.1f GB",
@@ -163,9 +160,9 @@ def _watch() -> None:
 
 
 def _children() -> list[int]:
-    """The engine's worker processes (and theirs)."""
-    if sys.platform == "win32":
-        return [p for p in _job_pids() if p != os.getpid()] if "handle" in _job else []
+    """The engine's worker processes (and theirs); Linux only."""
+    if not sys.platform.startswith("linux"):
+        return []
     out, todo = [], [os.getpid()]
     while todo:
         for task in Path(f"/proc/{todo.pop()}/task").glob("*/children"):
@@ -179,9 +176,7 @@ def _children() -> list[int]:
 
 
 def _size(pid: int) -> int:
-    """RAM held by ``pid`` (Linux: resident; Windows: private commit); 0 once it has gone."""
-    if sys.platform == "win32":
-        return _private(pid)
+    """RAM held by ``pid``; 0 once it has gone."""
     try:
         for line in Path(f"/proc/{pid}/status").read_text(encoding="ascii").splitlines():
             if line.startswith("VmRSS:"):
@@ -189,26 +184,6 @@ def _size(pid: int) -> int:
     except OSError:
         pass
     return 0
-
-
-def _kill(pid: int) -> None:
-    if sys.platform != "win32":
-        os.kill(pid, signal.SIGKILL)
-        return
-    k32 = _k32()
-    h = k32.OpenProcess(PROCESS_TERMINATE, False, pid)
-    if h:
-        try:
-            k32.TerminateProcess(h, WIN_KILL_CODE)
-        finally:
-            k32.CloseHandle(h)
-
-
-def _short() -> bool:
-    """The operating system's own sign that memory runs short."""
-    if sys.platform == "win32":
-        return _low_memory()
-    return _stall() >= STALL_SHARE
 
 
 def _stall() -> float:
@@ -302,8 +277,6 @@ JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
-PROCESS_TERMINATE = 0x0001
-LOW_MEMORY_RESOURCE_NOTIFICATION = 0
 
 
 @functools.cache
@@ -325,10 +298,6 @@ def _k32() -> Any:
     k32.OpenProcess.restype = wintypes.HANDLE
     k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
-    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-    k32.CreateMemoryResourceNotification.restype = wintypes.HANDLE
-    k32.CreateMemoryResourceNotification.argtypes = [ctypes.c_int]
-    k32.QueryMemoryResourceNotification.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
     return k32
 
 
@@ -393,14 +362,6 @@ def _disk_free(path: str) -> int:
         return shutil.disk_usage(Path(path).drive + "\\").free
     except OSError:
         return 0
-
-
-def _low_memory() -> bool:
-    ctypes, wintypes, _, _ = _structs()
-    low = wintypes.BOOL(False)
-    if "low" not in _job or not _k32().QueryMemoryResourceNotification(_job["low"], ctypes.byref(low)):
-        return False
-    return bool(low.value)
 
 
 def _job_pids() -> list[int]:
@@ -487,9 +448,6 @@ def _setup_windows() -> None:
     if not k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
         _job.clear()
         raise OSError(ctypes.get_last_error(), "AssignProcessToJobObject failed")
-    low = k32.CreateMemoryResourceNotification(LOW_MEMORY_RESOURCE_NOTIFICATION)
-    if low:
-        _job["low"] = low
     log.info(
         "memory cap for the engine and its workers: %.1f GB (system commit limit %.1f GB, %.1f GB in use at start)",
         limit / 2**30,

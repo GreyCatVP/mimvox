@@ -75,13 +75,13 @@ half loaded: its worker ends and the request fails with `no_memory` and a senten
 card "... the graphics card does not have enough free memory for it (1.5 of the card's 4.0 GB
 were free) ...", without the figures on Windows, where the driver makes a full card look free afterwards; "neither the graphics card nor the RAM ..." when it was moved to the processor and failed there too).
 After that `"auto"` picks the other installed models first, until that model is named in a request again.
-When RAM runs short is the operating system's call, not a figure of Mimvox's: while the system reports memory
-pressure and Mimvox's workers are growing, the engine stops the largest worker and reports it as above. Linux: the
-kernel's pressure stall information (`/proc/pressure/memory`), 30 % or more of the last second with some task waiting
-for memory (a normal model load stays near 10 %, a real shortage at 70-90 %). Windows: the low-memory resource
-notification. Backstops the kernel enforces: on Linux the engine starts itself again in its own systemd scope
-(`systemd-run --user --scope`, no swap, `OOMPolicy=continue`), so its workers never swap and the kernel's OOM killer
-stops only the worker; on Windows a Job Object caps the commit at what other programs leave. `MIMVOX_RAM_LIMIT_GB` sets
+When RAM runs short is the operating system's call, not a figure of Mimvox's. Linux: while the kernel's pressure
+stall information (`/proc/pressure/memory`) shows 30 % or more of the last second with some task waiting for memory (a
+normal model load stays near 10 %, a real shortage at 70-90 %) and Mimvox's workers are growing, the engine stops the
+largest worker and reports it as above; the engine runs in its own systemd scope (`systemd-run --user --scope`, no
+swap, `OOMPolicy=continue`), so its workers never swap and the kernel's OOM killer stops only a worker. Windows: a Job
+Object caps the engine and its workers at the commit limit less what other programs use (its low-memory notification
+fires on ordinary paging: on an 8 GB laptop it would have stopped Chatterbox and Whisper, which finish there). `MIMVOX_RAM_LIMIT_GB` sets
 a hard cap instead (tests). A client that does not know a code
 shows the message. As a last resort a job that crashes without reporting itself emits
 `job.error {"code":"internal","message","detail"?}`.

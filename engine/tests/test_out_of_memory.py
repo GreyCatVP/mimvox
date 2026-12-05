@@ -100,17 +100,14 @@ def test_linux_counts_only_a_kill_the_cgroup_recorded(monkeypatch):
     assert not memguard.ran_out(3, 1)
 
 
-def test_windows_counts_a_crash_at_the_job_cap_or_a_stop_by_the_watcher(monkeypatch):
+def test_windows_counts_a_crash_at_the_job_cap(monkeypatch):
     monkeypatch.setattr(memguard, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setitem(memguard._job, "limit", 10 * 2**30)
-    monkeypatch.setitem(memguard._job, "kills", 0)
     monkeypatch.setattr(memguard, "peak_gb", lambda: 9.9)
     assert memguard.ran_out(0, 3221225477)
     assert not memguard.ran_out(0, 1)
-    monkeypatch.setitem(memguard._job, "kills", 1)
-    assert memguard.ran_out(0, 1)
     monkeypatch.setattr(memguard, "peak_gb", lambda: 6.0)
-    assert not memguard.ran_out(1, 3221225477)
+    assert not memguard.ran_out(0, 3221225477)
 
 
 def test_no_systemd_run_leaves_the_engine_as_it_is(monkeypatch):

@@ -90,13 +90,13 @@ flowchart LR
   driver would otherwise move an overflow into system RAM until the whole system runs out. An op that does not fit
   fails with `no_vram`; the engine asks the idle workers to drop their models, then stops them, and retries
   (`workerproc.make_room`, `stop_idle`); a model that still does not fit moves to the processor. When RAM runs short is
-  the operating system's call (`memguard.py`): a watcher thread stops the largest worker while the system reports
-  memory pressure and Mimvox's workers grow (Linux: 30 % of the last second with some task waiting for memory, from
-  `/proc/pressure/memory`; Windows: the low-memory resource notification). Backstops the kernel enforces: on Linux the
-  engine starts itself again in its own systemd scope with no swap and `OOMPolicy=continue`, so the OOM killer stops
-  only a worker, and the engine reads such a kill from the scope's `memory.events`; on Windows the engine and its
-  workers share one Job Object capped at the commit other programs leave (GPU memory counts against commit under
-  WDDM). A worker stopped for memory, or still out of it after the retries, is ended so nothing stays half loaded, and
+  the operating system's call (`memguard.py`). Linux: a watcher thread stops the largest worker while the kernel
+  reports memory pressure (30 % of the last second with some task waiting for memory, from `/proc/pressure/memory`)
+  and Mimvox's workers grow; the engine starts itself again in its own systemd scope with no swap and
+  `OOMPolicy=continue`, so the OOM killer stops only a worker, and the engine reads such a kill from the scope's
+  `memory.events`. Windows: the engine and its workers share one Job Object capped at the commit limit less what other
+  programs use (GPU memory counts against commit under WDDM); the low-memory notification fires on ordinary paging, so
+  it is not used. A worker stopped for memory, or still out of it after the retries, is ended so nothing stays half loaded, and
   the request fails with `no_memory` and a sentence naming the model and what was short (`workerproc.out_of_memory`).
 - **A persistent engine.** Loading the models is the slow part. The engine starts once with the app and keeps OmniVoice
   and the RVC worker loaded in GPU memory, so each phrase pays only for synthesis (see
