@@ -254,6 +254,8 @@ fn runtime_outdated() -> bool {
     runtime_toml_path().is_file() && required_runtime().is_some_and(|need| installed_runtime() < need)
 }
 
+const MISSING: &str = "Setup finished: the app works without the parts below. Retry installs one of them again.";
+
 fn run_setup_update(s: &mut AppState) {
     super::setuprun::update_runtime(s);
 }
@@ -262,12 +264,15 @@ pub fn runtime_banner(s: &AppState, p: Palette) -> Option<El> {
     use super::components::{Button, glass_card, icon_el, icons, progress_bar};
     use super::setuprun;
     let running = setuprun::running(s);
-    if !(s.onboarding.runtime_outdated || running) || s.screen == Screen::Onboarding {
+    let missing = !running && !s.setup.missing.is_empty();
+    if !(s.onboarding.runtime_outdated || running || missing) || s.screen == Screen::Onboarding {
         return None;
     }
     let (title, detail) = if running {
         let step = setuprun::current(s).map(|st| st.label.clone()).unwrap_or_else(|| "Starting…".into());
         (format!("Updating the runtime: {step}"), setuprun::status_line(s))
+    } else if missing {
+        ("Some parts did not install".to_owned(), MISSING.to_owned())
     } else if let setuprun::Phase::Error(e) = &s.setup.phase {
         ("The setup update stopped".to_owned(), e.clone())
     } else if s.setup.phase == setuprun::Phase::Stopped {
@@ -292,8 +297,13 @@ pub fn runtime_banner(s: &AppState, p: Palette) -> Option<El> {
     if running {
         info = info.child(el().w_full().pt(4.0).child(progress_bar(p, Some(setuprun::progress(s)))));
     }
+    if missing {
+        info = info.children(setuprun::missing_list(s, p).map(|l| l.pt(4.0)));
+    }
     let button = if running {
         Button::new("Cancel").ghost().small().key("runtime-cancel").on_press(setuprun::cancel).build(p)
+    } else if missing {
+        Button::new("Hide").ghost().small().key("runtime-missing-hide").on_press(|s| s.setup.missing.clear()).build(p)
     } else {
         Button::new("Run setup")
             .primary()
@@ -539,6 +549,9 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
             super::setuprun::Phase::Error(e) => card = card.child(kit::notice(p, Tone::Danger, e)),
             super::setuprun::Phase::Stopped => {
                 card = card.child(kit::notice(p, Tone::Neutral, super::setuprun::STOPPED))
+            }
+            super::setuprun::Phase::Finished(true) if !run.missing.is_empty() => {
+                card = card.child(kit::notice(p, Tone::Warning, MISSING)).children(super::setuprun::missing_list(s, *p))
             }
             super::setuprun::Phase::Finished(true) => {
                 card = card.child(kit::notice(p, Tone::Success, "Setup finished."))

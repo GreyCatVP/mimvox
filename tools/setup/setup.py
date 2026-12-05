@@ -341,6 +341,23 @@ COMPONENTS = {
     "cast": CAST_GB,  # Gemma 4 12B and llama.cpp: Book mode reads each character's lines in a man's or woman's voice
 }
 SPEECH_MODELS = ("omnivoice", "voxcpm", "chatterbox")
+STEP_COMPONENTS = {
+    "applio_source": "training",
+    "engine_env": "speech",
+    "omnivoice": "omnivoice",
+    "whisper": "speech",
+    "speech_models": "translation",
+    "better_translation": "better_translation",
+    "separation": "music_removal",
+    "cast_runtime": "cast",
+    "cast_model": "cast",
+    "zero_shot_vc": "native_accent",
+    "holos_env": "ukrainian",
+    "holos_models": "ukrainian",
+    "applio_env": "training",
+    "applio_models": "training",
+    **{f"{name}_{part}": name for name in CLONE_MODELS for part in ("env", "models")},
+}
 # Portable ffmpeg for Windows when Applio (which brings one) is not installed.
 FFMPEG_WINDOWS_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-{}-gpl.zip"
 UV_HTTP_TIMEOUT = "600"
@@ -3105,6 +3122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # This process's own temporary files (downloaded archives) go there too.
     tempfile.tempdir = str(setup.temp_dir())
     failed: list[str] = []
+    broken: dict[str, str] = {}
     models = not args.skip_models
     has = setup.components.__contains__
     better = models and has("better_translation")
@@ -3163,6 +3181,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (SetupError, OSError) as error:
             say(f"Failed: {error}")
             failed.append(str(error))
+            broken.setdefault(STEP_COMPONENTS.get(step_id, step_id), str(error))
             event(event="step", id=step_id, state="fail", message=str(error))
             return False
         finally:
@@ -3220,13 +3239,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         if training and not applio_cloned:
             skipped("applio_env")
         skipped("applio_models")
-    attempt("runtime_toml", setup.write_runtime_toml)
+    chosen_models = [name for name in SPEECH_MODELS if has(name)]
+    core_failed = "speech" in broken or all(name in broken for name in chosen_models)
+    missing = {} if core_failed else {name: why for name, why in broken.items() if name in COMPONENTS}
+    setup.components -= set(missing)
+    if core_failed:
+        skipped("runtime_toml")
+    else:
+        attempt("runtime_toml", setup.write_runtime_toml)
     if not failed:
         setup.remove_unused_pythons()
         setup.offer_legacy_removal(args.remove_indextts)
     if args.skip_models:
         warn("--skip-models: no model files were downloaded; run setup again without it before using the app.")
 
+    if missing and missing == broken:
+        say("Setup finished without these optional parts; the app works without them:")
+        for name, why in missing.items():
+            say(f"  - {name}: {why} (setup --add {name} tries it again)")
+        event(event="done", ok=True, missing=[{"id": name, "message": why} for name, why in missing.items()])
+        if not GUI:
+            for line in setup.ready_lines():
+                say(line)
+        return 1
     if failed:
         say(f"Setup finished with {len(failed)} step(s) failed; fix them and run it again (it resumes):")
         for line in failed:

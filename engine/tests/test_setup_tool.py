@@ -613,3 +613,86 @@ def test_rmtree_skips_a_missing_path_and_leaves_a_links_target(tmp_path):
     assert (target.stat().st_mode & 0o777) != 0o700 or os.name == "nt"
     setup._rmtree(target)
     assert not target.exists()
+
+
+@pytest.fixture
+def run_steps(tmp_path, monkeypatch):
+    """``main`` with every step stubbed: the engine step makes its interpreter, the steps named fail."""
+    monkeypatch.setattr(setup, "location_file", lambda plat: tmp_path / "config" / "location.toml")
+    monkeypatch.setattr(setup, "GUI", True)
+    s = make(tmp_path / "data")
+    monkeypatch.setattr(setup, "build_setup", lambda args: s)
+    monkeypatch.setattr(setup.Setup, "detect", lambda self: None)
+    monkeypatch.setattr(setup.Setup, "confirm", lambda self: None)
+    monkeypatch.setattr(setup.StepMeter, "stop", lambda self: 0.0)
+    monkeypatch.setattr(setup.Setup, "remove_unused_pythons", lambda self: None)
+
+    def run(components, failing):
+        def step(name):
+            def go(self, *args):
+                if name in failing:
+                    raise setup.SetupError(f"{name} broke")
+                if name == "engine_env":
+                    self.engine_python().parent.mkdir(parents=True, exist_ok=True)
+                    self.engine_python().write_bytes(b"")
+                if name == "clone_env":
+                    self.clone_python(args[0]).parent.mkdir(parents=True, exist_ok=True)
+                    self.clone_python(args[0]).write_bytes(b"")
+
+            return go
+
+        for name in (
+            "toolchains",
+            "engine_env",
+            "omnivoice_models",
+            "whisper_model",
+            "cast_runtime",
+            "cast_model",
+            "holos_env",
+            "holos_models_step",
+            "clone_env",
+            "clone_models_step",
+        ):
+            monkeypatch.setattr(setup.Setup, name, step(name))
+        return setup.main(["--gui", "--components", components])
+
+    return s, run
+
+
+def done_event(out):
+    return next(json.loads(line[9:]) for line in out.splitlines() if line.startswith("@@mimvox ") and '"done"' in line)
+
+
+def test_a_failed_optional_part_leaves_it_out_of_runtime_toml(run_steps, capsys):
+    s, run = run_steps
+    assert run("omnivoice,cast,ukrainian", {"cast_runtime"}) == 1
+    done = done_event(capsys.readouterr().out)
+    assert done == {"event": "done", "ok": True, "missing": [{"id": "cast", "message": "cast_runtime broke"}]}
+    text = s.runtime_toml.read_text(encoding="utf-8")
+    assert 'components = ["speech", "omnivoice", "ukrainian"]' in text
+
+
+def test_a_failed_speech_model_is_optional_while_another_installs(run_steps, capsys):
+    s, run = run_steps
+    run("omnivoice,voxcpm", {"omnivoice_models"})
+    assert done_event(capsys.readouterr().out)["missing"] == [{"id": "omnivoice", "message": "omnivoice_models broke"}]
+    text = s.runtime_toml.read_text(encoding="utf-8")
+    assert 'components = ["speech", "voxcpm"]' in text
+    assert "omnivoice_model" not in text
+
+
+@pytest.mark.parametrize(
+    ("components", "failing"),
+    [
+        ("omnivoice,cast", {"whisper_model"}),
+        ("omnivoice,cast", {"engine_env"}),
+        ("omnivoice,voxcpm", {"omnivoice_models", "clone_env"}),
+    ],
+)
+def test_a_failed_core_part_fails_setup_without_runtime_toml(run_steps, capsys, components, failing):
+    s, run = run_steps
+    assert run(components, failing) == 1
+    done = done_event(capsys.readouterr().out)
+    assert done["ok"] is False
+    assert "missing" not in done
+    assert not s.runtime_toml.exists()

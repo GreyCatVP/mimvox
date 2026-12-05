@@ -63,6 +63,8 @@ pub struct SetupRunState {
     pub adding: Option<String>,
     pub removing: Option<String>,
     pub left_out: Vec<String>,
+    /// Optional components that did not install, with setup's reason; the app works without them.
+    pub missing: Vec<(String, String)>,
 }
 
 /// Must match setup.py's COMPONENTS, sizes included.
@@ -252,10 +254,14 @@ pub fn update_runtime(s: &mut AppState) {
 
 pub fn install(s: &mut AppState, id: &str) {
     let dir = super::onboarding::data_dir().display().to_string();
-    let mut args = base_args(&dir);
+    start_with(s, install_args(&dir, id), Some(id.to_owned()), &dir);
+}
+
+fn install_args(data_dir: &str, id: &str) -> Vec<OsString> {
+    let mut args = base_args(data_dir);
     args.push("--add".into());
     args.push(id.into());
-    start_with(s, args, Some(id.to_owned()), &dir);
+    args
 }
 
 pub fn remove(s: &mut AppState, id: &str) {
@@ -291,8 +297,15 @@ fn start_with(s: &mut AppState, args: Vec<OsString>, adding: Option<String>, dat
         s.shell.engine = super::shell::EngineStatus::Stopped { code: None, detail: "Stopped while setup runs.".into() };
     }
     let left_out = std::mem::take(&mut s.setup.left_out);
-    s.setup =
-        SetupRunState { phase: Phase::Running, show_log: s.setup.show_log, adding, left_out, ..Default::default() };
+    let missing = std::mem::take(&mut s.setup.missing);
+    s.setup = SetupRunState {
+        phase: Phase::Running,
+        show_log: s.setup.show_log,
+        adding,
+        left_out,
+        missing,
+        ..Default::default()
+    };
     let cache = PathBuf::from(data_dir.trim()).join("cache").join("uv");
     let spawned = command(&args).and_then(|mut c| {
         if !data_dir.trim().is_empty() {
@@ -480,7 +493,21 @@ fn on_event(s: &mut AppState, v: &Value) {
                 step.written = v.get("gb").and_then(Value::as_f64).map(|g| g as f32);
             }
         }
-        Some("done") => s.setup.phase = Phase::Finished(v.get("ok").and_then(Value::as_bool).unwrap_or(false)),
+        Some("done") => {
+            s.setup.phase = Phase::Finished(v.get("ok").and_then(Value::as_bool).unwrap_or(false));
+            match (&s.setup.adding, &s.setup.removing) {
+                (Some(id), _) => s.setup.missing.retain(|(m, _)| m != id),
+                (None, Some(_)) => {}
+                (None, None) => s.setup.missing.clear(),
+            }
+            for m in v.get("missing").and_then(Value::as_array).into_iter().flatten() {
+                let id = m.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                let why = m.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
+                if component(&id).is_some() && !s.setup.missing.iter().any(|(x, _)| *x == id) {
+                    s.setup.missing.push((id, why));
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -514,7 +541,7 @@ fn on_exit(s: &mut AppState, code: Option<i32>, signal: Option<i32>) {
         super::shell::restart_engine(s);
     }
     if ok {
-        if let Some(c) = s.setup.adding.as_deref().and_then(component) {
+        if let Some(c) = s.setup.adding.as_deref().and_then(component).filter(|c| !is_missing(s, c.id)) {
             super::shell::toast(s, Tone::Success, format!("{} is installed.", c.label));
         }
         if let Some(c) = s.setup.removing.as_deref().and_then(component) {
@@ -837,7 +864,8 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
         Some(Button::new("Cancel").ghost().small().key(format!("install-{id}-cancel")).on_press(cancel).build(p))
     } else {
         let stopped = this && s.setup.phase == Phase::Stopped;
-        let failed = this && matches!(s.setup.phase, Phase::Error(_) | Phase::Finished(false));
+        let missing = s.setup.missing.iter().find(|(m, _)| m == id).map(|(_, why)| why.clone());
+        let failed = missing.is_some() || this && matches!(s.setup.phase, Phase::Error(_) | Phase::Finished(false));
         info = info.child(text(format!("{} is not installed", c.label)).font(ty::LABEL).color(p.text)).child(
             text(format!(
                 "{}{} About {:.1} GB; it installs in the background, and the engine restarts when it is done.",
@@ -850,8 +878,9 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
             .wrap(),
         );
         if failed {
-            let why = match &s.setup.phase {
-                Phase::Error(e) => e.clone(),
+            let why = match (missing, &s.setup.phase) {
+                (Some(why), _) => why,
+                (None, Phase::Error(e)) => e.clone(),
                 _ => s.setup.steps.iter().find_map(|st| st.message.clone()).unwrap_or_else(|| "A step failed.".into()),
             };
             info = info.child(text(format!("The last attempt stopped: {why}")).font(ty::CAPTION).color(p.bad).wrap());
@@ -945,6 +974,45 @@ pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: O
                 .on_press(move |s| install(s, &id_owned))
                 .build(p)
         }))
+}
+
+pub fn is_missing(s: &AppState, id: &str) -> bool {
+    s.setup.missing.iter().any(|(m, _)| m == id)
+}
+
+pub fn missing_line(id: &str, why: &str) -> String {
+    format!("{} did not install: {why}", component(id).map_or(id, |c| c.label))
+}
+
+/// One line per optional component that did not install, each with a Retry that installs just that one.
+pub fn missing_list(s: &AppState, p: Palette) -> Option<El> {
+    use super::components::Button;
+    if s.setup.missing.is_empty() {
+        return None;
+    }
+    let mut list = col().key("setup-missing").w_full().gap(6.0);
+    for (id, why) in &s.setup.missing {
+        let id_owned = id.clone();
+        list = list.child(
+            row()
+                .key(format!("missing-{id}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text(missing_line(id, why)).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).wrap())
+                .child(
+                    Button::new("Retry")
+                        .ghost()
+                        .small()
+                        .icon(&icons::REFRESH)
+                        .key(format!("missing-{id}-retry"))
+                        .disabled(running(s))
+                        .on_press(move |s| install(s, &id_owned))
+                        .build(p),
+                ),
+        );
+    }
+    Some(list)
 }
 
 #[cfg(test)]
@@ -1060,5 +1128,31 @@ mod tests {
             "Fetching 13 files:   0%|  | 0/13Warning: You are sending unauthenticated requests to the HF Hub.".into(),
         );
         assert_eq!(s.setup.log.back().map(String::as_str), Some("Fetching 13 files: 0% · 0/13"));
+    }
+
+    #[test]
+    fn a_part_that_did_not_install_gets_a_line_and_a_retry_of_just_that_part() {
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        let missing = serde_json::json!([
+            {"id": "cast", "message": "llama-server is missing from llama.zip."},
+            {"id": "ukrainian", "message": "uv pip install failed (exit 1)."},
+        ]);
+        feed(&mut s, serde_json::json!({"event": "done", "ok": true, "missing": missing}));
+        assert!(s.setup.phase == Phase::Finished(true));
+        let lines: Vec<String> = s.setup.missing.iter().map(|(id, why)| missing_line(id, why)).collect();
+        assert_eq!(
+            lines,
+            [
+                "Character voices did not install: llama-server is missing from llama.zip.",
+                "Ukrainian speech did not install: uv pip install failed (exit 1).",
+            ]
+        );
+        assert_eq!(install_args("/data", "cast"), ["--gui", "--data-dir", "/data", "--add", "cast"]);
+
+        s.setup.phase = Phase::Running;
+        s.setup.adding = Some("cast".into());
+        feed(&mut s, serde_json::json!({"event": "done", "ok": true}));
+        assert_eq!(s.setup.missing.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["ukrainian"]);
     }
 }
