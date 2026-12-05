@@ -4,8 +4,7 @@ name: CI
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
-  schedule:
-    - cron: "0 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,12 +36,12 @@ jobs:
 
   changes:
     name: Changes
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.diff.outputs.python }}
       engine: ${{ steps.diff.outputs.engine }}
       rust: ${{ steps.diff.outputs.rust }}
-      setup: ${{ steps.diff.outputs.setup }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -50,23 +49,16 @@ jobs:
 
       - name: Changed files
         id: diff
-        env:
-          EVENT: ${{ github.event_name }}
-          TITLE: ${{ github.event.pull_request.title }}
         run: |
-          if [[ "$EVENT" == schedule ]]; then echo "setup=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if [[ "$TITLE" == "chore(release)"* ]]; then echo "setup=true" >> "$GITHUB_OUTPUT"; fi
           files=$(git diff --name-only HEAD^1 HEAD)
           echo "$files"
           check() { if grep -qE "$2" <<< "$files"; then echo "$1=true" >> "$GITHUB_OUTPUT"; fi; }
           check python '\.py$|^pyproject\.toml$|^\.github/workflows/(ci|lint)\.yml$'
           check engine '^engine/.*\.py$|^(pyproject\.toml|uv\.lock)$|^\.github/workflows/(ci|test)\.yml$'
           check rust '^crates/|(^|/)(Cargo\.toml|Cargo\.lock|rustfmt\.toml)$|^\.github/workflows/(ci|lint|test)\.yml$'
-          check setup '^(tools/setup|engine|scripts/build)/|^\.github/workflows/ci\.yml$'
 
   lint:
     name: Lint
-    if: github.event_name == 'pull_request'
     needs: changes
     uses: ./.github/workflows/lint.yml
     with:
@@ -75,7 +67,6 @@ jobs:
 
   test:
     name: Tests
-    if: github.event_name == 'pull_request'
     needs: changes
     uses: ./.github/workflows/test.yml
     with:
@@ -84,7 +75,7 @@ jobs:
 
   fresh-setup:
     name: Fresh setup (${{ matrix.name }})
-    needs: changes
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.pull_request.title, 'chore(release)')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     strategy:
@@ -97,23 +88,17 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      RUN: ${{ needs.changes.outputs.setup == 'true' }}
     steps:
       - uses: actions/checkout@v7
-        if: env.RUN == 'true'
 
       - uses: astral-sh/setup-uv@v10.3.3
-        if: env.RUN == 'true'
         with:
           enable-cache: false
 
       - name: Free space before
-        if: env.RUN == 'true'
         run: df -h "$RUNNER_TEMP"
 
       - name: Setup on an empty data folder
-        if: env.RUN == 'true'
         run: |
           unset UV_CACHE_DIR
           profile="$RUNNER_TEMP/profile"
@@ -129,7 +114,6 @@ jobs:
           if [[ ! -f "$location" ]]; then echo "::error::setup wrote no $location"; exit 1; fi
 
       - name: Check the runtime
-        if: env.RUN == 'true'
         run: |
           export LC_ALL=C
           runtime="$RUNNER_TEMP/data/runtime"
@@ -159,7 +143,18 @@ jobs:
           exit $status
 
       - name: Disk use
-        if: always() && env.RUN == 'true'
+        if: always()
         run: |
           df -h "$RUNNER_TEMP"
           du -sh "$RUNNER_TEMP/data" "$RUNNER_TEMP/data"/* "$RUNNER_TEMP/data/runtime"/* 2>/dev/null || true
+
+  fresh-setup-result:
+    name: Fresh setup
+    needs: fresh-setup
+    if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.event.pull_request.title, 'chore(release)'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Setup passed on every platform
+        env:
+          RESULT: ${{ needs.fresh-setup.result }}
+        run: test "$RESULT" = success

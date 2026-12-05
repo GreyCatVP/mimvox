@@ -32,7 +32,10 @@ Opening a pull request means you agree to these terms.
 
 ## Checks
 
-Pull requests run one workflow, `.github/workflows/ci.yml`: the title check, the linters (`.github/workflows/lint.yml`) and the tests (`.github/workflows/test.yml`). Editing the title or text runs every check again; run the linters and tests locally before pushing:
+Pull requests run one workflow, `.github/workflows/ci.yml`: the title check, the linters (`.github/workflows/lint.yml`) and the tests (`.github/workflows/test.yml`). Editing the title or text runs every check again. A release pull request (`chore(release): ...`) also runs
+**Fresh setup**: `tools/setup/setup.py` on an empty data folder on Windows, Linux and macOS, without models, then a
+check of each environment against `tools/setup/locks`; it must pass before the release is merged. Start it on any
+branch with `gh workflow run ci.yml --ref <branch>`. Run the linters and tests locally before pushing:
 
 ```
 uvx ruff@0.17.5 format --check . && uvx ruff@0.17.5 check .

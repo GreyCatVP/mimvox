@@ -13,9 +13,9 @@
   leaves the book without them.
 * **Setup finishes again with Character voices:** a first install with them (on by default with a GPU of 10 GB or a
   Mac) stopped at "Character voices: runtime" with a FileNotFoundError, and so did adding them in Settings > Modules.
-* **Setup is tested on clean machines:** pull requests that change setup or the engine, release pull requests and a
-  nightly run install the whole runtime on an empty folder on Windows, Linux and macOS, check every environment
-  against its lock file and import each speech model.
+* **Every release is set up on clean machines first:** a release pull request installs the whole runtime on an empty
+  folder on Windows, Linux and macOS, checks every environment against its lock file and imports each speech model;
+  if that fails, the release is not merged.
 * **Release pages start with a download table:** the Windows, Linux and macOS installers, each a direct link, above
   the notes. The Updates window leaves the table out and shows a release's warning as plain text.
 
