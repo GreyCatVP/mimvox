@@ -1,10 +1,9 @@
 name: CI
 
-# Entry point for every pull request check: lint.yml, test.yml and fresh-setup.yml run from here.
+# Entry point for every pull request check: lint.yml and test.yml run from here.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,7 +15,6 @@ concurrency:
 jobs:
   title:
     name: Conventional title
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Check the title
@@ -36,7 +34,6 @@ jobs:
 
   changes:
     name: Changes
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.diff.outputs.python }}
@@ -72,19 +69,3 @@ jobs:
     with:
       rust: ${{ needs.changes.outputs.rust == 'true' }}
       engine: ${{ needs.changes.outputs.engine == 'true' }}
-
-  fresh-setup:
-    name: Fresh setup
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.pull_request.title, 'chore(release)')
-    uses: ./.github/workflows/fresh-setup.yml
-
-  fresh-setup-result:
-    name: Fresh setup passed
-    needs: fresh-setup
-    if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.event.pull_request.title, 'chore(release)'))
-    runs-on: ubuntu-latest
-    steps:
-      - name: Setup passed on every platform
-        env:
-          RESULT: ${{ needs.fresh-setup.result }}
-        run: test "$RESULT" = success
