@@ -25,6 +25,7 @@ class TtsBackend(abc.ABC):
     label: str = "?"
     languages: frozenset[str] = frozenset()
     designs: bool = False
+    ran_short = False  # ran out of memory: Auto tries the other models first until it is named again
 
     @abc.abstractmethod
     async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
@@ -90,10 +91,8 @@ def selectable() -> list[TtsBackend]:
 
 def for_language(lang: str, skip: tuple[str, ...] = ()) -> TtsBackend | None:
     lang = (lang or "").lower()
-    for b in all_backends():
-        if b.name not in skip and lang in b.languages and b.available():
-            return b
-    return None
+    found = [b for b in all_backends() if b.name not in skip and lang in b.languages and b.available()]
+    return next((b for b in found if not b.ran_short), found[0] if found else None)
 
 
 def languages() -> set[str]:

@@ -1,4 +1,5 @@
-"""Host memory guard: a Windows Job Object caps the commit of the engine and its workers; Linux raises the OOM score.
+"""Host memory guard: a Windows Job Object caps the commit of the engine and its workers; on Linux a systemd scope caps
+their RAM, without swap, so a model that does not fit is stopped alone instead of slowing the computer down.
 
 Under WDDM every GPU allocation is charged to commit too (measured: 2 GB of VRAM commits 3.6 GB), so the cap comes
 from the system commit limit, not from the RAM.
@@ -9,6 +10,9 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import shutil
+import signal
+import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -20,8 +24,27 @@ RESERVE_SHARE = 0.03
 RESERVE_MIN_GB = 1.5
 LOW_CAP_GB = 12.0
 LINUX_OOM_SCORE_ADJ = 500  # raising it needs no privileges
+SCOPED = "MIMVOX_MEMORY_SCOPE"
+# Exit codes of a Windows process whose allocation failed in native code (measured: VoxCPM2 under the job cap).
+WIN_ALLOC_CRASH = {0xC0000005, 0xC0000017, 0xC0000409}
 
 _job: dict[str, object] = {}
+
+
+def enter_scope() -> None:
+    """Linux: run the engine again inside its own systemd scope, before anything else starts (the pipes are kept)."""
+    if not sys.platform.startswith("linux") or os.environ.get(SCOPED):
+        return
+    run = shutil.which("systemd-run")
+    if run is None:
+        return
+    base = [run, "--user", "--scope", "--quiet", "--collect"]
+    try:
+        subprocess.run([*base, "true"], check=True, timeout=15, capture_output=True, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return
+    argv = [*base, "-p", "MemorySwapMax=0", "-p", "OOMPolicy=continue", "--", sys.executable, *sys.orig_argv[1:]]
+    os.execve(run, argv, {**os.environ, SCOPED: "1"})  # noqa: S606
 
 
 def setup() -> None:
@@ -36,6 +59,9 @@ def setup() -> None:
 
 
 def refresh() -> None:
+    if "cgroup" in _job:
+        _refresh_linux()
+        return
     if "handle" not in _job or os.environ.get("MIMVOX_RAM_LIMIT_GB"):
         return
     try:
@@ -58,6 +84,33 @@ def refresh() -> None:
 def peak_gb() -> float | None:
     info = _query()
     return None if info is None else info.PeakJobMemoryUsed / 2**30
+
+
+def cap_gb() -> float | None:
+    """The memory Mimvox may use now, or None without a cap."""
+    return float(_job["limit"]) / 2**30 if "limit" in _job else None
+
+
+def mark() -> int:
+    """Taken when a worker starts; ``ran_out`` compares against it."""
+    if "cgroup" in _job:
+        return _oom_kills()
+    peak = peak_gb()
+    return 0 if peak is None else int(peak * 2**30)
+
+
+def ran_out(since: int, code: int | None) -> bool:
+    """Whether a worker that exited with ``code`` was stopped for want of memory."""
+    if sys.platform.startswith("linux"):
+        if code != -signal.SIGKILL:
+            return False
+        return _oom_kills() > since if "cgroup" in _job else True
+    if sys.platform == "win32" and "limit" in _job:
+        peak = peak_gb()
+        if peak is None or peak * 2**30 < 0.97 * float(_job["limit"]):
+            return False
+        return peak * 2**30 > since or (code is not None and code & 0xFFFFFFFF in WIN_ALLOC_CRASH)
+    return False
 
 
 def report(when: str) -> None:
@@ -335,7 +388,68 @@ def _query() -> Any:
         return None
 
 
+def _own_cgroup() -> Path | None:
+    for line in Path("/proc/self/cgroup").read_text(encoding="ascii").splitlines():
+        if line.startswith("0::"):
+            path = Path("/sys/fs/cgroup") / line[3:].lstrip("/")
+            return path if path.name.startswith("run-") and (path / "memory.max").is_file() else None
+    return None
+
+
+def _meminfo() -> dict[str, int]:
+    out = {}
+    for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+        key, _, rest = line.partition(":")
+        out[key] = int(rest.split()[0]) * 1024
+    return out
+
+
+def _anon(cgroup: Path) -> int:
+    for line in (cgroup / "memory.stat").read_text(encoding="ascii").splitlines():
+        if line.startswith("anon "):
+            return int(line.split()[1])
+    return 0
+
+
+def _oom_kills() -> int:
+    try:
+        for line in (Path(str(_job["cgroup"])) / "memory.events").read_text(encoding="ascii").splitlines():
+            if line.startswith("oom_kill "):
+                return int(line.split()[1])
+    except OSError:
+        pass
+    return 0
+
+
+def _refresh_linux() -> None:
+    try:
+        cgroup = Path(str(_job["cgroup"]))
+        info = _meminfo()
+        total = info["MemTotal"]
+        others = max(0, total - info["MemAvailable"] - _anon(cgroup))
+        limit = _limit_bytes(total, others)
+        if limit != _job.get("limit"):
+            (cgroup / "memory.max").write_text(str(limit), encoding="ascii")
+            old = int(_job.get("limit") or 0)
+            _job["limit"] = limit
+            if abs(limit - old) >= 2**30:
+                log.info(
+                    "memory cap now %.1f GB (other programs use %.1f GB of the %.1f GB of RAM)",
+                    limit / 2**30,
+                    others / 2**30,
+                    total / 2**30,
+                )
+    except Exception:
+        log.debug("could not refresh the memory cap", exc_info=True)
+
+
 def _setup_linux() -> None:
+    cgroup = _own_cgroup() if os.environ.get(SCOPED) else None
+    if cgroup is not None:
+        _job["cgroup"] = str(cgroup)
+        _refresh_linux()
+    else:
+        log.warning("no systemd scope for the engine: its memory is not capped")
     path = Path("/proc/self/oom_score_adj")
     current = int(path.read_text(encoding="ascii").strip() or 0)
     if current >= LINUX_OOM_SCORE_ADJ:

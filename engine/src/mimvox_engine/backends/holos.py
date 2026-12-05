@@ -141,9 +141,18 @@ class HolosBackend(TtsBackend):
         self._client, self._cpu = None, True
         self._warm.clear()
         client = self._ensure_client(self._runtime)
-        if op != "load":
-            self.last_load = await client.call("load", {}, timeout=LOAD_TIMEOUT_S)
-        return await client.call(op, params, timeout=None)
+        try:
+            if op != "load":
+                self.last_load = await client.call("load", {}, timeout=LOAD_TIMEOUT_S)
+            return await client.call(op, params, timeout=None)
+        except WorkerError as exc:
+            if exc.code != "no_memory" or exc.permanent:
+                raise
+            raise WorkerError(
+                "no_memory",
+                "Ukrainian speech (HolosTTS) cannot run now: neither the graphics card nor the RAM has enough free "
+                "memory for it. Close other programs, or pick another model.",
+            ) from exc
 
     async def release(self) -> None:
         if self._status in {"ready", "loading", "idle"}:

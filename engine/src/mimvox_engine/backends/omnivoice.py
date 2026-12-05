@@ -226,7 +226,7 @@ class OmniVoiceBackend(TtsBackend):
         try:
             self.last_load = await client.call("load", timeout=LOAD_TIMEOUT_S)
         except WorkerError as exc:
-            if exc.code == "no_memory" and exc.permanent:  # no usable GPU after all, and too little RAM for the CPU
+            if exc.code in ("no_memory", "no_vram"):
                 self._refuse(exc.message)
                 await client.stop()
                 return
@@ -285,6 +285,7 @@ class OmniVoiceBackend(TtsBackend):
             raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
             self._forget_on_refusal(exc)
+            self.ran_short = exc.code in ("no_memory", "no_vram")
             raise exc.engine_error("OmniVoice could not make the speech.") from exc
         except WorkerDied as exc:
             raise EngineError("internal", "OmniVoice stopped while making the speech.", str(exc)) from exc

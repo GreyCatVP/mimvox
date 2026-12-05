@@ -450,6 +450,7 @@ def named_model(model: Any, lang: str) -> backends.TtsBackend:
         raise EngineError("not_ready", f"{backend.label} is not installed. Install it in Settings > Modules.")
     if lang not in backend.languages:
         raise EngineError("bad_request", f"{backend.label} does not speak {names.name(lang)}. Choose another model.")
+    backend.ran_short = False
     return backend
 
 

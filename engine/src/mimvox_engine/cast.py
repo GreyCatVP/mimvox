@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import aio, components, narration
+from . import aio, components, memguard, narration, workerproc
 from .registry import EngineError
 
 log = logging.getLogger("mimvox.cast")
@@ -166,7 +166,15 @@ Progress = Callable[[float], None]
 
 
 class LlmError(Exception):
-    pass
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code  # no_vram or no_memory when the model did not fit
+
+
+LABEL = "Character voices (Gemma)"
+NO_ROOM = re.compile(
+    r"out of memory|failed to allocate|unable to allocate|alloc_buffer|failed to create context", re.IGNORECASE
+)
 
 
 def server_path(data_root: str | Path) -> Path:
@@ -218,8 +226,21 @@ class Server:
         self.port = 0
         self.tail: deque[str] = deque(maxlen=12)
         self._drain: asyncio.Task[None] | None = None
+        self._mark = 0
 
     async def start(self) -> None:
+        try:
+            await self._start_once()
+        except LlmError as exc:
+            if exc.code is None:
+                raise
+            stopped = await workerproc.stop_idle(None)
+            if not stopped:
+                raise
+            log.warning("no room for the language model; stopped %s, trying again", ", ".join(stopped))
+            await self._start_once()
+
+    async def _start_once(self) -> None:
         self.port = _free_port()
         args = [
             str(self.binary),
@@ -228,6 +249,7 @@ class Server:
             *("-ctk", "q8_0", "-ctv", "q8_0", "--no-webui", "--reasoning", "off"),
         ]
         t0 = time.time()
+        self._mark = memguard.mark()
         self.proc = await asyncio.create_subprocess_exec(
             *args,
             stdin=asyncio.subprocess.DEVNULL,
@@ -255,8 +277,15 @@ class Server:
             self.tail.append(text)
             if "listening on" in text or "server is listening" in text:
                 return
-        await self.proc.wait()
-        raise LlmError(f"the language model stopped while loading ({' / '.join(list(self.tail)[-4:])})")
+        code = await self.proc.wait()
+        short = (
+            "no_memory"
+            if memguard.ran_out(self._mark, code)
+            else "no_vram"
+            if any(NO_ROOM.search(t) for t in self.tail)
+            else None
+        )
+        raise LlmError(f"the language model stopped while loading ({' / '.join(list(self.tail)[-4:])})", short)
 
     async def _read_rest(self, stream: asyncio.StreamReader) -> None:
         while line := await stream.readline():
@@ -596,6 +625,8 @@ async def analyze(
         tick()
     except LlmError as exc:
         log.warning("finding the speakers failed: %s", exc)
+        if exc.code is not None:
+            raise EngineError("no_memory", workerproc.out_of_memory(LABEL, exc.code, pick=False), str(exc)) from None
         raise EngineError("internal", "Finding the speakers failed. Try again.", str(exc)) from None
     finally:
         await server.stop()

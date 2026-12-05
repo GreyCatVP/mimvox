@@ -10,6 +10,7 @@ import itertools
 import json
 import logging
 import os
+import subprocess
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -25,6 +26,10 @@ Progress = Callable[[dict[str, Any]], None]
 class WorkerDied(Exception):
     """The worker process ended while a request was queued for it or running."""
 
+    def __init__(self, message: str, memory: bool = False) -> None:
+        super().__init__(message)
+        self.memory = memory  # the system stopped it for want of memory
+
 
 class WorkerError(Exception):
     def __init__(self, code: str, message: str, permanent: bool = False) -> None:
@@ -35,9 +40,60 @@ class WorkerError(Exception):
 
     def engine_error(self, message: str) -> EngineError:
         """Keeps the worker's own sentence where a person can act on it (memory, an unusable clip or text)."""
-        if self.code in ("no_memory", "bad_request"):
+        if self.code in ("no_memory", "no_vram"):
+            return EngineError("no_memory", self.message)  # the protocol has one code for both
+        if self.code == "bad_request":
             return EngineError(self.code, self.message)
         return EngineError("not_found" if self.code == "not_found" else "internal", message, self.message)
+
+
+LABELS = {
+    "omnivoice": "OmniVoice",
+    "voxcpm": "VoxCPM2",
+    "chatterbox": "Chatterbox",
+    "holos": "Ukrainian speech (HolosTTS)",
+    "rvc": "Voice matching (RVC)",
+    "speech": "Speech recognition (Whisper)",
+}
+OP_LABELS = {"translate": "Translation", "separate_vocals": "Music removal"}
+NO_PICK = {"rvc", "speech"}  # nothing else to pick for them
+# WDDM moves other programs' video memory to system RAM, so after an out-of-memory the card looks free (measured: "3.2
+# of the card's 4.0 GB were free" beside a program holding 3 GB of a GTX 1650).
+GPU_FIGURES = sys.platform != "win32"
+
+
+def out_of_memory(label: str, code: str, pick: bool = True) -> str:
+    """The sentence a person sees when ``label`` does not fit now; numbers are what this computer had at that moment."""
+    if code == "no_vram":
+        free, total = gpu_memory() if GPU_FIGURES else (None, None)
+        room = f" ({free:.1f} of the card's {total:.1f} GB were free)" if free is not None and total else ""
+        then = ", or pick another model." if pick else " and try again."
+        return (
+            f"{label} cannot run now: the graphics card does not have enough free memory for it{room}. Close "
+            f"programs that use the graphics card{then}"
+        )
+    cap = memguard.cap_gb()
+    room = f" (Mimvox could use {cap:.1f} GB)" if cap else ""
+    then = ", or pick another model." if pick else " and try again."
+    return f"{label} cannot run now: there is not enough free RAM for it{room}. Close other programs{then}"
+
+
+def gpu_memory() -> tuple[float | None, float | None]:
+    """(free, total) GB of the first NVIDIA card, or (None, None)."""
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", "--query-gpu=memory.free,memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+            stdin=subprocess.DEVNULL,
+            creationflags=aio.NO_WINDOW,
+        ).stdout.splitlines()[0]
+        free, total = (float(x) / 1024.0 for x in out.split(","))
+        return free, total
+    except Exception:
+        return None, None
 
 
 class WorkerCancelled(Exception):
@@ -86,7 +142,7 @@ async def make_room(asking: WorkerClient) -> list[str]:
     return freed
 
 
-async def stop_idle(asking: WorkerClient) -> list[str]:
+async def stop_idle(asking: WorkerClient | None) -> list[str]:
     """Every other running, idle worker ends; each starts again on its next request. A released model still leaves its
     process's CUDA context and allocator cache on the card (2.2 GB measured for the OmniVoice worker)."""
     stopped = []
@@ -118,6 +174,8 @@ class WorkerClient:
         self.current: _Request | None = None
         self.last_error: str | None = None
         self.pid: int | None = None
+        self._mark = 0
+        self._killed: int | None = None
 
     def alive(self) -> bool:
         return self._proc is not None and self._proc.returncode is None
@@ -145,32 +203,56 @@ class WorkerClient:
             self.last_error = str(exc)
             if not retry or aio.closing():
                 raise
-            log.warning("%s worker died under %s (%s); retrying once", self.name, op, exc)
+            if not exc.memory:
+                log.warning("%s worker died under %s (%s); retrying once", self.name, op, exc)
+                return await self._call_once(op, params, progress, timeout, start, stall)
+            first = WorkerError("no_memory", str(exc))
         except WorkerError as exc:
             if exc.code not in ("no_vram", "no_memory") or exc.permanent or not retry:
                 raise
-            what = "GPU memory" if exc.code == "no_vram" else "RAM"
-            freed = await make_room(self)
-            if freed:
-                log.warning(
-                    "%s: not enough %s for %s; %s released their models, retrying",
-                    self.name,
-                    what,
-                    op,
-                    ", ".join(freed),
-                )
-                try:
-                    return await self._call_once(op, params, progress, timeout, start, stall)
-                except WorkerError as again:
-                    if again.code != exc.code or again.permanent:
-                        raise
-            # A released model still leaves its process's CUDA context, allocator cache and Python heap behind.
-            stopped = await stop_idle(self)
-            if not stopped:
+            first = exc
+        try:
+            return await self._make_room_and_retry(first, op, params, progress, timeout, start, stall)
+        except (WorkerError, WorkerDied) as exc:
+            code = exc.code if isinstance(exc, WorkerError) else "no_memory" if exc.memory else ""
+            if code not in ("no_vram", "no_memory") or getattr(exc, "permanent", False):
                 raise
+            log.warning("%s: %s gave up on %s: %s", self.name, op, code, exc)
+            await self.stop(graceful=False)  # whatever part of the model did load goes with the process
+            label = OP_LABELS.get(op) or LABELS.get(self.name, self.name)
+            raise WorkerError(code, out_of_memory(label, code, self.name not in NO_PICK)) from exc
+
+    async def _make_room_and_retry(
+        self,
+        exc: WorkerError,
+        op: str,
+        params: dict[str, Any] | None,
+        progress: Progress | None,
+        timeout: float | None,
+        start: bool,
+        stall: float | None,
+    ) -> dict[str, Any]:
+        what = "GPU memory" if exc.code == "no_vram" else "RAM"
+        freed = await make_room(self)
+        if freed:
             log.warning(
-                "%s: still not enough %s for %s; stopped %s, retrying once", self.name, what, op, ", ".join(stopped)
+                "%s: not enough %s for %s; %s released their models, retrying", self.name, what, op, ", ".join(freed)
             )
+            try:
+                return await self._call_once(op, params, progress, timeout, start, stall)
+            except WorkerDied as again:
+                if not again.memory:
+                    raise
+            except WorkerError as again:
+                if again.code != exc.code or again.permanent:
+                    raise
+        # A released model still leaves its process's CUDA context, allocator cache and Python heap behind.
+        stopped = await stop_idle(self)
+        if not stopped:
+            raise exc
+        log.warning(
+            "%s: still not enough %s for %s; stopped %s, retrying once", self.name, what, op, ", ".join(stopped)
+        )
         return await self._call_once(op, params, progress, timeout, start, stall)
 
     async def _call_once(
@@ -261,6 +343,7 @@ class WorkerClient:
             **kwargs,
         )
         self._proc, self.pid = proc, proc.pid
+        self._mark = memguard.mark()
         self._ready = loop.create_future()
         exited: asyncio.Future[int] = loop.create_future()
         self._exited = exited
@@ -272,7 +355,10 @@ class WorkerClient:
             log.info("%s worker ready (pid %s)", self.name, proc.pid)
             return
         if exited.done():
-            raise WorkerDied(f"the {self.name} worker exited during start-up (code {exited.result()}; see the log)")
+            raise WorkerDied(
+                f"the {self.name} worker exited during start-up (code {exited.result()}; see the log)",
+                memguard.ran_out(self._mark, exited.result()),
+            )
         await self.stop(graceful=False)
         raise WorkerError("internal", f"the {self.name} worker did not start in time")
 
@@ -289,7 +375,10 @@ class WorkerClient:
                 self._proc = None
             for hook in self.on_release:  # the models went with the process
                 hook()
-            err = WorkerDied(f"the {self.name} worker exited (code {code})")
+            memory = self._killed != proc.pid and memguard.ran_out(self._mark, code)
+            if memory:
+                log.warning("%s worker (pid %s) was stopped for want of memory", self.name, proc.pid)
+            err = WorkerDied(f"the {self.name} worker exited (code {code})", memory)
             for req in list(self._pending.values()):
                 if not req.done.done():
                     req.done.set_exception(err)
@@ -366,6 +455,7 @@ class WorkerClient:
                 done, _ = await asyncio.wait({exited}, timeout=5.0)
                 if done:
                     return
+        self._killed = proc.pid
         with contextlib.suppress(ProcessLookupError):
             proc.kill()
         if exited is not None:

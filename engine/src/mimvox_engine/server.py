@@ -462,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.cmd == "import":
         return _import_cli(args)
+    memguard.enter_scope()
 
     # Move the protocol channel to a private fd, then send everything else to stderr (also native writes to fd 1).
     out = os.fdopen(os.dup(1), "wb")
