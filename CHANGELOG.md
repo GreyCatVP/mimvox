@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* **Release pages start with a download table:** the Windows, Linux and macOS installers, each a direct link, above
+  the notes. The Updates window leaves the table out and shows a release's warning as plain text.
+
 ## 0.9.2
 
 * **OmniVoice loads again on new installs:** since transformers 5.25 (2026-12-01), setup installed a version that tries

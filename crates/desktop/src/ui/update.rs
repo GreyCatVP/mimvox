@@ -247,8 +247,20 @@ enum Block {
 fn blocks(md: &str) -> Vec<Block> {
     let mut raw: Vec<(u8, String)> = Vec::new(); // kind: 0 heading, 1 item, 2 paragraph
     let mut open = false;
+    let mut downloads = false;
     for line in md.lines() {
         let line = line.trim();
+        let line = line.strip_prefix('>').map_or(line, str::trim_start);
+        if let Some(h) = line.strip_prefix("## ") {
+            downloads = h.trim() == "Downloads";
+            if downloads || h.trim() == "What's new" {
+                open = false;
+                continue;
+            }
+        }
+        if downloads || line.starts_with('|') {
+            continue;
+        }
         if line.is_empty() {
             open = false;
         } else if line.starts_with('#') {
@@ -966,6 +978,18 @@ pub fn scenes() -> &'static [super::Scene] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_release_page_download_table_and_warning_markers_stay_out() {
+        let md = "> **Do not install this version.** Install the latest.\n\n## Downloads\n\n| Windows | Linux |\n| :---: | :---: |\n| [setup.exe](https://x.y) | [.deb](https://x.y) |\n\n## What's new\n\n* **Fix:** it works.\n";
+        assert_eq!(
+            blocks(md),
+            vec![
+                Block::Para("Do not install this version. Install the latest.".into()),
+                Block::Item(Some("Fix".into()), "It works.".into()),
+            ]
+        );
+    }
 
     #[test]
     fn notes_become_headings_bullets_and_paragraphs() {
