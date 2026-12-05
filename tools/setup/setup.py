@@ -28,6 +28,22 @@ from pathlib import Path
 APP_DIR_NAME = "mimvox"
 
 
+LOCKS = Path(__file__).with_name("locks")  # written by lock.py from a working runtime
+
+
+def lock_args(env: str) -> list[str]:
+    """Every package of that environment at the version it was tested with."""
+    return ["-c", str(LOCKS / f"{env}.txt")]
+
+
+def canonical_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def lock_stamp(env: str) -> str:
+    return hashlib.sha256((LOCKS / f"{env}.txt").read_bytes()).hexdigest()[:12]
+
+
 def runtime_version() -> int:
     """The app reads the same file."""
     path = Path(__file__).with_name("runtime_version.txt")
@@ -1696,7 +1712,11 @@ class Setup:
     ) -> None:
         """Builds the venv again next to it, from the cache first (``keep``: pinned to the packages it has), and swaps
         it in only once that worked: the old venv stays otherwise."""
-        pins = self._frozen(venv) if keep else []
+        lock = LOCKS / f"{venv.parent.name}.txt"
+        locked = (
+            {re.split(r"==", line)[0] for line in lock.read_text(encoding="utf-8").split()} if lock.is_file() else set()
+        )
+        pins = [p for p in self._frozen(venv) if canonical_name(p.split("==")[0]) not in locked] if keep else []
         constraints = self.temp_dir() / f"{venv.parent.name}-constraints.txt"
         constraints.write_text("".join(f"{line}\n" for line in pins), encoding="utf-8")
         say(
@@ -1787,7 +1807,7 @@ class Setup:
     def _applio_install(self, py: Path, extra: Sequence[str]) -> bool:
         note = self._build_note()
         say(f"Applio environment: installing requirements (torch 2.11{' ' + note if note else ''})...")
-        command = self.uv("pip", "install", "--python", py, "-r", "requirements.txt", *extra)
+        command = self.uv("pip", "install", "--python", py, "-r", "requirements.txt", *lock_args("applio"), *extra)
         command += self._torch_args()
         self.must(command, "Installing the Applio requirements", cwd=self.applio)
         return True
@@ -1797,7 +1817,7 @@ class Setup:
             "Applio environment",
             self.applio / ".venv",
             APPLIO_PYTHON,
-            self._stamp_value(APPLIO_COMMIT),
+            f"{self._stamp_value(APPLIO_COMMIT)} {lock_stamp('applio')}",
             self._applio_install,
             self.applio,
         )
@@ -2089,12 +2109,23 @@ class Setup:
         note = self._build_note()
         say(f"Engine environment: installing torch 2.11{f' ({note})' if note else ''}, OmniVoice, Whisper...")
         command = self.uv(
-            "pip", "install", "--python", py, "--compile-bytecode", *ENGINE_TORCH, *ENGINE_PACKAGES, *extra
+            "pip",
+            "install",
+            "--python",
+            py,
+            "--compile-bytecode",
+            *ENGINE_TORCH,
+            *ENGINE_PACKAGES,
+            *lock_args("engine"),
+            *extra,
         )
         command += self._torch_args()
         self.must(command, "Installing the engine environment", cwd=self.runtime)
         if (
-            self.run(self.uv("pip", "install", "--python", py, "--no-deps", *ENGINE_NO_DEPS, *extra), cwd=self.runtime)
+            self.run(
+                self.uv("pip", "install", "--python", py, "--no-deps", *ENGINE_NO_DEPS, *lock_args("engine"), *extra),
+                cwd=self.runtime,
+            )
             != 0
         ):
             warn(
@@ -2106,7 +2137,7 @@ class Setup:
 
     def _seedvc_install(self, py: Path, extra: Sequence[str]) -> None:
         self.must(
-            self.uv("pip", "install", "--python", py, *SEEDVC_PACKAGES, *extra),
+            self.uv("pip", "install", "--python", py, *SEEDVC_PACKAGES, *lock_args("engine"), *extra),
             "Installing the zero-shot voice converter's packages",
             cwd=self.runtime,
         )
@@ -2114,7 +2145,7 @@ class Setup:
     def engine_env(self) -> None:
         stamp_value = (
             f"{' '.join(ENGINE_TORCH)} {' '.join(ENGINE_PACKAGES)} {' '.join(ENGINE_NO_DEPS)} "
-            f"{self.gpu.build} {self.plat}"
+            f"{self.gpu.build} {self.plat} {lock_stamp('engine')}"
         )
 
         def install(py: Path, extra: Sequence[str]) -> bool:
@@ -2151,7 +2182,7 @@ class Setup:
     def holos_env(self) -> None:
         stamp_value = (
             f"{' '.join(ENGINE_TORCH)} {' '.join(HOLOS_PACKAGES)} {' '.join(HOLOS_NO_DEPS)} "
-            f"{self.gpu.build} {self.plat}"
+            f"{self.gpu.build} {self.plat} {lock_stamp('holos')}"
         )
         self._venv_step(
             "Ukrainian speech environment",
@@ -2166,12 +2197,20 @@ class Setup:
         note = self._build_note()
         say(f"Ukrainian speech environment: installing torch 2.11{f' ({note})' if note else ''}, HolosTTS, Stanza...")
         command = self.uv(
-            "pip", "install", "--python", py, "--compile-bytecode", *ENGINE_TORCH, *HOLOS_PACKAGES, *extra
+            "pip",
+            "install",
+            "--python",
+            py,
+            "--compile-bytecode",
+            *ENGINE_TORCH,
+            *HOLOS_PACKAGES,
+            *lock_args("holos"),
+            *extra,
         )
         command += self._torch_args()
         self.must(command, "Installing the Ukrainian speech environment", cwd=self.runtime)
         self.must(
-            self.uv("pip", "install", "--python", py, "--no-deps", *HOLOS_NO_DEPS, *extra),
+            self.uv("pip", "install", "--python", py, "--no-deps", *HOLOS_NO_DEPS, *lock_args("holos"), *extra),
             "Installing the Ukrainian stress dictionary",
             cwd=self.runtime,
         )
@@ -2180,13 +2219,23 @@ class Setup:
     def clone_env(self, name: str) -> None:
         spec = CLONE_MODELS[name]
         label = f"{spec['label']} environment"
-        stamp_value = f"{' '.join(ENGINE_TORCH)} {' '.join(spec['packages'])} {self.gpu.build} {self.plat}"
+        stamp_value = (
+            f"{' '.join(ENGINE_TORCH)} {' '.join(spec['packages'])} {self.gpu.build} {self.plat} {lock_stamp(name)}"
+        )
 
         def install(py: Path, extra: Sequence[str]) -> bool:
             note = self._build_note()
             say(f"{label}: installing torch 2.11{f' ({note})' if note else ''} and {spec['packages'][0]}...")
             command = self.uv(
-                "pip", "install", "--python", py, "--compile-bytecode", *ENGINE_TORCH, *spec["packages"], *extra
+                "pip",
+                "install",
+                "--python",
+                py,
+                "--compile-bytecode",
+                *ENGINE_TORCH,
+                *spec["packages"],
+                *lock_args(name),
+                *extra,
             )
             command += self._torch_args()
             self.must(command, f"Installing the {label}", cwd=self.runtime)

@@ -229,3 +229,20 @@ def test_workers_run_without_hub_kernels(monkeypatch):
 
     monkeypatch.setenv("USE_HUB_KERNELS", "1")
     assert workerproc.child_env()["USE_HUB_KERNELS"] == "0"
+
+
+def test_every_environment_has_a_lock_that_agrees_with_setup():
+    setup = _setup_module()
+    envs = {
+        "engine": (*setup.ENGINE_TORCH, *setup.ENGINE_PACKAGES, *setup.ENGINE_NO_DEPS, *setup.SEEDVC_PACKAGES),
+        "holos": (*setup.ENGINE_TORCH, *setup.HOLOS_PACKAGES, *setup.HOLOS_NO_DEPS),
+        "applio": (),
+        **{name: (*setup.ENGINE_TORCH, *spec["packages"]) for name, spec in setup.CLONE_MODELS.items()},
+    }
+    for env, packages in envs.items():
+        lines = (setup.LOCKS / f"{env}.txt").read_text(encoding="utf-8").splitlines()
+        locked = dict(line.split("==", 1) for line in lines)
+        assert list(locked) == sorted(locked) and all("==" in line for line in lines), env
+        for pin in (p for p in packages if "==" in p):
+            name, version = pin.split("==", 1)
+            assert locked.get(name.lower().replace("_", "-")) == version, (env, pin)

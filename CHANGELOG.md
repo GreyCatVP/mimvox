@@ -8,6 +8,9 @@
   VoxCPM2, and the speech workers never download that code. After the update, the app asks to run setup once more.
 * **A speech model that fails to load is no longer reported as not installed,** and a turned-off voice training
   component is named as such instead of "RVC runtime not found".
+* **Every package setup installs has a fixed version:** each environment installs from a lock file of the versions
+  Mimvox was tested with, so a new release of a library can no longer break a fresh install. VoxCPM2 and voice
+  training need macOS 14 or later (their own packages do).
 
 ## 0.9.1
 

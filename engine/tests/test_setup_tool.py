@@ -202,8 +202,9 @@ def test_a_venv_from_outside_the_runtime_is_made_again_with_its_packages(tmp_pat
     assert {"--offline", "--relocatable", "--managed-python"} <= set(venv_call)
     install = next(argv for argv in uv.calls if argv[1:3] == ["pip", "install"])
     assert "--offline" in install
-    pins = Path(install[install.index("-c") + 1]).read_text(encoding="utf-8").split()
-    assert pins == ["torch==2.8.0+cpu", "omnivoice==0.2.1", "old-thing==1.0"]
+    files = [Path(install[i + 1]) for i, a in enumerate(install) if a == "-c"]
+    assert files[0] == setup.LOCKS / "engine.txt"
+    assert files[1].read_text(encoding="utf-8").split() == ["old-thing==1.0"]
     assert s.on_runtime_python(s.engine_venv)
     assert not (s.engine_venv / "old-file").exists()
     assert (s.engine_venv / ".mimvox-setup-ok").is_file()
@@ -229,7 +230,7 @@ def test_a_venv_on_an_older_python_is_made_again_on_the_new_one(fake_uv, capsys)
     (venv_call,) = uv.venv_calls()
     assert venv_call[venv_call.index("--python") + 1] == setup.ENGINE_PYTHON
     install = next(argv for argv in uv.calls if argv[1:3] == ["pip", "install"])
-    assert "-c" not in install
+    assert [install[i + 1] for i, a in enumerate(install) if a == "-c"] == [str(setup.LOCKS / "engine.txt")]
     assert setup.venv_version(s.engine_venv) == setup.ENGINE_PYTHON
     assert not (s.engine_venv / "old-file").exists()
     assert sorted(p.name for p in s.engine_venv.parent.iterdir()) == [".venv"]
