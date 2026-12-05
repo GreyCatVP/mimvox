@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-* **Speech works on a 4 GB graphics card with Ukrainian speech installed:** HolosTTS now loads with the first
-  Ukrainian request instead of at start, so OmniVoice has the card to itself; when the card is full, the model not in
-  use is stopped, and HolosTTS moves to the processor if it still does not fit.
+* **Speech works on a 4 GB graphics card:** HolosTTS now loads with the first Ukrainian request instead of at start,
+  so OmniVoice has the card to itself; when the card is full, the model not in use is stopped, HolosTTS moves to the
+  processor if it still does not fit, and a model that is still 0.5 GB short uses the card's last free memory.
 * **A model left loaded no longer starves the next one of RAM:** when speech recognition or a voice model runs out of
   memory, the idle models release theirs and then stop, and the request runs again (seen on an 8 GB computer where
   Chatterbox on the processor kept Whisper from transcribing).

@@ -328,3 +328,46 @@ def test_a_worker_short_of_memory_makes_room_then_stops_idle_workers(monkeypatch
     with pytest.raises(WorkerError):
         asyncio.run(client.call("transcribe", {}, retry=False))
     assert steps == ["release", "stop"]
+
+
+def test_a_worker_short_of_vram_tries_once_more_with_the_last_free_memory(monkeypatch):
+    import io
+    import json
+
+    from mimvox_engine import worker_kit
+
+    monkeypatch.delenv("MIMVOX_VRAM_RESERVE_GB", raising=False)
+    monkeypatch.setattr(worker_kit, "_LAST_RESORT", [False])
+    monkeypatch.setattr(worker_kit, "gpu_cleanup", lambda: None)
+    monkeypatch.setattr(worker_kit, "gpu_release_cache", lambda: None)
+    fences = []
+    monkeypatch.setattr(
+        worker_kit, "gpu_fence", lambda start=False: fences.append(worker_kit.vram_reserve_gb(4 * 2**30))
+    )
+    tries = []
+
+    def synth(req):
+        tries.append(worker_kit.vram_reserve_gb(4 * 2**30))
+        if len(tries) == 1:
+            raise RuntimeError("CUDA out of memory. Tried to allocate 44.00 MiB.")
+        return {"out": "x.wav"}
+
+    out = io.StringIO()
+    w = worker_kit.Worker("omnivoice", io.StringIO(), out, {"synth": synth})
+    w.trim = False
+    w._run_op({"id": 1, "op": "synth"})
+    assert json.loads(out.getvalue()) == {"id": 1, "ok": True, "result": {"out": "x.wav"}}
+    assert tries == [worker_kit.SMALL_CARD_RESERVE_GB, worker_kit.LAST_RESORT_RESERVE_GB]
+
+    out.truncate(0)
+    out.seek(0)
+    tries.clear()
+
+    def full(req):
+        tries.append(1)
+        raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB.")
+
+    w.ops["synth"] = full
+    w._run_op({"id": 2, "op": "synth"})
+    assert json.loads(out.getvalue())["code"] == "no_vram"
+    assert tries == [1]
