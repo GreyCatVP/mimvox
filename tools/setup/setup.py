@@ -2914,6 +2914,9 @@ def ask_data_dir(plat: str, default: Path) -> Path:
 
 
 def _rmtree(path: Path) -> None:
+    if not os.path.lexists(path):
+        return
+
     def writable(func, target, _exc) -> None:  # noqa: ANN001 - shutil's callback
         # Windows refuses to delete read-only files (git objects, some wheels).
         Path(target).chmod(0o700)
