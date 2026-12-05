@@ -386,6 +386,7 @@ def isolated() -> list[str]:
 
 
 def child_env(**extra: str) -> dict[str, str]:
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", **extra)
+    # transformers 5.25+ fetches Hub kernels by default; the workers run offline and use the PyTorch ops.
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", USE_HUB_KERNELS="0", **extra)
     env.pop("PYTHONPATH", None)
     return env

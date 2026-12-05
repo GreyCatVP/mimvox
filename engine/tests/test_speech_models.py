@@ -215,3 +215,17 @@ def test_redub_refuses_an_unknown_or_missing_model(tmp_path):
     with pytest.raises(EngineError) as e:
         handlers._model({"model": "holos"})
     assert e.value.code == "bad_request"
+
+
+def test_every_speech_environment_pins_transformers_and_the_hub():
+    setup = _setup_module()
+    for packages in (setup.ENGINE_PACKAGES, setup.CLONE_MODELS["voxcpm"]["packages"]):
+        names = {p.split("==")[0] for p in packages if "==" in p}
+        assert {"transformers", "huggingface-hub"} <= names, packages
+
+
+def test_workers_run_without_hub_kernels(monkeypatch):
+    from mimvox_engine import workerproc
+
+    monkeypatch.setenv("USE_HUB_KERNELS", "1")
+    assert workerproc.child_env()["USE_HUB_KERNELS"] == "0"

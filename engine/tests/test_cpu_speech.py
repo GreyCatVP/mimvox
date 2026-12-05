@@ -685,3 +685,17 @@ def test_a_refused_voice_warm_up_sends_the_plain_message(tmp_path, monkeypatch, 
 def test_a_voice_warm_up_on_the_cpu_builds_only_the_prompt(tmp_path, monkeypatch):
     calls, events = _voice_warm(tmp_path, monkeypatch, "cpu")
     assert calls == ["warm"] and events[0][1]["ok"] is True
+
+
+def test_a_model_that_fails_to_load_is_not_called_not_installed(tmp_path, monkeypatch, caplog):
+    monkeypatch.setattr(tts, "omnivoice_installed", lambda runtime: True)
+
+    def fail(b):
+        b._status = "missing"
+
+    with caplog.at_level(logging.WARNING, logger="mimvox.tts"):
+        events, _ = _start_up(tmp_path, monkeypatch, load=fail)
+    assert events[-1]["tts"] == "missing"
+    problems = next(r.getMessage() for r in caplog.records if "start-up problems" in r.getMessage())
+    assert "OmniVoice failed to load" in problems
+    assert "not installed" not in problems

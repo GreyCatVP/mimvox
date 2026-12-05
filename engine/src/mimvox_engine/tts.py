@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from . import accent, aio, backends, config, media, reflang, results, rvc, speech, voices, zsvc
+from . import accent, aio, backends, components, config, media, reflang, results, rvc, speech, voices, zsvc
 from . import audio_util as au
 from .backends import SynthParams, names
 from .backends.holos import HOLOS
@@ -311,7 +311,7 @@ async def load_models(ctx: Context) -> None:
 
     async def do_rvc() -> None:
         if worker is None:
-            errors["rvc"] = "RVC runtime not found"
+            errors["rvc"] = "voice training is turned off" if components.off("training") else "RVC runtime not found"
 
     async def do_others() -> None:
         for b in backends.all_backends():
@@ -327,7 +327,7 @@ async def load_models(ctx: Context) -> None:
         log.info("model loading stopped: the engine is shutting down")
         return
     tts_state = "ready" if "tts" not in errors else "no_memory" if OMNIVOICE.status() == "no_memory" else "missing"
-    if OMNIVOICE.status() == "missing" and speech_status() == "missing":
+    if OMNIVOICE.status() == "missing" and speech_status() == "missing" and "tts" not in errors:
         errors["tts"] = "no voice-cloning model is installed; run setup"
     if tts_state == "ready" and OMNIVOICE.status() != "missing" and not OMNIVOICE.on_cpu():
         await _warm_up(data)
