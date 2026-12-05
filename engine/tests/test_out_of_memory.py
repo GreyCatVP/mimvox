@@ -234,3 +234,15 @@ def test_omnivoice_short_on_both_says_so_and_loads_later(monkeypatch):
     b, made = _omnivoice(monkeypatch, cpu_error=WorkerError("no_memory", "out of RAM"))
     asyncio.run(b.load(b._runtime))
     assert b.status() == "ready" and b.ran_short and [c.calls for c in made] == [["load"], ["load"]]
+
+
+def test_a_model_that_comes_back_after_training_is_waited_for_not_missing(monkeypatch):
+    from mimvox_engine import backends, tts
+    from mimvox_engine.backends import clone
+
+    monkeypatch.setattr(backends, "all_backends", lambda: [clone.CHATTERBOX])
+    monkeypatch.setattr(clone.CHATTERBOX, "status", lambda: "paused")
+    monkeypatch.setattr(clone.CHATTERBOX, "available", lambda: False)
+    with pytest.raises(registry.EngineError) as e:
+        tts.speech_language({"language": "en"})
+    assert e.value.code == "not_ready"

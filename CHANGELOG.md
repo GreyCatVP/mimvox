@@ -14,6 +14,8 @@
   voices and voice training say the same instead of "failed"; Auto then speaks with another model until the one that
   did not fit is picked by name again; voice training starts at the full batch and makes it smaller only when the card
   runs out.
+* **Speech right after training says it is still loading:** on a computer without OmniVoice, a request sent while
+  the models came back after a training said "No installed voice model speaks English" instead of waiting.
 * **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
   laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 

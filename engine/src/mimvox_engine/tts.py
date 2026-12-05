@@ -418,6 +418,9 @@ def speech_language(params: dict[str, Any], key: str = "language") -> tuple[str,
     if model != "auto":
         return lang, named_model(model, lang)
     backend = backends.for_language(lang, skip=() if exact else ("holos",))
+    waiting = {b.status() for b in backends.all_backends() if lang in b.languages} & {"loading", "paused"}
+    if backend is None and waiting:
+        _check_state("loading" if "loading" in waiting else "paused")
     if backend is None:
         raise EngineError(
             "bad_request",
