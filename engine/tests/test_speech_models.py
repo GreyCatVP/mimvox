@@ -256,7 +256,7 @@ def test_holos_loads_with_the_first_request_and_moves_to_the_processor_without_r
 
     b = holos.HolosBackend()
     monkeypatch.setattr(holos, "installed", lambda runtime, honour_off=True: True)
-    made, stopped = [], []
+    made = []
 
     class Client:
         def __init__(self, device):
@@ -280,41 +280,51 @@ def test_holos_loads_with_the_first_request_and_moves_to_the_processor_without_r
             made.append(self._client)
         return self._client
 
-    async def stop_others(client):
-        stopped.append(client)
-        return ["omnivoice"]
-
     monkeypatch.setattr(holos.HolosBackend, "_ensure_client", ensure)
-    monkeypatch.setattr(holos, "stop_idle", stop_others)
     asyncio.run(b.load({"device": {"backend": "cuda"}}))
     assert b.status() == "idle" and b.available() and made == []
     out = asyncio.run(b.synthesize("Привіт", "uk", str(tmp_path / "ref.wav"), SynthParams(out_path="x.wav")))
     assert out == "x.wav" and b.status() == "ready"
     assert [c.device for c in made] == ["cuda", "cpu"]
-    assert made[0].calls == ["load", "load"] and made[1].calls == ["load", "synth"]
-    assert len(stopped) == 1
+    assert made[0].calls == ["load"] and made[1].calls == ["load", "synth"]
 
 
-def test_omnivoice_stops_idle_workers_once_when_the_gpu_is_full(monkeypatch):
+@pytest.mark.parametrize("code", ["no_memory", "no_vram"])
+def test_a_worker_short_of_memory_makes_room_then_stops_idle_workers(monkeypatch, code):
     import asyncio
 
-    from mimvox_engine.backends import omnivoice
-    from mimvox_engine.workerproc import WorkerError
+    from mimvox_engine import workerproc
+    from mimvox_engine.workerproc import WorkerClient, WorkerError
 
-    b = omnivoice.OmniVoiceBackend()
+    client = WorkerClient.__new__(WorkerClient)
+    client.name, client.last_error = "speech", None
+    answers = [WorkerError(code, "short"), WorkerError(code, "short"), {"text": "ok"}]
+    steps = []
 
-    class Client:
-        calls = 0
+    async def once(op, *a):
+        reply = answers.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
 
-        async def call(self, op, params=None, **kw):
-            Client.calls += 1
-            if Client.calls == 1:
-                raise WorkerError("no_vram", "no room")
-            return {"ok": True, "retry": kw.get("retry")}
+    async def released(asking):
+        steps.append("release")
+        return ["chatterbox"]
 
-    async def stop_others(client):
-        return ["holos"]
+    async def stopped(asking):
+        steps.append("stop")
+        return ["chatterbox"]
 
-    b._client = Client()
-    monkeypatch.setattr(omnivoice, "stop_idle", stop_others)
-    assert asyncio.run(b._op("synth", {})) == {"ok": True, "retry": False}
+    monkeypatch.setattr(client, "_call_once", once)
+    monkeypatch.setattr(workerproc, "make_room", released)
+    monkeypatch.setattr(workerproc, "stop_idle", stopped)
+    assert asyncio.run(client.call("transcribe", {})) == {"text": "ok"}
+    assert steps == ["release", "stop"]
+
+    answers[:] = [WorkerError(code, "too small", permanent=True)]
+    with pytest.raises(WorkerError):
+        asyncio.run(client.call("transcribe", {}))
+    answers[:] = [WorkerError(code, "short")]
+    with pytest.raises(WorkerError):
+        asyncio.run(client.call("transcribe", {}, retry=False))
+    assert steps == ["release", "stop"]

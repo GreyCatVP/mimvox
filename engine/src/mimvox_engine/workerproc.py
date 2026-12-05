@@ -147,16 +147,29 @@ class WorkerClient:
                 raise
             log.warning("%s worker died under %s (%s); retrying once", self.name, op, exc)
         except WorkerError as exc:
-            if exc.code != "no_vram" or not retry:
+            if exc.code not in ("no_vram", "no_memory") or exc.permanent or not retry:
                 raise
+            what = "GPU memory" if exc.code == "no_vram" else "RAM"
             freed = await make_room(self)
-            if not freed:
+            if freed:
+                log.warning(
+                    "%s: not enough %s for %s; %s released their models, retrying",
+                    self.name,
+                    what,
+                    op,
+                    ", ".join(freed),
+                )
+                try:
+                    return await self._call_once(op, params, progress, timeout, start, stall)
+                except WorkerError as again:
+                    if again.code != exc.code or again.permanent:
+                        raise
+            # A released model still leaves its process's CUDA context, allocator cache and Python heap behind.
+            stopped = await stop_idle(self)
+            if not stopped:
                 raise
             log.warning(
-                "%s: not enough GPU memory for %s; %s released their models, retrying once",
-                self.name,
-                op,
-                ", ".join(freed),
+                "%s: still not enough %s for %s; stopped %s, retrying once", self.name, what, op, ", ".join(stopped)
             )
         return await self._call_once(op, params, progress, timeout, start, stall)
 

@@ -5,6 +5,9 @@
 * **Speech works on a 4 GB graphics card with Ukrainian speech installed:** HolosTTS now loads with the first
   Ukrainian request instead of at start, so OmniVoice has the card to itself; when the card is full, the model not in
   use is stopped, and HolosTTS moves to the processor if it still does not fit.
+* **A model left loaded no longer starves the next one of RAM:** when speech recognition or a voice model runs out of
+  memory, the idle models release theirs and then stop, and the request runs again (seen on an 8 GB computer where
+  Chatterbox on the processor kept Whisper from transcribing).
 * **Errors are plain sentences:** the app no longer shows exception names, HTTP codes, file paths or tool output,
   only what failed and what to do (try again, choose another file, install a part in Settings > Modules). The details
   go to the log, and the HTTP API and MCP send them in a new `detail` field next to the message.

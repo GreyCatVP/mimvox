@@ -13,7 +13,7 @@ from typing import Any
 
 from .. import components, config
 from ..registry import EngineError
-from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated, stop_idle
+from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
 
 log = logging.getLogger("mimvox.holos")
@@ -118,23 +118,13 @@ class HolosBackend(TtsBackend):
         log.info("HolosTTS ready: %s", self.last_load)
 
     async def _call(self, op: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
-        """A request to the worker; without room on the GPU the other idle workers stop, then it runs on the CPU."""
+        """A request to the worker; with no room on the GPU after the other workers made room, it runs on the CPU."""
         client = self._ensure_client(self._runtime)
         try:
             try:
                 return await client.call(op, params, timeout=timeout)
             except WorkerError as exc:
-                if exc.code != "no_vram":
-                    raise
-                stopped = await stop_idle(client)
-                if stopped:
-                    log.warning("HolosTTS: no room on the GPU; stopped %s and trying again", ", ".join(stopped))
-                    try:
-                        return await client.call(op, params, timeout=timeout, retry=False)
-                    except WorkerError as again:
-                        if again.code != "no_vram":
-                            raise
-                if self._cpu:
+                if exc.code != "no_vram" or self._cpu:
                     raise
                 return await self._on_cpu(op, params, timeout)
         except WorkerCancelled as exc:

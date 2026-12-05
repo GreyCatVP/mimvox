@@ -12,7 +12,7 @@ from typing import Any
 
 from .. import aio, components, config, worker_kit
 from ..registry import EngineError
-from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated, stop_idle
+from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
 
 log = logging.getLogger("mimvox.omnivoice")
@@ -280,16 +280,7 @@ class OmniVoiceBackend(TtsBackend):
     async def _op(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
         assert self._client is not None
         try:
-            try:
-                return await self._client.call(op, params, **self.limits())
-            except WorkerError as exc:
-                if exc.code != "no_vram":
-                    raise
-                stopped = await stop_idle(self._client)
-                if not stopped:
-                    raise
-                log.warning("OmniVoice: no room on the GPU; stopped %s and trying again", ", ".join(stopped))
-                return await self._client.call(op, params, retry=False, **self.limits())
+            return await self._client.call(op, params, **self.limits())
         except WorkerCancelled as exc:
             raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
