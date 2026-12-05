@@ -36,6 +36,7 @@ def running_processes(old: Path, windows: bool) -> list[str]:
     me = os.getpid()
     if windows:
         script = (
+            "[Console]::OutputEncoding = [Text.UTF8Encoding]::new(); "
             "Get-CimInstance Win32_Process | ForEach-Object { "
             '"$($_.ProcessId)`t$($_.ExecutablePath)`t$($_.CommandLine)" }'
         )
@@ -43,7 +44,8 @@ def running_processes(old: Path, windows: bool) -> list[str]:
             text = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=60,
                 check=False,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
