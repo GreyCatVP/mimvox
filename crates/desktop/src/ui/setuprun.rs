@@ -29,7 +29,8 @@ pub struct Step {
     pub id: String,
     pub label: String,
     pub state: StepState,
-    pub message: Option<String>,
+    /// Setup's kind of failure, told in plain words by [`plain_reason`].
+    pub kind: Option<String>,
     /// Its share of the progress bar.
     pub gb: f32,
     pub done: f32,
@@ -52,6 +53,15 @@ pub enum Phase {
 }
 
 pub const STOPPED: &str = "Setup was stopped. Run it again to continue where it stopped.";
+const COULD_NOT_START: &str = "Setup could not start. Reinstall Mimvox if this keeps happening.";
+
+/// What the app says when setup ended without its final report; the log keeps the details.
+pub fn stopped_message(kind: Option<&str>) -> String {
+    match kind {
+        Some(kind) => format!("Setup stopped: {}. Run it again; nothing installed so far is lost.", plain_reason(kind)),
+        None => "Setup stopped before it finished. Run it again; nothing installed so far is lost.".into(),
+    }
+}
 
 #[derive(Default)]
 pub struct SetupRunState {
@@ -63,6 +73,10 @@ pub struct SetupRunState {
     pub adding: Option<String>,
     pub removing: Option<String>,
     pub left_out: Vec<String>,
+    /// Optional components that did not install, with setup's kind of failure; the app works without them.
+    pub missing: Vec<(String, String)>,
+    /// Setup's kind of failure when it stopped before its steps.
+    pub stopped_kind: Option<String>,
 }
 
 /// Must match setup.py's COMPONENTS, sizes included.
@@ -252,10 +266,14 @@ pub fn update_runtime(s: &mut AppState) {
 
 pub fn install(s: &mut AppState, id: &str) {
     let dir = super::onboarding::data_dir().display().to_string();
-    let mut args = base_args(&dir);
+    start_with(s, install_args(&dir, id), Some(id.to_owned()), &dir);
+}
+
+fn install_args(data_dir: &str, id: &str) -> Vec<OsString> {
+    let mut args = base_args(data_dir);
     args.push("--add".into());
     args.push(id.into());
-    start_with(s, args, Some(id.to_owned()), &dir);
+    args
 }
 
 pub fn remove(s: &mut AppState, id: &str) {
@@ -291,8 +309,15 @@ fn start_with(s: &mut AppState, args: Vec<OsString>, adding: Option<String>, dat
         s.shell.engine = super::shell::EngineStatus::Stopped { code: None, detail: "Stopped while setup runs.".into() };
     }
     let left_out = std::mem::take(&mut s.setup.left_out);
-    s.setup =
-        SetupRunState { phase: Phase::Running, show_log: s.setup.show_log, adding, left_out, ..Default::default() };
+    let missing = std::mem::take(&mut s.setup.missing);
+    s.setup = SetupRunState {
+        phase: Phase::Running,
+        show_log: s.setup.show_log,
+        adding,
+        left_out,
+        missing,
+        ..Default::default()
+    };
     let cache = PathBuf::from(data_dir.trim()).join("cache").join("uv");
     let spawned = command(&args).and_then(|mut c| {
         if !data_dir.trim().is_empty() {
@@ -310,7 +335,8 @@ fn start_with(s: &mut AppState, args: Vec<OsString>, adding: Option<String>, dat
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
-            s.setup.phase = Phase::Error(e);
+            s.setup.log.push_back(e);
+            s.setup.phase = Phase::Error(COULD_NOT_START.into());
             return;
         }
     };
@@ -438,7 +464,7 @@ fn on_event(s: &mut AppState, v: &Value) {
                             id: st.get("id").and_then(Value::as_str).unwrap_or("").to_owned(),
                             label: st.get("label").and_then(Value::as_str).unwrap_or("").to_owned(),
                             state: StepState::Waiting,
-                            message: None,
+                            kind: None,
                             gb: st.get("gb").and_then(Value::as_f64).unwrap_or(0.2) as f32,
                             done: 0.0,
                             work: true,
@@ -458,7 +484,7 @@ fn on_event(s: &mut AppState, v: &Value) {
             };
             if let Some(step) = s.setup.steps.iter_mut().find(|st| st.id == id) {
                 step.state = state;
-                step.message = v.get("message").and_then(Value::as_str).map(str::to_owned);
+                step.kind = v.get("kind").and_then(Value::as_str).map(str::to_owned);
                 step.work = v.get("work").and_then(Value::as_bool).unwrap_or(true);
                 if let Some(gb) = v.get("gb").and_then(Value::as_f64) {
                     step.written = Some(gb as f32);
@@ -480,7 +506,22 @@ fn on_event(s: &mut AppState, v: &Value) {
                 step.written = v.get("gb").and_then(Value::as_f64).map(|g| g as f32);
             }
         }
-        Some("done") => s.setup.phase = Phase::Finished(v.get("ok").and_then(Value::as_bool).unwrap_or(false)),
+        Some("stopped") => s.setup.stopped_kind = v.get("kind").and_then(Value::as_str).map(str::to_owned),
+        Some("done") => {
+            s.setup.phase = Phase::Finished(v.get("ok").and_then(Value::as_bool).unwrap_or(false));
+            match (&s.setup.adding, &s.setup.removing) {
+                (Some(id), _) => s.setup.missing.retain(|(m, _)| m != id),
+                (None, Some(_)) => {}
+                (None, None) => s.setup.missing.clear(),
+            }
+            for m in v.get("missing").and_then(Value::as_array).into_iter().flatten() {
+                let id = m.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+                let kind = m.get("kind").and_then(Value::as_str).unwrap_or("other").to_owned();
+                if component(&id).is_some() && !s.setup.missing.iter().any(|(x, _)| *x == id) {
+                    s.setup.missing.push((id, kind));
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -488,19 +529,18 @@ fn on_event(s: &mut AppState, v: &Value) {
 fn on_exit(s: &mut AppState, code: Option<i32>, signal: Option<i32>) {
     if s.setup.phase == Phase::Running {
         // Ended without its final report: stopped, or failed before the steps (the log says why).
-        let last = s.setup.log.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
         let cancelled = std::mem::take(&mut *CANCELLED.lock().unwrap_or_else(|e| e.into_inner()));
         s.setup.phase = match code {
             Some(0) => Phase::Finished(true),
             _ if cancelled => Phase::Stopped,
-            None => Phase::Error(match signal {
-                Some(sig) => format!(
-                    "Setup crashed (signal {sig}). Run it again; if it keeps crashing, report it on the project's GitHub page."
-                ),
-                None => "Setup ended unexpectedly. Run it again to continue where it stopped.".into(),
-            }),
-            Some(c) if last.is_empty() => Phase::Error(format!("Setup stopped (exit code {c}).")),
-            Some(_) => Phase::Error(last),
+            _ => {
+                s.setup.log.push_back(match (code, signal) {
+                    (Some(c), _) => format!("Setup ended with exit code {c}."),
+                    (None, Some(sig)) => format!("Setup ended on signal {sig}."),
+                    (None, None) => "Setup ended without an exit code.".into(),
+                });
+                Phase::Error(stopped_message(s.setup.stopped_kind.as_deref()))
+            }
         };
     }
     let stopped = s.setup.phase == Phase::Stopped;
@@ -514,7 +554,7 @@ fn on_exit(s: &mut AppState, code: Option<i32>, signal: Option<i32>) {
         super::shell::restart_engine(s);
     }
     if ok {
-        if let Some(c) = s.setup.adding.as_deref().and_then(component) {
+        if let Some(c) = s.setup.adding.as_deref().and_then(component).filter(|c| !is_missing(s, c.id)) {
             super::shell::toast(s, Tone::Success, format!("{} is installed.", c.label));
         }
         if let Some(c) = s.setup.removing.as_deref().and_then(component) {
@@ -580,20 +620,12 @@ fn size(gb: f32) -> String {
     if gb < 1.0 { format!("{:.0} MB", gb * 1000.0) } else { format!("{gb:.1} GB") }
 }
 
-/// The running step's bytes against its size, then the last log line unless it is a download counter.
+/// The running step's bytes against its size, as setup measures them; the tools' own output stays in the log.
 pub fn status_line(s: &AppState) -> String {
-    let line = last_line(s).unwrap_or("");
-    let counter = line.contains("% ·") || line.trim_end().ends_with('%');
-    let written = current(s).and_then(|st| st.written.filter(|w| *w >= 0.001).map(|w| (w, st.gb.max(w))));
-    match written {
-        Some((w, of)) if counter || line.is_empty() => format!("Downloaded {} of about {}", size(w), size(of)),
-        Some((w, of)) => format!("{} of about {} · {line}", size(w), size(of)),
-        None => line.to_owned(),
-    }
-}
-
-pub fn last_line(s: &AppState) -> Option<&str> {
-    s.setup.log.iter().rev().map(String::as_str).find(|l| !l.trim().is_empty())
+    current(s)
+        .and_then(|st| st.written.filter(|w| *w >= 0.001).map(|w| (w, st.gb.max(w))))
+        .map(|(w, of)| format!("Downloaded {} of about {}", size(w), size(of)))
+        .unwrap_or_default()
 }
 
 pub fn panel(s: &AppState, p: Palette) -> El {
@@ -619,8 +651,9 @@ pub fn panel(s: &AppState, p: Palette) -> El {
                 .child(el().w(16.0).center().child(mark))
                 .child(text(st.label.clone()).font(ty::LABEL).color(color)),
         );
-        if let Some(m) = st.message.as_ref().filter(|_| st.state == StepState::Failed) {
-            r = r.child(text(m.clone()).font(ty::CAPTION).color(p.text_dim).wrap().pl(26.0));
+        if st.state == StepState::Failed && s.setup.phase != Phase::Finished(true) {
+            let why = plain_reason(st.kind.as_deref().unwrap_or("other"));
+            r = r.child(text(format!("{}.", capitalized(why))).font(ty::CAPTION).color(p.text_dim).wrap().pl(26.0));
         }
         list = list.child(r);
     }
@@ -678,11 +711,11 @@ pub fn scene_running(s: &mut AppState) {
             id: (*id).into(),
             label: (*label).into(),
             done: if state == StepState::Running { 0.41 } else { 0.0 },
-            state,
-            message: None,
-            gb: 1.0,
+            kind: None,
+            gb: if state == StepState::Running { 3.3 } else { 1.0 },
             work: true,
-            written: None,
+            written: (state == StepState::Running).then_some(1.35),
+            state,
         })
         .collect();
     s.setup.log = [
@@ -694,6 +727,54 @@ pub fn scene_running(s: &mut AppState) {
     .map(|l| (*l).to_owned())
     .collect();
     s.setup.show_log = true;
+}
+
+/// The full plan of a first setup with every component, as setup.py sends it; Character voices did not install.
+pub fn scene_finished_missing(s: &mut AppState) {
+    let plan = [
+        ("toolchain", "System tools"),
+        ("applio_source", "Voice training: source"),
+        ("engine_env", "Speech engine"),
+        ("omnivoice", "OmniVoice: model"),
+        ("whisper", "Speech recognition (Whisper)"),
+        ("speech_models", "Translation model"),
+        ("better_translation", "Better translation model"),
+        ("separation", "Music removal model"),
+        ("cast_runtime", "Character voices: runtime"),
+        ("cast_model", "Character voices: model"),
+        ("zero_shot_vc", "Native accent converter"),
+        ("holos_env", "Ukrainian speech: environment"),
+        ("holos_models", "Ukrainian speech: models"),
+        ("voxcpm_env", "VoxCPM2: environment"),
+        ("voxcpm_models", "VoxCPM2: model"),
+        ("chatterbox_env", "Chatterbox: environment"),
+        ("chatterbox_models", "Chatterbox: model"),
+        ("applio_env", "Voice training: environment"),
+        ("applio_models", "Voice training: models"),
+        ("runtime_toml", "Finishing"),
+    ];
+    s.setup.phase = Phase::Finished(true);
+    s.setup.steps = plan
+        .iter()
+        .map(|(id, label)| {
+            let (state, kind) = match *id {
+                "cast_runtime" => (StepState::Failed, Some("server".to_owned())),
+                "cast_model" => (StepState::Skipped, None),
+                _ => (StepState::Ok, None),
+            };
+            Step {
+                id: (*id).into(),
+                label: (*label).into(),
+                state,
+                kind,
+                gb: 1.0,
+                done: 0.0,
+                work: true,
+                written: None,
+            }
+        })
+        .collect();
+    s.setup.missing = vec![("cast".into(), "server".into())];
 }
 
 pub fn chosen_gb(s: &AppState) -> f32 {
@@ -837,7 +918,8 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
         Some(Button::new("Cancel").ghost().small().key(format!("install-{id}-cancel")).on_press(cancel).build(p))
     } else {
         let stopped = this && s.setup.phase == Phase::Stopped;
-        let failed = this && matches!(s.setup.phase, Phase::Error(_) | Phase::Finished(false));
+        let missing = s.setup.missing.iter().find(|(m, _)| m == id).map(|(_, kind)| kind.clone());
+        let failed = missing.is_some() || this && matches!(s.setup.phase, Phase::Error(_) | Phase::Finished(false));
         info = info.child(text(format!("{} is not installed", c.label)).font(ty::LABEL).color(p.text)).child(
             text(format!(
                 "{}{} About {:.1} GB; it installs in the background, and the engine restarts when it is done.",
@@ -850,11 +932,9 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
             .wrap(),
         );
         if failed {
-            let why = match &s.setup.phase {
-                Phase::Error(e) => e.clone(),
-                _ => s.setup.steps.iter().find_map(|st| st.message.clone()).unwrap_or_else(|| "A step failed.".into()),
-            };
-            info = info.child(text(format!("The last attempt stopped: {why}")).font(ty::CAPTION).color(p.bad).wrap());
+            let kind = missing.or_else(|| s.setup.steps.iter().find_map(|st| st.kind.clone()));
+            let why = plain_reason(kind.as_deref().unwrap_or("other"));
+            info = info.child(text(format!("The last attempt stopped: {why}.")).font(ty::CAPTION).color(p.bad).wrap());
         } else if stopped {
             info = info.child(text(STOPPED).font(ty::CAPTION).color(p.text_dim).wrap());
         }
@@ -947,6 +1027,63 @@ pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: O
         }))
 }
 
+pub fn is_missing(s: &AppState, id: &str) -> bool {
+    s.setup.missing.iter().any(|(m, _)| m == id)
+}
+
+/// Setup's log keeps the technical message; the app says only this.
+pub fn plain_reason(kind: &str) -> &'static str {
+    match kind {
+        "server" => "the download server did not answer",
+        "disk" => "there is not enough free disk space",
+        "busy" => "a file was in use or could not be written",
+        "incomplete" => "the download was incomplete or damaged",
+        _ => "something went wrong while installing it",
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+pub fn missing_line(id: &str, kind: &str) -> String {
+    format!("{} did not install: {}.", component(id).map_or(id, |c| c.label), plain_reason(kind))
+}
+
+/// One line per optional component that did not install, each with a Retry that installs just that one; those in
+/// `except` are left out (their own install card is on the screen).
+pub fn missing_list(s: &AppState, p: Palette, except: &[&str]) -> Option<El> {
+    use super::components::Button;
+    let shown: Vec<_> = s.setup.missing.iter().filter(|(id, _)| !except.contains(&id.as_str())).collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let mut list = col().key("setup-missing").w_full().gap(6.0);
+    for (id, why) in shown {
+        let id_owned = id.clone();
+        list = list.child(
+            row()
+                .key(format!("missing-{id}"))
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(text(missing_line(id, why)).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).wrap())
+                .child(
+                    Button::new("Retry")
+                        .ghost()
+                        .small()
+                        .icon(&icons::REFRESH)
+                        .key(format!("missing-{id}-retry"))
+                        .disabled(running(s))
+                        .on_press(move |s| install(s, &id_owned))
+                        .build(p),
+                ),
+        );
+    }
+    Some(list)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1001,13 +1138,29 @@ mod tests {
         );
         feed(&mut s, serde_json::json!({"event": "step", "id": "holos_models", "state": "run"}));
         on_line(&mut s, "Fetching 3 files:   0%|          | 0/3 [00:00<?, ?it/s]".into());
-        assert_eq!(status_line(&s), "Fetching 3 files: 0% · 0/3");
+        assert_eq!(status_line(&s), "");
         feed(&mut s, serde_json::json!({"event": "progress", "id": "holos_models", "done": 0.46, "gb": 0.412}));
         assert_eq!(status_line(&s), "Downloaded 412 MB of about 900 MB");
-        on_line(&mut s, "Ukrainian speech: downloading Stanza's Ukrainian models (about 0.2 GB)...".into());
+    }
+
+    #[test]
+    fn a_line_from_the_tools_output_never_reaches_the_status_line() {
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        feed(
+            &mut s,
+            serde_json::json!({"event": "plan", "steps": [{"id": "omnivoice", "label": "OmniVoice: model", "gb": 3.3}]}),
+        );
+        feed(&mut s, serde_json::json!({"event": "step", "id": "omnivoice", "state": "run"}));
+        feed(&mut s, serde_json::json!({"event": "progress", "id": "omnivoice", "done": 0.36, "gb": 1.2}));
+        on_line(
+            &mut s,
+            "Hint: A new version of huggingface_hub (2.6.0) is available! You are using version 2.5.0.".into(),
+        );
+        assert_eq!(status_line(&s), "Downloaded 1.2 GB of about 3.3 GB");
         assert_eq!(
-            status_line(&s),
-            "412 MB of about 900 MB · Ukrainian speech: downloading Stanza's Ukrainian models (about 0.2 GB)..."
+            s.setup.log.back().map(String::as_str),
+            Some("Hint: A new version of huggingface_hub (2.6.0) is available! You are using version 2.5.0.")
         );
     }
 
@@ -1060,5 +1213,59 @@ mod tests {
             "Fetching 13 files:   0%|  | 0/13Warning: You are sending unauthenticated requests to the HF Hub.".into(),
         );
         assert_eq!(s.setup.log.back().map(String::as_str), Some("Fetching 13 files: 0% · 0/13"));
+    }
+
+    #[test]
+    fn a_part_that_did_not_install_gets_a_plain_line_and_a_retry_of_just_that_part() {
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        let missing = serde_json::json!([
+            {"id": "cast", "kind": "server", "message": "Downloading llama.cpp failed (HTTP Error 503)."},
+            {"id": "ukrainian", "kind": "other", "message": "uv pip install failed (exit 1)."},
+        ]);
+        feed(&mut s, serde_json::json!({"event": "done", "ok": true, "missing": missing}));
+        assert!(s.setup.phase == Phase::Finished(true));
+        let lines: Vec<String> = s.setup.missing.iter().map(|(id, kind)| missing_line(id, kind)).collect();
+        assert_eq!(
+            lines,
+            [
+                "Character voices did not install: the download server did not answer.",
+                "Ukrainian speech did not install: something went wrong while installing it.",
+            ]
+        );
+        assert_eq!(install_args("/data", "cast"), ["--gui", "--data-dir", "/data", "--add", "cast"]);
+
+        s.setup.phase = Phase::Running;
+        s.setup.adding = Some("cast".into());
+        feed(&mut s, serde_json::json!({"event": "done", "ok": true}));
+        assert_eq!(s.setup.missing.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["ukrainian"]);
+    }
+
+    #[test]
+    fn a_setup_that_stops_early_is_told_in_plain_words_and_the_details_go_to_the_log() {
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        on_line(&mut s, "[setup] Failed: Only 3 GB free in /data; at least 14 GB are needed.".into());
+        feed(&mut s, serde_json::json!({"event": "stopped", "kind": "disk"}));
+        on_exit(&mut s, Some(1), None);
+        assert!(
+            s.setup.phase
+                == Phase::Error(
+                    "Setup stopped: there is not enough free disk space. Run it again; nothing installed so far is lost."
+                        .into()
+                )
+        );
+        assert_eq!(s.setup.log.back().map(String::as_str), Some("Setup ended with exit code 1."));
+
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        on_line(&mut s, "Traceback (most recent call last):".into());
+        on_exit(&mut s, None, Some(9));
+        assert!(
+            s.setup.phase
+                == Phase::Error(
+                    "Setup stopped before it finished. Run it again; nothing installed so far is lost.".into()
+                )
+        );
     }
 }

@@ -5,6 +5,9 @@
 * **Errors are plain sentences:** the app no longer shows exception names, HTTP codes, file paths or tool output,
   only what failed and what to do (try again, choose another file, install a part in Settings > Modules). The details
   go to the log, and the HTTP API and MCP send them in a new `detail` field next to the message.
+* **An optional part that fails to install no longer costs the whole app:** setup finishes without it and the app
+  opens and speaks. The app names each part that did not install, with the reason, and Retry installs just that part.
+  Setup still stops when the speech engine, Whisper or every chosen voice-cloning model fails.
 * **Setup and the installer builds try a download again after a temporary network failure** (a server error, a
   dropped connection, a timeout): up to four attempts with growing waits, and one line in the log for each. A missing
   file or a corrupt download still stops at once; a model download continues where the last attempt stopped.
@@ -16,6 +19,9 @@
   leaves the book without them.
 * **Setup finishes again with Character voices:** a first install with them (on by default with a GPU of 10 GB or a
   Mac) stopped at "Character voices: runtime" with a FileNotFoundError, and so did adding them in Settings > Modules.
+* **Every release is set up on clean machines first:** each push to a release branch installs the whole runtime on an
+  empty folder on Windows, Linux and macOS, checks every environment against its lock file and imports each speech
+  model; a release is merged only when that passes.
 * **Release pages start with a download table:** the Windows, Linux and macOS installers, each a direct link, above
   the notes. The Updates window leaves the table out and shows a release's warning as plain text.
 

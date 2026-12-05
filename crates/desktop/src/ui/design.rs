@@ -226,7 +226,7 @@ pub fn default_text(code: &str) -> &'static str {
     TEXTS.iter().find(|(c, _)| *c == code).map_or("", |(_, t)| t)
 }
 
-fn designers(s: &AppState) -> Vec<&SpeechModel> {
+pub(crate) fn designers(s: &AppState) -> Vec<&SpeechModel> {
     s.shell.speech_models.iter().filter(|m| m.design).collect()
 }
 

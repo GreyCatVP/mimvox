@@ -1,3 +1,4 @@
+import errno
 import importlib.util
 import io
 import json
@@ -6,6 +7,7 @@ import shutil
 import sys
 import tarfile
 import time
+import urllib.error
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -613,3 +615,133 @@ def test_rmtree_skips_a_missing_path_and_leaves_a_links_target(tmp_path):
     assert (target.stat().st_mode & 0o777) != 0o700 or os.name == "nt"
     setup._rmtree(target)
     assert not target.exists()
+
+
+@pytest.fixture
+def run_steps(tmp_path, monkeypatch):
+    """``main`` with every step stubbed: the engine step makes its interpreter, the steps named fail."""
+    monkeypatch.setattr(setup, "location_file", lambda plat: tmp_path / "config" / "location.toml")
+    monkeypatch.setattr(setup, "GUI", True)
+    s = make(tmp_path / "data")
+    monkeypatch.setattr(setup, "build_setup", lambda args: s)
+    monkeypatch.setattr(setup.Setup, "detect", lambda self: None)
+    monkeypatch.setattr(setup.Setup, "confirm", lambda self: None)
+    monkeypatch.setattr(setup.StepMeter, "stop", lambda self: 0.0)
+    monkeypatch.setattr(setup.Setup, "remove_unused_pythons", lambda self: None)
+
+    def run(components, failing):
+        def step(name):
+            def go(self, *args):
+                if name in failing:
+                    raise setup.SetupError(f"{name} broke")
+                if name == "engine_env":
+                    self.engine_python().parent.mkdir(parents=True, exist_ok=True)
+                    self.engine_python().write_bytes(b"")
+                if name == "clone_env":
+                    self.clone_python(args[0]).parent.mkdir(parents=True, exist_ok=True)
+                    self.clone_python(args[0]).write_bytes(b"")
+
+            return go
+
+        for name in (
+            "toolchains",
+            "engine_env",
+            "omnivoice_models",
+            "whisper_model",
+            "cast_runtime",
+            "cast_model",
+            "holos_env",
+            "holos_models_step",
+            "clone_env",
+            "clone_models_step",
+        ):
+            monkeypatch.setattr(setup.Setup, name, step(name))
+        return setup.main(["--gui", "--components", components])
+
+    return s, run
+
+
+def done_event(out):
+    return next(json.loads(line[9:]) for line in out.splitlines() if line.startswith("@@mimvox ") and '"done"' in line)
+
+
+def test_a_failed_optional_part_leaves_it_out_of_runtime_toml(run_steps, capsys):
+    s, run = run_steps
+    assert run("omnivoice,cast,ukrainian", {"cast_runtime"}) == 1
+    done = done_event(capsys.readouterr().out)
+    assert done == {
+        "event": "done",
+        "ok": True,
+        "missing": [{"id": "cast", "kind": "other", "message": "cast_runtime broke"}],
+    }
+    text = s.runtime_toml.read_text(encoding="utf-8")
+    assert 'components = ["speech", "omnivoice", "ukrainian"]' in text
+
+
+def test_a_failed_speech_model_is_optional_while_another_installs(run_steps, capsys):
+    s, run = run_steps
+    run("omnivoice,voxcpm", {"omnivoice_models"})
+    assert done_event(capsys.readouterr().out)["missing"] == [
+        {"id": "omnivoice", "kind": "other", "message": "omnivoice_models broke"}
+    ]
+    text = s.runtime_toml.read_text(encoding="utf-8")
+    assert 'components = ["speech", "voxcpm"]' in text
+    assert "omnivoice_model" not in text
+
+
+@pytest.mark.parametrize(
+    ("components", "failing"),
+    [
+        ("omnivoice,cast", {"whisper_model"}),
+        ("omnivoice,cast", {"engine_env"}),
+        ("omnivoice,voxcpm", {"omnivoice_models", "clone_env"}),
+    ],
+)
+def test_a_failed_core_part_fails_setup_without_runtime_toml(run_steps, capsys, components, failing):
+    s, run = run_steps
+    assert run(components, failing) == 1
+    done = done_event(capsys.readouterr().out)
+    assert done["ok"] is False
+    assert "missing" not in done
+    assert not s.runtime_toml.exists()
+
+
+def _wrapped(cause):
+    try:
+        raise setup.SetupError("Downloading x failed; run setup again to resume.") from cause
+    except setup.SetupError as error:
+        return error
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (_wrapped(urllib.error.HTTPError("u", 503, "Service Unavailable", None, None)), "server"),
+        (_wrapped(urllib.error.HTTPError("u", 404, "Not Found", None, None)), "other"),
+        (_wrapped(urllib.error.URLError(TimeoutError("timed out"))), "server"),
+        (_wrapped(ConnectionResetError()), "server"),
+        (OSError(errno.ENOSPC, "No space left on device"), "disk"),
+        (PermissionError(errno.EACCES, "Permission denied"), "busy"),
+        (setup.SetupError("The OmniVoice download finished but files are missing.", kind="incomplete"), "incomplete"),
+        (setup.SetupError("uv pip install failed (exit 1)."), "other"),
+    ],
+)
+def test_a_failed_step_is_told_in_plain_words(error, kind):
+    assert setup.failure_kind(error, free_gb=100.0) == kind
+
+
+def test_a_full_disk_is_told_whatever_failed():
+    assert setup.failure_kind(setup.SetupError("uv pip install failed (exit 1)."), free_gb=0.2) == "disk"
+
+
+def test_too_little_space_before_the_steps_tells_the_app_why(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(setup, "GUI", True)
+    s = make(tmp_path / "data")
+    monkeypatch.setattr(setup, "build_setup", lambda args: s)
+    monkeypatch.setattr(setup.Setup, "detect", lambda self: None)
+    monkeypatch.setattr(setup.Setup, "free_gb", lambda self: 3.0)
+    with pytest.raises(SystemExit):
+        setup.main(["--gui", "--components", "omnivoice"])
+    out = capsys.readouterr().out
+    assert '@@mimvox {"event": "stopped", "kind": "disk"}' in out
+    assert not s.runtime_toml.exists()
