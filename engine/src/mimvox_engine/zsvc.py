@@ -26,7 +26,6 @@ REQUIRED = (
     Path("whisper-small", "model.safetensors"),
     Path("whisper-small", "preprocessor_config.json"),
 )
-TIGHT_VRAM_GB = 10.0
 CONVERT_TIMEOUT_S = 180.0
 STEPS = {"best": 12, "fast": 8}  # measured: 12 matched 25 in similarity and WER
 
@@ -149,9 +148,10 @@ def get(runtime: dict[str, Any], data_root: str | Path) -> ZsvcWorker | None:
 
 
 def turn_lock(vram_gb: float) -> asyncio.Lock | None:
-    """``vram_gb`` is ``hello``'s total; 0 (unknown or not CUDA) means no lock. Loop thread."""
+    """On a graphics card the converter and the speech model take turns; ``vram_gb`` 0 (no CUDA) means no lock. Loop
+    thread."""
     global _TURN
-    if not 0.0 < float(vram_gb or 0.0) < TIGHT_VRAM_GB:
+    if not float(vram_gb or 0.0) > 0.0:
         return None
     if _TURN is None:
         _TURN = asyncio.Lock()

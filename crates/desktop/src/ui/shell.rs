@@ -124,8 +124,6 @@ pub struct ShellState {
     /// `None` until the engine says.
     pub components: Option<Vec<String>>,
     pub components_off: Vec<String>,
-    /// Why speech cannot run while `tts` is `no_memory`.
-    pub tts_message: Option<String>,
     pub active_voice: Option<String>,
     pub voice_menu_open: bool,
     /// Headless previews only (`caption::scenes`); `None` in the real app.
@@ -204,7 +202,6 @@ impl Default for ShellState {
             zero_shot_vc: false,
             components: None,
             components_off: Vec::new(),
-            tts_message: None,
             active_voice: None,
             voice_menu_open: false,
             caption_preview: None,
@@ -510,7 +507,6 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 tts: Some(hello.models.tts.as_str().to_owned()),
                 rvc: Some(hello.models.rvc.as_str().to_owned()),
             };
-            s.shell.tts_message = hello.models.tts_message.clone();
             if !hello.languages.is_empty() {
                 s.shell.languages = hello.languages.clone();
             }
@@ -538,9 +534,6 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
         EngineMsg::Event(ev) if ev.event == "models" => {
             let get = |k: &str| ev.data.get(k).and_then(Value::as_str).map(str::to_owned);
             let (new_tts, new_rvc) = (get("tts"), get("rvc"));
-            if new_tts.is_some() {
-                s.shell.tts_message = get("tts_message");
-            }
             if let EngineStatus::Ready { tts, rvc, .. } = &mut s.shell.engine {
                 let was_ready = tts.as_deref() == Some("ready") && rvc.as_deref() == Some("ready");
                 if new_tts.is_some() {
@@ -1014,9 +1007,7 @@ pub fn engine_look(s: &AppState) -> EngineLook {
         EngineStatus::Idle | EngineStatus::Starting { .. } => look(Tone::Warning, "Starting engine…", true, false),
         EngineStatus::Ready { tts, rvc, .. } => {
             let any = |want: &str| [tts, rvc].iter().any(|m| m.as_deref() == Some(want));
-            if tts.as_deref() == Some("no_memory") {
-                look(Tone::Danger, "Not enough memory", false, false)
-            } else if models_missing(s) {
+            if models_missing(s) {
                 look(Tone::Danger, "Models missing", false, false)
             } else if any("paused") && super::book::finding_speakers(s) {
                 look(Tone::Neutral, "Finding speakers · speech paused", false, false)
@@ -1042,7 +1033,7 @@ pub fn engine_details(s: &AppState) -> (String, Vec<String>) {
         return ("Setup is running; the engine starts again by itself when it finishes.".to_owned(), Vec::new());
     }
     let finding = super::book::finding_speakers(s);
-    engine_help(&s.shell.engine, super::setuprun::has(s, "training"), s.shell.tts_message.as_deref(), finding)
+    engine_help(&s.shell.engine, super::setuprun::has(s, "training"), finding)
 }
 
 fn engine_pill(s: &AppState, p: Palette, tight: bool) -> El {
@@ -1087,19 +1078,13 @@ fn engine_pill(s: &AppState, p: Palette, tight: bool) -> El {
 }
 
 /// `finding`: Book's speaker search, not training, has paused the speech models.
-fn engine_help(
-    engine: &EngineStatus,
-    training: bool,
-    tts_message: Option<&str>,
-    finding: bool,
-) -> (String, Vec<String>) {
+fn engine_help(engine: &EngineStatus, training: bool, finding: bool) -> (String, Vec<String>) {
     let model = |m: &Option<String>| match m.as_deref() {
         Some("ready") => "ready".to_owned(),
         Some("loading") => "loading…".to_owned(),
         Some("paused") if finding => "paused while Book finds who speaks".to_owned(),
         Some("paused") => "paused while a voice trains".to_owned(),
         Some("missing") => "not installed".to_owned(),
-        Some("no_memory") => "not enough memory (RAM)".to_owned(),
         Some(other) => other.to_owned(),
         None => "not loaded yet".to_owned(),
     };
@@ -1110,10 +1095,7 @@ fn engine_help(
         EngineStatus::Ready { device, tts, rvc } => {
             let any = |want: &str| [tts, rvc].iter().any(|m| m.as_deref() == Some(want));
             let missing = tts.as_deref() == Some("missing") || (training && rvc.as_deref() == Some("missing"));
-            let no_memory = tts.as_deref() == Some("no_memory");
-            let summary = if no_memory {
-                "Speech cannot run on this computer: it has too little memory (RAM) for the speech model on the processor."
-            } else if missing {
+            let summary = if missing {
                 "Some models are not installed. Install them in Settings > Modules."
             } else if any("paused") && finding {
                 "Book is finding who speaks: the speech models are paused so it has the GPU. They come back when it ends."
@@ -1124,10 +1106,7 @@ fn engine_help(
             } else {
                 "Ready: the speech models are loaded."
             };
-            let mut t = summary.to_owned();
-            if let Some(why) = tts_message.filter(|_| no_memory) {
-                t.push_str(&format!("\n{}", sentence(why)));
-            }
+            let t = summary.to_owned();
             let mut facts = Vec::new();
             if let Some(d) = device {
                 facts.push(format!("Device: {d}"));
@@ -1323,28 +1302,4 @@ fn engine_banner(s: &AppState, p: Palette) -> Option<El> {
             Button::new("Retry").small().icon(&icons::REFRESH).key("banner-retry").on_press(restart_engine).build(p),
         );
     Some(el().w_full().px(16.0).child(glass_card(p).w_full().child(row_)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::engine::protocol::Event;
-
-    const WHY: &str = "not enough memory (RAM) for speech on the processor: it needs 11 GB";
-
-    #[test]
-    fn too_little_ram_is_explained_instead_of_ready() {
-        let mut s = AppState::default();
-        s.shell.engine = EngineStatus::Ready { device: Some("CPU".into()), tts: Some("loading".into()), rvc: None };
-        let models = json!({"tts": "no_memory", "rvc": "ready", "tts_message": WHY});
-        on_engine(&mut s, &EngineMsg::Event(Event { event: "models".into(), job: None, data: models }));
-        assert_eq!(s.shell.tts_message.as_deref(), Some(WHY));
-        let (help, facts) = engine_help(&s.shell.engine, true, s.shell.tts_message.as_deref(), false);
-        assert!(help.starts_with("Speech cannot run on this computer"), "{help}");
-        assert!(help.ends_with("\nNot enough memory (RAM) for speech on the processor: it needs 11 GB."), "{help}");
-        assert_eq!(facts, ["Device: CPU", "Speech model: not enough memory (RAM)", "Voice conversion: ready"]);
-        let ready = json!({"tts": "ready", "rvc": "ready"});
-        on_engine(&mut s, &EngineMsg::Event(Event { event: "models".into(), job: None, data: ready }));
-        assert_eq!(s.shell.tts_message, None);
-    }
 }

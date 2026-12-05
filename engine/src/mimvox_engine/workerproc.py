@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import itertools
 import json
 import logging
@@ -57,6 +58,7 @@ LABELS = {
 }
 OP_LABELS = {"translate": "Translation", "separate_vocals": "Music removal"}
 NO_PICK = {"rvc", "speech"}  # nothing else to pick for them
+NO_MEMORY_WINERRORS = {8, 14, 1450, 1455}  # not enough memory / resources, the paging file is too small
 # WDDM moves other programs' video memory to system RAM, so after an out-of-memory the card looks free (measured: "3.2
 # of the card's 4.0 GB were free" beside a program holding 3 GB of a GTX 1650).
 GPU_FIGURES = sys.platform != "win32"
@@ -72,10 +74,8 @@ def out_of_memory(label: str, code: str, pick: bool = True) -> str:
             f"{label} cannot run now: the graphics card does not have enough free memory for it{room}. Close "
             f"programs that use the graphics card{then}"
         )
-    cap = memguard.cap_gb()
-    room = f" (Mimvox could use {cap:.1f} GB)" if cap else ""
     then = ", or pick another model." if pick else " and try again."
-    return f"{label} cannot run now: there is not enough free RAM for it{room}. Close other programs{then}"
+    return f"{label} cannot run now: there is not enough free RAM for it. Close other programs{then}"
 
 
 def gpu_memory() -> tuple[float | None, float | None]:
@@ -333,15 +333,20 @@ class WorkerClient:
         if sys.platform == "win32":
             kwargs["creationflags"] = aio.NO_WINDOW
         log.info("starting the %s worker", self.name)
-        proc = await asyncio.create_subprocess_exec(
-            *self.argv,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=None,
-            env=self.env,
-            limit=64 * 1024 * 1024,
-            **kwargs,
-        )
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *self.argv,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=None,
+                env=self.env,
+                limit=64 * 1024 * 1024,
+                **kwargs,
+            )
+        except OSError as exc:
+            if exc.errno != errno.ENOMEM and getattr(exc, "winerror", None) not in NO_MEMORY_WINERRORS:
+                raise
+            raise WorkerDied(f"the {self.name} worker could not start: {exc}", memory=True) from exc
         self._proc, self.pid = proc, proc.pid
         self._mark = memguard.mark()
         self._ready = loop.create_future()

@@ -84,22 +84,21 @@ flowchart LR
 - **Models in worker processes.** OmniVoice, RVC and Whisper/NLLB/Demucs each run in a persistent worker: a native crash cannot
   take the engine down, and handing the GPU to a training is ending the processes (all their VRAM and host RAM back at
   once).
-- **Memory limits that hold.** Mimvox must never run the computer out of memory. Every worker caps its PyTorch GPU
-  allocator at what it holds plus what the card has free beyond a reserve for the desktop (`worker_kit.gpu_fence`):
-  on Windows the NVIDIA driver would otherwise move an overflow into system RAM until the whole system runs out. An op
-  that does not fit fails with `no_vram`; the engine asks the idle workers to drop their models and retries it once
-  (`workerproc.make_room`). On Windows the engine and its workers share one Job Object whose memory cap is the system's
-  commit limit minus what other programs use and a reserve, recomputed before every worker op (GPU memory counts
-  against commit under WDDM, so a share of the RAM would be wrong); the job also ends them with the engine. On Linux
-  the engine starts itself again in its own systemd scope (`memguard.enter_scope`) with no swap and `OOMPolicy=continue`,
-  and sets the scope's `memory.max` to the RAM less what other programs use and a reserve before every worker op: the
-  kernel stops only the worker that outgrew it, and the engine reads that kill from the scope's `memory.events`
-  (`memguard.ran_out`). A worker that still does not fit after the others made room is stopped, so nothing stays half
-  loaded, and the request fails with `no_memory` and a sentence naming the model and what was short
-  (`workerproc.out_of_memory`). The commit counts the page file, so it misses a model on the CPU being paged out: before every model
-  pass on the CPU the speech worker refuses a computer with too little RAM in all (`worker_kit.ram_too_small`) and
-  checks how much of its weights is still in RAM (`worker_kit.ram_short`) and, before the first voice-clone prompt, that
-  the RAM has room for it (`worker_kit.ram_no_room`); each is reported as `no_memory` and releases the model.
+- **Memory limits that hold, on any hardware.** Mimvox never predicts from fixed figures whether a model fits: every
+  model tries the graphics card, then the processor, and only what actually ran out counts. Every worker caps its
+  PyTorch GPU allocator at what it holds plus what the card has free (`worker_kit.gpu_fence`): on Windows the NVIDIA
+  driver would otherwise move an overflow into system RAM until the whole system runs out. An op that does not fit
+  fails with `no_vram`; the engine asks the idle workers to drop their models, then stops them, and retries
+  (`workerproc.make_room`, `stop_idle`); a model that still does not fit moves to the processor. When RAM runs short is
+  the operating system's call (`memguard.py`). Linux: a watcher thread stops the largest worker while the kernel
+  reports memory pressure (30 % of the last second with some task waiting for memory, from `/proc/pressure/memory`)
+  and Mimvox's workers grow; the engine starts itself again in its own systemd scope with no swap and
+  `OOMPolicy=continue`, so the OOM killer stops only a worker, and the engine reads such a kill from the scope's
+  `memory.events`. Windows: the same watcher, with a 32 MB canary it touches every cycle as the sign (touching it takes
+  longer than a cycle once Windows evicts memory in use; the low-memory notification fires on ordinary paging, so it
+  is not used); the engine and its workers share one Job Object capped at the commit limit less what other programs
+  use (GPU memory counts against commit under WDDM). A worker stopped for memory, or still out of it after the retries, is ended so nothing stays half loaded, and
+  the request fails with `no_memory` and a sentence naming the model and what was short (`workerproc.out_of_memory`).
 - **A persistent engine.** Loading the models is the slow part. The engine starts once with the app and keeps OmniVoice
   and the RVC worker loaded in GPU memory, so each phrase pays only for synthesis (see
   [performance.md](performance.md)).

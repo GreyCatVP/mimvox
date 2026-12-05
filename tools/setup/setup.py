@@ -278,10 +278,6 @@ CAST_SHA256 = "0a270ec9fe6b34f4a0d33992b6135117b484ebc4766ab76b51d4ae8c457e4c42"
 CAST_DIR = "llm"
 CAST_OLD_DIR = "lyrics"  # where the dropped Sing feature kept the same file
 CAST_GB = 7.4
-CAST_MIN_VRAM_GB = 10.0  # 7.7 GB on the GPU while it reads, plus the desktop's share
-# GB of graphics memory, or of RAM to run on the processor, a speech model needs; measured on a 4 GB GTX 1650 with 8
-# GB of RAM, where OmniVoice needed more than 3.1 GB on the card and VoxCPM2's 5.7 GB of weights fit nowhere.
-MODEL_NEEDS = {"omnivoice": (5.0, 12.0), "voxcpm": (8.0, 16.0)}
 ENGINE_DIR = "engine"
 UV_PYTHON_DIR = "python"  # <runtime>/python, also in move_runtime.fix_venv_paths and crates/desktop/src/ui/setuprun.rs
 ENGINE_PYTHON = "3.14"
@@ -961,8 +957,6 @@ class Setup:
     gpu: Gpu = field(default_factory=lambda: Gpu("cpu"))
     uv_path: str = ""
     components: set[str] = field(default_factory=lambda: set(COMPONENTS))
-    # Components left out because this computer cannot run them: name -> (why, "hardware").
-    left_out: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def zero_shot_vc(self) -> bool:
@@ -1306,35 +1300,6 @@ class Setup:
             return amd_gpu() or Gpu("cpu")
         return Gpu("cpu")
 
-    def ram_gb(self) -> float | None:
-        try:
-            if self.plat == "linux":
-                for line in Path("/proc/meminfo").read_text().splitlines():
-                    if line.startswith("MemTotal:"):
-                        return int(line.split()[1]) / 2**20
-            elif self.plat == "macos":
-                return int(self.read(["sysctl", "-n", "hw.memsize"]).strip()) / 2**30
-            elif self.plat == "windows":
-                import ctypes
-
-                class Status(ctypes.Structure):
-                    _fields_ = [
-                        ("length", ctypes.c_ulong),
-                        ("load", ctypes.c_ulong),
-                        ("total", ctypes.c_ulonglong),
-                        *(
-                            (n, ctypes.c_ulonglong)
-                            for n in ("avail", "page", "page_avail", "virt", "virt_avail", "ext")
-                        ),
-                    ]
-
-                st = Status(length=ctypes.sizeof(Status))
-                if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st)):
-                    return st.total / 2**30
-        except (OSError, ValueError, AttributeError):
-            pass
-        return None
-
     def free_gb(self) -> float:
         return shutil.disk_usage(self._existing_parent(self.data_dir)).free / 1e9
 
@@ -1370,39 +1335,6 @@ class Setup:
                 "Better translation left out: it runs on an NVIDIA or AMD GPU (--add better_translation installs it "
                 "anyway)."
             )
-        # The app always sends --components; on a first install it means "everything that runs here".
-        first = not args.components or (GUI and previous is None)
-        if (
-            "cast" in chosen
-            and first
-            and not (previous and "cast" in previous)
-            and not (self.gpu.backend == "mps" or (self.gpu.backend == "cuda" and self.gpu.vram_gb >= CAST_MIN_VRAM_GB))
-        ):
-            chosen.discard("cast")
-            self.left_out["cast"] = (f"needs a GPU with {CAST_MIN_VRAM_GB:g} GB of memory or a Mac", "hardware")
-            say(
-                f"Character voices left out: they need a GPU with {CAST_MIN_VRAM_GB:g} GB of memory or a Mac "
-                "(--add cast installs them anyway)."
-            )
-        ram = self.ram_gb()
-        for name, (gpu_gb, ram_gb) in MODEL_NEEDS.items():
-            if (
-                name in chosen
-                and first
-                and previous is None
-                and not (self.gpu.backend == "mps" or self.gpu.vram_gb >= gpu_gb - 0.5)
-                and ram is not None
-                and ram < ram_gb - 0.5
-            ):
-                chosen.discard(name)
-                self.left_out[name] = (f"needs a GPU with {gpu_gb:g} GB of memory or {ram_gb:g} GB of RAM", "hardware")
-                say(
-                    f"{CLONE_MODELS[name]['label'] if name in CLONE_MODELS else 'OmniVoice'} left out: it needs a GPU "
-                    f"with {gpu_gb:g} GB of memory or {ram_gb:g} GB of RAM, and this computer has {ram:.0f} GB "
-                    f"(--add {name} installs it anyway)."
-                )
-        if self.left_out.keys() & set(SPEECH_MODELS) and not chosen & set(SPEECH_MODELS):
-            chosen.add("chatterbox")
         if args.add:
             chosen |= parse(args.add)
         if args.better_translation == "yes":
@@ -3565,7 +3497,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         warn("--skip-models: no model files were downloaded; run setup again without it before using the app.")
 
     only_optional = missing == broken
-    missing = {**setup.left_out, **missing}
     if missing and only_optional:
         say("Setup finished without these optional parts; the app works without them:")
         for name, (why, _kind) in missing.items():

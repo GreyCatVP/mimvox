@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import mmap
 import os
 import sys
 import textwrap
@@ -8,7 +7,7 @@ import textwrap
 import numpy as np
 import pytest
 import soundfile as sf
-from mimvox_engine import aio, backends, book, config, speech, tts, worker_kit
+from mimvox_engine import aio, backends, book, config, speech, tts
 from mimvox_engine.backends import SynthParams, omnivoice
 from mimvox_engine.registry import EngineError
 from mimvox_engine.workerproc import WorkerClient, WorkerDied, WorkerError
@@ -31,8 +30,6 @@ FAKE_WORKER = textwrap.dedent("""
         time.sleep(req.get("sleep", 0))
         print(json.dumps({"id": req["id"], "ok": True, "result": {"op": req["op"]}}), flush=True)
 """)
-
-GB = 2**30
 
 
 def _run(tmp_path, body):
@@ -85,55 +82,6 @@ def test_a_fixed_timeout_alone_still_works(tmp_path):
     assert _run(tmp_path, body) == {"op": "synth"}
 
 
-@pytest.mark.parametrize(
-    ("total", "available", "out", "short"),
-    [
-        (8 * GB, 0, 3 * GB, True),  # the QA laptop: nothing available, the model compressed away
-        (8 * GB, int(0.4 * GB), int(1.5 * GB), True),
-        (8 * GB, 2 * GB, 3 * GB, False),  # paged out but RAM free again: the pages come back once
-        (8 * GB, 0, int(0.5 * GB), False),  # RAM full, the model itself in it
-        (64 * GB, 2 * GB, 2 * GB, True),  # 5 % of 64 GB is above the 0.5 GB floor
-        (64 * GB, 4 * GB, 2 * GB, False),
-    ],
-)
-def test_thrashing(total, available, out, short):
-    assert worker_kit.thrashing(total, available, out) is short
-
-
-def test_ram_short_counts_the_weights_outside_ram(monkeypatch):
-    ranges = [(0x10000, 2 * GB), (0x90000000, 2 * GB)]
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (8 * GB, 0))
-    monkeypatch.setattr(worker_kit, "resident_share", lambda r: 0.25)
-    msg = worker_kit.ram_short(ranges)
-    assert msg is not None and "3.0 GB of it are no longer in the 8 GB of RAM, 0.0 GB free" in msg
-    monkeypatch.setattr(worker_kit, "resident_share", lambda r: 0.9)
-    assert worker_kit.ram_short(ranges) is None
-    monkeypatch.setattr(worker_kit, "resident_share", lambda r: pytest.fail("not asked while RAM is free"))
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (8 * GB, 3 * GB))
-    assert worker_kit.ram_short(ranges) is None
-
-
-def test_resident_share_of_touched_memory():
-    import ctypes
-
-    buf = mmap.mmap(-1, 64 * worker_kit.PAGE)
-    buf.write(b"x" * len(buf))
-    addr = ctypes.addressof(ctypes.c_char.from_buffer(buf))
-    share = worker_kit.resident_share([(addr, len(buf))])
-    if share is None:
-        pytest.skip("no residency query on this platform")
-    assert share == 1.0
-    fresh = mmap.mmap(-1, 64 * worker_kit.PAGE)  # never touched: no page of it is in RAM yet
-    assert worker_kit.resident_share([(ctypes.addressof(ctypes.c_char.from_buffer(fresh)), len(fresh))]) == 0.0
-
-
-def test_physical_memory():
-    mem = worker_kit.physical_memory()
-    if mem is None:
-        pytest.skip("not known on this platform")
-    assert 0 < mem[1] <= mem[0]
-
-
 class StubClient:
     def __init__(self, error=None):
         self.error = error
@@ -148,7 +96,7 @@ class StubClient:
 
 def _backend(device, loaded=None, error=None):
     b = omnivoice.OmniVoiceBackend()
-    b._client, b._device, b._status = StubClient(error), device, "ready"
+    b._client, b._device, b._status, b._runtime = StubClient(error), device, "ready", {}
     if loaded:
         b.last_load = {"device": loaded}
     return b
@@ -174,22 +122,12 @@ def test_cpu_has_no_fixed_limit_only_the_stall_watchdog(tmp_path, device, loaded
     assert b._client.calls == [("synth", None, omnivoice.CPU_STALL_S)]
 
 
-def test_a_thrashing_cpu_worker_is_short_of_memory_for_a_book(tmp_path):
-    msg = worker_kit.NO_RAM_CPU.format(out=3.0, total=8, free=0.0)
-    b = _backend("cpu", error=WorkerError("no_memory", msg))
+def test_a_cpu_worker_short_of_ram_is_short_of_memory_for_a_book(tmp_path):
+    b = _backend("cpu", error=WorkerError("no_memory", "not enough free memory (RAM)"))
     with pytest.raises(EngineError, match="not enough free memory") as info:
         _synth(b, tmp_path)
     assert info.value.code == "no_memory"
     assert book._short_of_memory(info.value)
-
-
-def test_too_little_ram_in_all_is_not_worth_a_book_retry(tmp_path):
-    msg = worker_kit.NO_RAM_CPU_TOTAL.format(need=11, total=7.4)
-    b = _backend("cpu", error=WorkerError("no_memory", msg, permanent=True))
-    with pytest.raises(EngineError) as info:
-        _synth(b, tmp_path)
-    assert info.value.code == "no_memory" and info.value.message == msg
-    assert not book._short_of_memory(info.value)
 
 
 @pytest.mark.parametrize(("device", "forgets"), [("cpu", True), ("cuda", False)])
@@ -216,16 +154,6 @@ def test_no_memory_keeps_its_code_from_warm_and_the_speech_worker(tmp_path):
     assert info.value.code == "internal"
     assert speech.SpeechError("no_memory", "full").engine_error().code == "no_memory"
     assert speech.SpeechError("weird", "x").engine_error().code == "internal"
-
-
-def test_ram_too_small(monkeypatch):
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (int(7.4 * GB), 2 * GB))
-    msg = worker_kit.ram_too_small(11)
-    assert msg is not None and "at least 11 GB of RAM and this one has 7.4 GB" in msg
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (int(11.7 * GB), 0))
-    assert worker_kit.ram_too_small(11) is None  # a full 12 GB computer is the other check's business
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: None)
-    assert worker_kit.ram_too_small(11) is None
 
 
 def test_a_worker_that_dies_is_retried_once(tmp_path):
@@ -307,11 +235,6 @@ STUB_OMNIVOICE = textwrap.dedent("""
             return []
 
         def create_voice_clone_prompt(self, audio, ref_text=None):
-            full = os.environ.get("FAKE_RAM_FULL")
-            if full:  # the prompt grew the worker: its weights are paged out while that file exists
-                import sys
-                sys.modules["__main__"].kit.ram_short = lambda r: "not enough free memory (RAM): fake" \
-                    if os.path.exists(full) else None
             with open(os.environ["FAKE_PROMPTS"], "a") as fh:
                 fh.write("p")
             return "prompt"
@@ -326,7 +249,7 @@ LAUNCH = (
 )
 
 
-def _stub_worker(tmp_path, device, need_gb, load_s=0.0, gpu=None, prompt_gb=0, ram_full=None):
+def _stub_worker(tmp_path, device, load_s=0.0):
     """A client of the real OmniVoice worker script over stub torch and omnivoice modules, and the params of an op."""
     stubs = tmp_path / "stubs"
     (stubs / "torch").mkdir(parents=True, exist_ok=True)
@@ -338,13 +261,10 @@ def _stub_worker(tmp_path, device, need_gb, load_s=0.0, gpu=None, prompt_gb=0, r
     env = dict(
         os.environ,
         MIMVOX_OMNIVOICE_FAST="0",
-        MIMVOX_CPU_RAM_NEED_GB=str(need_gb),
-        FAKE_CUDA="1" if (device == "cuda" if gpu is None else gpu) else "0",
+        FAKE_CUDA="1" if device == "cuda" else "0",
         FAKE_LOADED=str(tmp_path / "loaded"),
         FAKE_LOAD_S=str(load_s),
         FAKE_PROMPTS=str(tmp_path / "prompts"),
-        MIMVOX_CPU_PROMPT_GB=str(prompt_gb),
-        **({"FAKE_RAM_FULL": str(ram_full)} if ram_full else {}),
     )
     argv = [
         sys.executable,
@@ -367,11 +287,11 @@ def _stub_worker(tmp_path, device, need_gb, load_s=0.0, gpu=None, prompt_gb=0, r
     return WorkerClient("omnivoice", argv, env, start_timeout=60.0), params
 
 
-def _omnivoice_worker(tmp_path, device, need_gb, ops, **kw):
+def _omnivoice_worker(tmp_path, device, ops, **kw):
     """The result or the error code per op."""
 
     async def main():
-        client, params = _stub_worker(tmp_path, device, need_gb, **kw)
+        client, params = _stub_worker(tmp_path, device, **kw)
         answers = []
         try:
             for op in ops:
@@ -386,127 +306,30 @@ def _omnivoice_worker(tmp_path, device, need_gb, ops, **kw):
     return asyncio.run(main())
 
 
-needs_ram_figure = pytest.mark.skipif(worker_kit.physical_memory() is None, reason="RAM size not known here")
-
-
-@needs_ram_figure
-def test_cpu_refuses_every_pass_up_front_on_a_computer_with_too_little_ram(tmp_path):
-    assert _omnivoice_worker(tmp_path, "cpu", 10**6, ["load", "warm", "synth", "inspect"]) == [("no_memory", True)] * 4
-    assert not (tmp_path / "loaded").exists()  # refused before the model was loaded
-
-
-@needs_ram_figure
-def test_cpu_speaks_when_the_ram_is_enough(tmp_path):
-    load, warm, synth = _omnivoice_worker(tmp_path, "cpu", 0, ["load", "warm", "synth"])
+def test_cpu_speaks(tmp_path):
+    load, warm, synth = _omnivoice_worker(tmp_path, "cpu", ["load", "warm", "synth"])
     assert load["device"] == "cpu" and "elapsed_s" in warm and synth["out"] == str(tmp_path / "out.wav")
-
-
-@needs_ram_figure
-def test_the_gpu_skips_the_ram_check(tmp_path):
-    (synth,) = _omnivoice_worker(tmp_path, "cuda", 10**6, ["synth"], prompt_gb=10**6)
-    assert synth["out"] == str(tmp_path / "out.wav")
-
-
-@needs_ram_figure
-def test_a_refusal_after_the_prompt_grew_the_worker_releases_the_model(tmp_path):
-    full, loaded = tmp_path / "full", tmp_path / "loaded"
-    full.touch()
-
-    async def main():
-        client, params = _stub_worker(tmp_path, "cpu", 0, ram_full=full)
-        try:
-            with pytest.raises(WorkerError) as info:
-                await client.call("synth", params, timeout=60.0, retry=False)
-            status = await client.call("status", {}, timeout=60.0)
-            full.unlink()
-            loaded.unlink()
-            return info.value, status, await client.call("synth", params, timeout=60.0, retry=False)
-        finally:
-            await client.close()
-
-    refused, status, synth = asyncio.run(main())
-    assert (refused.code, refused.permanent, refused.message) == (
-        "no_memory",
-        False,
-        "not enough free memory (RAM): fake",
-    )
-    assert status["loaded"] is False
-    assert loaded.exists() and synth["out"] == str(tmp_path / "out.wav")
-
-
-@needs_ram_figure
-def test_the_first_prompt_needs_room_to_grow(tmp_path):
-    refused, status = _omnivoice_worker(tmp_path, "cpu", 0, ["synth", "status"], prompt_gb=10**6)
-    assert refused == ("no_memory", False) and status["loaded"] is False
-    assert (tmp_path / "loaded").exists() and not (tmp_path / "prompts").exists()
-
-
-def test_ram_no_room(monkeypatch):
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (16 * GB, 3 * GB))
-    msg = worker_kit.ram_no_room(3.2)
-    assert msg is not None and "needs about 3.2 GB more" in msg and "3.0 GB of the 16 GB of RAM are free" in msg
-    assert "use a computer with more RAM" in msg
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (16 * GB, 5 * GB))
-    assert worker_kit.ram_no_room(3.2) is None
 
 
 def _installed(monkeypatch):
     monkeypatch.setattr(omnivoice, "installed", lambda runtime: True)
 
 
-def test_cpu_with_too_little_ram_loads_nothing_and_says_why(monkeypatch, caplog):
+def test_the_cpu_loads(monkeypatch):
     _installed(monkeypatch)
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (8 * GB, 5 * GB))
-    b = omnivoice.OmniVoiceBackend()
-    monkeypatch.setattr(b, "_ensure_client", lambda runtime: pytest.fail("no worker on such a computer"))
-    with caplog.at_level(logging.INFO):
-        asyncio.run(b.load({"device": {"backend": "cpu"}}))
-    msg = worker_kit.NO_RAM_CPU_TOTAL.format(need=omnivoice.CPU_RAM_NEED_GB, total=8.0)
-    assert b.status() == "no_memory" and b.status_message() == msg
-    assert [r.levelname for r in caplog.records] == ["WARNING"]
-    with pytest.raises(EngineError) as info:
-        tts.check_backend_ready(b)
-    assert (info.value.code, info.value.message) == ("no_memory", msg)
-    with pytest.raises(EngineError) as info:
-        asyncio.run(b.synthesize("Hi.", "en", "ref.wav", SynthParams(out_path="out.wav")))
-    assert info.value.code == "no_memory"
-
-
-def test_enough_ram_on_the_cpu_loads(monkeypatch):
-    _installed(monkeypatch)
-    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (32 * GB, 20 * GB))
     b = omnivoice.OmniVoiceBackend()
     b._client = StubClient()
     asyncio.run(b.load({"device": {"backend": "cpu"}}))
     assert b._client.calls == [("load", omnivoice.LOAD_TIMEOUT_S, None)]
-    assert b.status() == "ready" and b.status_message() is None
+    assert b.status() == "ready"
 
 
-@needs_ram_figure
-def test_a_worker_on_the_cpu_refuses_to_load_and_ends(tmp_path, monkeypatch):
-    _installed(monkeypatch)
-
-    async def main():
-        b = omnivoice.OmniVoiceBackend()
-        b._client, _ = _stub_worker(tmp_path, "cuda", 10**6, gpu=False)  # asked for a GPU, found none
-        try:
-            await b.load({"device": {"backend": "cuda"}})
-            return b.status(), b.status_message(), b._client.alive()
-        finally:
-            await b._client.close()
-
-    status, msg, alive = asyncio.run(main())
-    assert status == "no_memory" and "for speech on the processor" in msg and not alive
-    assert not (tmp_path / "loaded").exists()
-
-
-@needs_ram_figure
 def test_stopping_while_the_model_loads_is_not_an_error(tmp_path, monkeypatch, caplog):
     _installed(monkeypatch)
 
     async def main():
         b = omnivoice.OmniVoiceBackend()
-        b._client, _ = _stub_worker(tmp_path, "cpu", 0, load_s=30.0)
+        b._client, _ = _stub_worker(tmp_path, "cpu", load_s=30.0)
         loading = asyncio.ensure_future(b.load({"device": {"backend": "cpu"}}))
         while not (tmp_path / "loaded").exists():
             await asyncio.sleep(0.05)
@@ -621,12 +444,6 @@ def test_a_request_during_the_gpu_warm_up_waits_behind_it_and_speaks(tmp_path, m
 def test_the_cpu_skips_the_start_up_warm_up(tmp_path, monkeypatch):
     events, seen = _start_up(tmp_path, monkeypatch, "cpu")
     assert seen == [] and events[-1]["tts"] == "ready"
-
-
-def test_too_little_ram_is_reported_in_the_models_event(tmp_path, monkeypatch):
-    events, seen = _start_up(tmp_path, monkeypatch, "cpu", load=lambda b: b._refuse("too little RAM"))
-    assert seen == []
-    assert events[-1] == {"tts": "no_memory", "rvc": "missing", "tts_message": "too little RAM"}
 
 
 def test_a_refused_start_up_warm_up_is_one_warning(tmp_path, monkeypatch, caplog):

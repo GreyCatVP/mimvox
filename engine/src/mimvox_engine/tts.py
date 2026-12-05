@@ -44,7 +44,7 @@ _SETTLED: asyncio.Event | None = None  # set while no model is "loading"
 
 def speech_status() -> str:
     own = OMNIVOICE.status()
-    if own not in ("missing", "no_memory"):
+    if own != "missing":
         return own
     others = {b.status() for b in backends.selectable() if b is not OMNIVOICE}
     for state in ("ready", "idle", "loading", "paused"):
@@ -54,11 +54,7 @@ def speech_status() -> str:
 
 
 def models_status() -> dict[str, str]:
-    snap = {"tts": speech_status(), "rvc": _RVC_STATUS[0]}
-    why = OMNIVOICE.status_message()
-    if why:
-        snap["tts_message"] = why
-    return snap
+    return {"tts": speech_status(), "rvc": _RVC_STATUS[0]}
 
 
 def _settled() -> asyncio.Event:
@@ -303,8 +299,6 @@ async def load_models(ctx: Context) -> None:
             await OMNIVOICE.load(ctx.runtime)
             if OMNIVOICE.status() == "missing" and omnivoice_installed(ctx.runtime):
                 errors["tts"] = "OmniVoice failed to load (see the log); run setup"
-            elif OMNIVOICE.status() == "no_memory":
-                errors["tts"] = OMNIVOICE.status_message() or "not enough memory (RAM)"
         except Exception as exc:
             log.exception("the speech model failed to load")
             errors["tts"] = f"{type(exc).__name__}: {exc}"
@@ -326,9 +320,7 @@ async def load_models(ctx: Context) -> None:
     if aio.closing():
         log.info("model loading stopped: the engine is shutting down")
         return
-    tts_state = "ready" if "tts" not in errors else "no_memory" if OMNIVOICE.status() == "no_memory" else "missing"
-    if tts_state == "no_memory" and speech_status() == "ready":  # another model speaks while OmniVoice cannot
-        tts_state = "ready"
+    tts_state = "ready" if "tts" not in errors else "missing"
     if OMNIVOICE.status() == "missing" and speech_status() == "missing" and "tts" not in errors:
         errors["tts"] = "no voice-cloning model is installed; run setup"
     if tts_state == "ready" and OMNIVOICE.available() and not OMNIVOICE.on_cpu():
@@ -336,10 +328,7 @@ async def load_models(ctx: Context) -> None:
     if aio.closing():
         return
     rvc_state = "ready" if "rvc" not in errors and worker is not None else "missing"
-    if OMNIVOICE.status() == "no_memory" and tts_state == "ready":  # keep its refusal: Auto picks the model that speaks
-        _set_status(ctx, rvc=rvc_state)
-    else:
-        _set_status(ctx, tts=tts_state, rvc=rvc_state)
+    _set_status(ctx, tts=tts_state, rvc=rvc_state)
     log.info("models ready in %.1fs: %s", time.time() - t0, models_status())
     if errors:
         log.warning("model start-up problems: %s", errors)
@@ -429,6 +418,9 @@ def speech_language(params: dict[str, Any], key: str = "language") -> tuple[str,
     if model != "auto":
         return lang, named_model(model, lang)
     backend = backends.for_language(lang, skip=() if exact else ("holos",))
+    waiting = {b.status() for b in backends.all_backends() if lang in b.languages} & {"loading", "paused"}
+    if backend is None and waiting:
+        _check_state("loading" if "loading" in waiting else "paused")
     if backend is None:
         raise EngineError(
             "bad_request",
@@ -455,16 +447,14 @@ def named_model(model: Any, lang: str) -> backends.TtsBackend:
 
 
 def check_backend_ready(backend: backends.TtsBackend) -> None:
-    _check_state(backend.status(), backend.status_message())
+    _check_state(backend.status())
 
 
 def check_speech_ready() -> None:
-    _check_state(speech_status(), OMNIVOICE.status_message())
+    _check_state(speech_status())
 
 
-def _check_state(state: str, message: str | None) -> None:
-    if state == "no_memory":
-        raise EngineError("no_memory", message or "There is not enough memory for speech. Close other programs.")
+def _check_state(state: str) -> None:
     if state not in ("ready", "idle"):
         raise EngineError(
             "not_ready",

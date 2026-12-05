@@ -6,13 +6,11 @@ import asyncio
 import concurrent.futures
 import contextlib
 import json
-import mmap
 import os
 import re
 import sys
 import threading
 import traceback
-from pathlib import Path
 
 
 class Cancelled(Exception):
@@ -31,12 +29,6 @@ class OpError(Exception):
 # On Windows the NVIDIA "CUDA sysmem fallback" (default since driver 536.40) moves an allocation that does not fit
 # into system RAM instead of failing, starving the desktop; so every worker caps its PyTorch allocator itself.
 
-VRAM_RESERVE_GB = float(os.environ.get("MIMVOX_VRAM_RESERVE_GB", "1.5"))
-# Measured on a 4 GB GTX 1650: the 1.5 GB reserve left Chatterbox 2.6 GB, too little to speak a sentence.
-SMALL_CARD_GB, SMALL_CARD_RESERVE_GB = 6.0, 0.5
-# Measured on the same card: OmniVoice alone was capped at 2.72 GB and stopped 44 MB short with 0.5 GB still free.
-LAST_RESORT_RESERVE_GB = 0.15
-_LAST_RESORT = [False]
 # Measured: an idle Mimvox that kept its workers held 19 GB of commit and 6.6 GB of RAM. 0 keeps workers forever.
 IDLE_EXIT_S = float(os.environ.get("MIMVOX_IDLE_EXIT_S", "600"))
 NO_VRAM = "not enough free GPU memory: close programs that use the graphics card (games, video, browsers) and try again"
@@ -45,25 +37,6 @@ NO_COMMIT = (
     "not enough free memory: the graphics card has room, but Windows has no memory left to back it; close "
     "other programs and try again"
 )
-NO_RAM_CPU = (
-    "not enough free memory (RAM): the speech model needs more RAM than is free on this computer ({out:.1f} "
-    "GB of it are no longer in the {total:.0f} GB of RAM, {free:.1f} GB free), so speech on the processor "
-    "would take minutes per sentence; close other programs or use a computer with more RAM"
-)
-NO_RAM_CPU_GROW = (
-    "not enough free memory (RAM): the speech model needs about {need:.1f} GB more to take on a voice "
-    "and {free:.1f} GB of the {total:.0f} GB of RAM are free on this computer; close other programs or "
-    "use a computer with more RAM"
-)
-NO_RAM_CPU_TOTAL = (
-    "not enough memory (RAM) for speech on the processor: it needs a computer with at least {need:.0f} "
-    "GB of RAM and this one has {total:.1f} GB, so the speech model would be swapped out to the disk "
-    "and take minutes per sentence; use a graphics card or a computer with more RAM"
-)
-# The commit cap (memguard) counts the page file: a model that works from RAM on the CPU is checked against the RAM.
-RAM_LOW_SHARE, RAM_LOW_MIN_GB, OUT_MIN_GB = 0.05, 0.5, 1.0
-PAGE = mmap.PAGESIZE
-RESIDENT_STRIDE = 16 * PAGE
 
 
 def _cuda_torch(start=False):
@@ -80,26 +53,6 @@ def _cuda_torch(start=False):
     return torch
 
 
-def gpu_free_gb():
-    """Starts CUDA when needed."""
-    torch = _cuda_torch(start=True)
-    if torch is None:
-        return 0.0
-    free, total = torch.cuda.mem_get_info()
-    return max(0.0, free / 2**30 - vram_reserve_gb(total))
-
-
-def vram_reserve_gb(total=None):
-    if "MIMVOX_VRAM_RESERVE_GB" in os.environ:
-        return VRAM_RESERVE_GB
-    if _LAST_RESORT[0]:
-        return LAST_RESORT_RESERVE_GB
-    if total is None:
-        torch = _cuda_torch()
-        total = torch.cuda.mem_get_info()[1] if torch is not None else None
-    return SMALL_CARD_RESERVE_GB if total is not None and total / 2**30 <= SMALL_CARD_GB else VRAM_RESERVE_GB
-
-
 def gpu_fence(start=False):
     """Call it with ``start=True`` right before a model is first loaded onto the GPU. Returns the cap in GB."""
     torch = _cuda_torch(start)
@@ -108,7 +61,7 @@ def gpu_fence(start=False):
     try:
         free, total = torch.cuda.mem_get_info()
         held = torch.cuda.memory_reserved()
-        allow = held + max(0, free - int(vram_reserve_gb(total) * 2**30))
+        allow = held + free
         torch.cuda.set_per_process_memory_fraction(max(0.01, min(1.0, allow / total)))
         return allow / 2**30
     except Exception:
@@ -209,125 +162,6 @@ class _Trimmer:
         gc.collect()
         trim_working_set()
         self.just_trimmed = True
-
-
-def physical_memory():
-    """(total, available) bytes of RAM, or None where they are not known."""
-    try:
-        if os.name == "nt":
-            import ctypes
-
-            class Status(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_uint32),
-                    ("dwMemoryLoad", ctypes.c_uint32),
-                    *[
-                        (n, ctypes.c_uint64)
-                        for n in (
-                            "ullTotalPhys",
-                            "ullAvailPhys",
-                            "ullTotalPageFile",
-                            "ullAvailPageFile",
-                            "ullTotalVirtual",
-                            "ullAvailVirtual",
-                            "ullAvailExtendedVirtual",
-                        )
-                    ],
-                ]
-
-            s = Status()
-            s.dwLength = ctypes.sizeof(s)
-            if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
-                return None
-            return s.ullTotalPhys, s.ullAvailPhys
-        if sys.platform.startswith("linux"):
-            info = {}
-            with Path("/proc/meminfo").open(encoding="ascii", errors="replace") as fh:
-                for line in fh:
-                    name, _, rest = line.partition(":")
-                    info[name] = int(rest.split()[0]) * 1024
-            return info["MemTotal"], info["MemAvailable"]
-    except Exception:
-        return None
-    return None
-
-
-def resident_share(ranges):
-    """Share of the pages of ``(address, length)`` ranges of this process that are in RAM (not paged out or compressed),
-    one page in RESIDENT_STRIDE // PAGE sampled; None where it cannot be read."""
-    spans = [(start - start % PAGE, start + length) for start, length in ranges if length > 0]
-    try:
-        import ctypes
-
-        if os.name == "nt":
-
-            class Info(ctypes.Structure):
-                _fields_ = [("VirtualAddress", ctypes.c_void_p), ("VirtualAttributes", ctypes.c_size_t)]
-
-            addrs = [a for a0, end in spans for a in range(a0, end, RESIDENT_STRIDE)]
-            if not addrs:
-                return None
-            k32, psapi = ctypes.windll.kernel32, ctypes.windll.psapi
-            k32.GetCurrentProcess.restype = ctypes.c_void_p
-            psapi.QueryWorkingSetEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
-            buf = (Info * len(addrs))(*[Info(a, 0) for a in addrs])
-            if not psapi.QueryWorkingSetEx(k32.GetCurrentProcess(), buf, ctypes.sizeof(buf)):
-                return None
-            return sum(i.VirtualAttributes & 1 for i in buf) / len(addrs)  # bit 0: Valid
-        if sys.platform.startswith("linux"):
-            libc = ctypes.CDLL(None, use_errno=True)
-            libc.mincore.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]
-            step, inside, total = RESIDENT_STRIDE // PAGE, 0, 0
-            for a0, end in spans:
-                vec = (ctypes.c_ubyte * ((end - a0 + PAGE - 1) // PAGE))()
-                if libc.mincore(a0, end - a0, vec) != 0:
-                    return None
-                picked = vec[::step]
-                inside += sum(v & 1 for v in picked)
-                total += len(picked)
-            return inside / total if total else None
-    except Exception:
-        return None
-    return None
-
-
-def thrashing(total, available, out):
-    """The RAM is full and at least OUT_MIN_GB of a model that works from it is not in it."""
-    return available < _ram_low(total) and out >= OUT_MIN_GB * 2**30
-
-
-def ram_short(ranges):
-    """The message when the RAM is full and the model whose weights are ``ranges`` is partly paged out; else None."""
-    mem = physical_memory()
-    if mem is None or mem[1] >= _ram_low(mem[0]):
-        return None
-    share = resident_share(ranges)
-    if share is None:
-        return None
-    out = (1.0 - share) * sum(length for _, length in ranges)
-    if not thrashing(mem[0], mem[1], out):
-        return None
-    return NO_RAM_CPU.format(out=out / 2**30, total=mem[0] / 2**30, free=mem[1] / 2**30)
-
-
-def ram_no_room(grow_gb):
-    """The message when the RAM cannot take ``grow_gb`` more and stay above the low mark; else None."""
-    mem = physical_memory()
-    if mem is None or mem[1] >= grow_gb * 2**30 + _ram_low(mem[0]):
-        return None
-    return NO_RAM_CPU_GROW.format(need=grow_gb, free=mem[1] / 2**30, total=mem[0] / 2**30)
-
-
-def ram_too_small(need_gb):
-    """The message when this computer has less RAM than ``need_gb`` in all; else None (also where it is not known)."""
-    mem = physical_memory()
-    if mem is None or mem[0] >= need_gb * 2**30:
-        return None
-    return NO_RAM_CPU_TOTAL.format(need=need_gb, total=mem[0] / 2**30)
-
-
-def _ram_low(total):
-    return max(RAM_LOW_MIN_GB * 2**30, RAM_LOW_SHARE * total)
 
 
 def gpu_cleanup():
@@ -481,17 +315,7 @@ class Worker:
             if fn is None:
                 raise OpError("bad_request", f"unknown op {req.get('op')!r}")
             gpu_fence()
-            try:
-                result = fn(req)
-            except BaseException as exc:
-                if not is_vram_error(exc) or _LAST_RESORT[0] or "MIMVOX_VRAM_RESERVE_GB" in os.environ:
-                    raise
-                _LAST_RESORT[0] = True
-                gpu_cleanup()
-                cap = gpu_fence()
-                self.log(f"op {req.get('op')} ran out of GPU memory; trying once more with the card's last free memory")
-                self.log(f"VRAM cap now {cap:.2f} GB" if cap is not None else "VRAM cap unknown")
-                result = fn(req)
+            result = fn(req)
             self.send({"id": rid, "ok": True, "result": result if isinstance(result, dict) else {}})
         except Cancelled:
             self.send({"id": rid, "ok": False, "code": "cancelled", "error": "cancelled"})

@@ -10,7 +10,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from .. import aio, components, config, worker_kit
+from .. import aio, components, config
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
@@ -44,7 +44,6 @@ LOAD_TIMEOUT_S = 300.0
 # On the CPU a segment took 190-213 s and a first reference transcription 125 s on an 8 GB laptop: no fixed limit, the
 # worker reports each model pass and only a silence this long ends it.
 CPU_STALL_S = 600.0
-CPU_RAM_NEED_GB = float(os.environ.get("MIMVOX_CPU_RAM_NEED_GB", "11"))  # the worker's own check reads the same
 
 # Languages with at least ~100 h of OmniVoice training data (its docs/languages.md): quality drops below that.
 LANGS: dict[str, str] = {
@@ -149,11 +148,11 @@ class OmniVoiceBackend(TtsBackend):
     def __init__(self, unload_after_s: float = UNLOAD_AFTER_S) -> None:
         self._client: WorkerClient | None = None
         self._device = ""
+        self._cpu = False  # moved to the processor after the graphics card ran out of memory
         self._status = "loading"
         self._warm: OrderedDict[tuple, None] = OrderedDict()
         self.unload_after_s = unload_after_s
         self.last_load: dict[str, Any] = {}
-        self._no_memory = ""
         self._runtime: dict[str, Any] | None = None
         self._absent = False
         self._paused = False
@@ -162,15 +161,12 @@ class OmniVoiceBackend(TtsBackend):
         return self._status
 
     def available(self) -> bool:
-        return self._status not in ("missing", "no_memory")
+        return self._status != "missing"
 
     def probe(self, runtime: dict[str, Any]) -> None:
         self._runtime = runtime
         if not installed(runtime):
             self._absent, self._status = True, "missing"
-
-    def status_message(self) -> str | None:
-        return self._no_memory if self._status == "no_memory" else None
 
     def set_status(self, status: str) -> None:
         if not self._absent:
@@ -180,7 +176,7 @@ class OmniVoiceBackend(TtsBackend):
         if self._client is None:
             py, model = omnivoice_python(runtime), omnivoice_model_dir(runtime)
             whisper_dir = model.parent / "whisper" if model else ""
-            device = config.backend(runtime)
+            device = "cpu" if self._cpu else config.backend(runtime)
             self._device = device if device in ("cuda", "mps", "cpu") else "cuda"
             argv = [
                 py,
@@ -204,8 +200,7 @@ class OmniVoiceBackend(TtsBackend):
         return self._client
 
     async def load(self, runtime: dict[str, Any]) -> None:
-        """``ready``, ``missing`` or ``no_memory`` (speech on the CPU of a computer with too little RAM: nothing is
-        loaded)."""
+        """``ready`` or ``missing``. A model that did not fit now is left unloaded: it loads with its next request."""
         self._runtime, self._paused = runtime, False
         self._absent = not installed(runtime)
         if self._absent:
@@ -217,18 +212,12 @@ class OmniVoiceBackend(TtsBackend):
             )
             return
         self._status = "loading"
-        if config.backend(runtime) == "cpu":
-            too_small = worker_kit.ram_too_small(CPU_RAM_NEED_GB)
-            if too_small:
-                self._refuse(too_small)
-                return
-        client = self._ensure_client(runtime)
         try:
-            self.last_load = await client.call("load", timeout=LOAD_TIMEOUT_S)
+            self.last_load = await self._call("load", {}, timeout=LOAD_TIMEOUT_S)
         except WorkerError as exc:
             if exc.code in ("no_memory", "no_vram"):
-                self._refuse(exc.message)
-                await client.stop()
+                self.ran_short, self._status = True, "ready"
+                log.warning("OmniVoice not loaded at start: %s", exc.message)
                 return
             self._status = "missing"
             log.error("OmniVoice failed to load: %s", exc)
@@ -243,9 +232,32 @@ class OmniVoiceBackend(TtsBackend):
         self._status = "ready"
         log.info("OmniVoice ready: %s", self.last_load)
 
-    def _refuse(self, message: str) -> None:
-        self._status, self._no_memory = "no_memory", message
-        log.warning("OmniVoice not loaded: %s", message)
+    async def _call(self, op: str, params: dict[str, Any], **limits: Any) -> dict[str, Any]:
+        """On the GPU while it has room after the other models made theirs, else on the processor."""
+        assert self._runtime is not None
+        client = self._ensure_client(self._runtime)
+        try:
+            return await client.call(op, params, **limits)
+        except WorkerError as exc:
+            if exc.code != "no_vram" or self._cpu:
+                raise
+        log.warning("OmniVoice does not fit on the GPU: running it on the processor (much slower)")
+        await client.stop()
+        self._client, self._cpu = None, True
+        self._warm.clear()
+        client = self._ensure_client(self._runtime)
+        try:
+            if op != "load":
+                self.last_load = await client.call("load", {}, timeout=LOAD_TIMEOUT_S)
+            return await client.call(op, params, **self.limits())
+        except WorkerError as exc:
+            if exc.code != "no_memory" or exc.permanent:
+                raise
+            raise WorkerError(
+                "no_memory",
+                "OmniVoice cannot run now: neither the graphics card nor the RAM has enough free memory for it. "
+                "Close other programs, or pick another model.",
+            ) from exc
 
     async def release(self) -> None:
         """Ending the worker frees its VRAM and host RAM at once."""
@@ -271,8 +283,6 @@ class OmniVoiceBackend(TtsBackend):
         model_lang = LANGS.get(lang)
         if model_lang is None:
             raise EngineError("bad_request", f"OmniVoice does not speak {lang!r}")
-        if self._status == "no_memory":
-            raise EngineError("no_memory", self._no_memory)
         if self._client is None or self._status in ("missing", "paused"):
             raise EngineError("not_ready", "the OmniVoice speech model is not loaded")
         return model_lang
@@ -280,7 +290,7 @@ class OmniVoiceBackend(TtsBackend):
     async def _op(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
         assert self._client is not None
         try:
-            return await self._client.call(op, params, **self.limits())
+            return await self._call(op, params, **self.limits())
         except WorkerCancelled as exc:
             raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
@@ -346,7 +356,7 @@ class OmniVoiceBackend(TtsBackend):
             return
         ref = reference if reference_text else reference_for(reference, lang)
         try:
-            await self._client.call(
+            await self._call(
                 "warm", {"ref": ref, **({"ref_text": reference_text} if reference_text else {})}, **self.limits()
             )
         except WorkerCancelled as exc:

@@ -621,14 +621,6 @@ fn scene_engine_stopped(s: &mut AppState) {
     with_engine(s, EngineStatus::Stopped { code: Some(1), detail: String::new() });
 }
 
-fn scene_engine_no_memory(s: &mut AppState) {
-    super::speak::scene_engine_no_memory(s);
-    let engine = s.shell.engine.clone();
-    let why = s.shell.tts_message.clone();
-    with_engine(s, engine);
-    s.shell.tts_message = why;
-}
-
 fn scene_engine_models_missing(s: &mut AppState) {
     with_engine(s, super::speak::models_missing());
 }
@@ -738,7 +730,6 @@ pub fn scenes() -> &'static [super::Scene] {
         ("settings_engine_ready", scene_engine_ready),
         ("settings_engine_starting", scene_engine_starting),
         ("settings_engine_stopped", scene_engine_stopped),
-        ("settings_engine_no_memory", scene_engine_no_memory),
         ("settings_engine_models_missing", scene_engine_models_missing),
         ("settings_remembered_data", scene_remembered_data),
     ]

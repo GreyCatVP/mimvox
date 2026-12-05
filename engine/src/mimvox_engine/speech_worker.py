@@ -62,14 +62,9 @@ args = ap.parse_args()
 
 UNLOAD_S = float(os.environ.get("MIMVOX_SPEECH_UNLOAD_S", "180"))
 EXIT_S = float(os.environ.get("MIMVOX_SPEECH_EXIT_S", "600"))
-ASR_NEED_HALF_GB = float(os.environ.get("MIMVOX_WHISPER_NEED_GB", "2.6"))  # fp16 weights (1.6 GB) + decoding
-ASR_NEED_FP32_GB = 4.0
-# NLLB-200 translators, best first: (folder, VRAM for fp16 weights + beam search). The 1.3B runs on the GPU only
-# while the 600M is there to fall back to (on a CPU it is about 3x slower, with 2x the RAM).
-MT_MODELS = {
-    "nllb-1.3b": ("nllb-200-distilled-1.3B", float(os.environ.get("MIMVOX_NLLB_BIG_NEED_GB", "3.4"))),
-    "nllb-600m": ("nllb-200-distilled-600M", float(os.environ.get("MIMVOX_NLLB_NEED_GB", "2.0"))),
-}
+# NLLB-200 translators, best first. The 1.3B runs on the GPU only while the 600M is there to fall back to (on a CPU it
+# is about 3x slower, with 2x the RAM).
+MT_MODELS = {"nllb-1.3b": ("nllb-200-distilled-1.3B",), "nllb-600m": ("nllb-200-distilled-600M",)}
 MT_FILES = ("config.json", "sentencepiece.bpe.model", "tokenizer_config.json")
 GLOSSARY_DIR = HERE / "glossary"
 WHISPER_DIR = Path(args.models_root) / "whisper"
@@ -77,7 +72,6 @@ WHISPER_DIR = Path(args.models_root) / "whisper"
 SEP_PATH = Path(args.models_root) / "demucs" / "hdemucs_high_trained.pt"
 SEP_SOURCES = ("drums", "bass", "other", "vocals")
 SEP_SR = 44100
-SEP_NEED_GB = float(os.environ.get("MIMVOX_DEMUCS_NEED_GB", "1.2"))  # measured 0.76 GB peak plus the CUDA context
 SEP_SEGMENT_S = 10.0
 SEP_OVERLAP = 0.25
 SPLIT_OVER_CHARS = 160  # NLLB drops content of long inputs
@@ -213,30 +207,30 @@ def unload_all(reason=""):
     return had
 
 
-def pick_device(need_gb, allow_cuda, *others):
-    """Cuda when ``need_gb`` is free beyond the desktop's reserve, dropping the other models if that makes it fit,
-    else cpu. On cuda the allocator cap (``kit.gpu_fence``) is set right away."""
+def place(load, allow_cuda, *others, cpu=True):
+    """``load(device)`` on the GPU; when the card is out of memory the other models on it leave one by one and it is
+    tried again, then on the processor (``cpu=False``: None instead). Returns ``(what load returned, device)``."""
     torch = _torch()
     if allow_cuda and torch.cuda.is_available():
-        free = kit.gpu_free_gb()
-        if free >= need_gb:
+        on_card = [o for o in others if o[0] is not None and o[0].device == "cuda"]
+        while True:
             kit.gpu_fence(start=True)
-            return "cuda"
-        for other in others:
-            if other[0] is not None and other[0].device == "cuda":
-                unload(other)
-                free = kit.gpu_free_gb()
-                if free >= need_gb:
-                    kit.gpu_fence(start=True)
-                    return "cuda"
-        log(
-            f"only {free:.1f} GB of VRAM free beyond the {kit.vram_reserve_gb():.1f} GB reserve (need {need_gb:.1f}): "
-            "using the CPU"
-        )
+            try:
+                return load("cuda"), "cuda"
+            except Exception as exc:
+                if not kit.is_vram_error(exc):
+                    raise
+            collect()
+            if not on_card:
+                break
+            unload(on_card.pop())
+        log("the graphics card has no room for it" + (": using the CPU" if cpu else ""))
+    if not cpu:
+        return None, None
     for other in others:
         if other[0] is not None and other[0].device == "cpu":
             unload(other)
-    return "cpu"
+    return load("cpu"), "cpu"
 
 
 class Bar:
@@ -286,24 +280,23 @@ def ensure_asr(name, allow_cuda):
     WHISPER_DIR.mkdir(parents=True, exist_ok=True)
     progress("load_model", 0)
     t0 = time.time()
-    model, device, half = None, "cpu", False
-    if allow_cuda and torch.cuda.is_available() and not _half_broken[0]:
-        device = pick_device(ASR_NEED_HALF_GB, True, MT, SEP)
-        if device == "cuda":
+
+    def load(dev):
+        if dev == "cuda" and not _half_broken[0]:
             try:
-                model, half = _load_whisper_half(whisper, name, "cuda"), True
+                return _load_whisper_half(whisper, name, "cuda"), True
             except Exception as exc:
+                if kit.is_vram_error(exc):
+                    raise
                 log(f"fp16 loader failed ({type(exc).__name__}: {exc}); using the stock loader")
                 _half_broken[0] = True
-                model = None
                 collect()
-    if model is None:
-        device = pick_device(ASR_NEED_FP32_GB, allow_cuda and torch.cuda.is_available(), MT, SEP)
-        if device == "cuda":
+        if dev == "cuda":
             with torch.device("cuda"):
-                model = whisper.load_model(name, device="cuda", download_root=WHISPER_DIR)
-        else:
-            model = whisper.load_model(name, device="cpu", download_root=WHISPER_DIR)
+                return whisper.load_model(name, device="cuda", download_root=WHISPER_DIR), False
+        return whisper.load_model(name, device="cpu", download_root=WHISPER_DIR), False
+
+    (model, half), device = place(load, allow_cuda, MT, SEP)
     collect()
     log(
         f"whisper {name} loaded on {device}{' (fp16 weights)' if half else ''} in {time.time() - t0:.1f}s; "
@@ -328,7 +321,7 @@ def op_transcribe(req):
     audio = np.load(req["audio"])
     name = req.get("model", "turbo")
     allow = req.get("allow_cuda", True)
-    for attempt in (1, 2):
+    for attempt in (1, 2, 3):
         check_cancel()
         slot = ensure_asr(name, allow)
         Bar.stage = "transcribe"
@@ -349,7 +342,12 @@ def op_transcribe(req):
         except Cancelled:
             raise
         except Exception as exc:
-            if attempt == 1 and slot.half:  # the fp16 weights did not work here: reload the stock way and retry
+            if slot.device == "cuda" and kit.is_vram_error(exc):
+                log("out of VRAM while transcribing: retrying on the CPU")
+                unload(ASR)
+                allow = False
+                continue
+            if attempt < 3 and slot.half:  # the fp16 weights did not work here: reload the stock way and retry
                 log(f"fp16 transcription failed ({type(exc).__name__}: {exc}); reloading with the stock loader")
                 _half_broken[0] = True
                 unload(ASR)
@@ -474,22 +472,29 @@ def ensure_mt(want, allow_cuda, force_cpu=False):
     ):
         return slot
     unload(MT)
-    name, device = have[-1], "cpu"
-    for k, cand in enumerate(have):
-        dev = pick_device(MT_MODELS[cand][1], cuda, ASR, SEP)
-        if dev == "cuda" or cand != "nllb-1.3b" or k == len(have) - 1:
-            name, device = cand, dev
-            break
     from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 
     progress("translate", 0)
     t0 = time.time()
-    folder = mt_folder(name)
-    tok = AutoTokenizer.from_pretrained(folder, local_files_only=True)
-    kw = {"local_files_only": True, "low_cpu_mem_usage": True}
-    kw["dtype" if _transformers_major() >= 5 else "torch_dtype"] = torch.float16 if device == "cuda" else torch.float32
-    model = AutoModelForSeq2SeqLM.from_pretrained(folder, **kw)
-    model = model.to(device).eval()
+
+    def loader(folder, tok):
+        def load(dev):
+            kw = {"local_files_only": True, "low_cpu_mem_usage": True}
+            kw["dtype" if _transformers_major() >= 5 else "torch_dtype"] = (
+                torch.float16 if dev == "cuda" else torch.float32
+            )
+            return AutoModelForSeq2SeqLM.from_pretrained(folder, **kw).to(dev).eval()
+
+        return load
+
+    model = None
+    for k, name in enumerate(have):
+        folder = mt_folder(name)
+        tok = AutoTokenizer.from_pretrained(folder, local_files_only=True)
+        anywhere = name != "nllb-1.3b" or k == len(have) - 1
+        model, device = place(loader(folder, tok), cuda, ASR, SEP, cpu=anywhere)
+        if model is not None:
+            break
     collect()
     log(f"{MT_MODELS[name][0]} loaded on {device} in {time.time() - t0:.1f}s; {free_vram_gb():.1f} GB VRAM free")
     MT[0] = Slot(name, model, device, aux=tok)
@@ -757,13 +762,12 @@ def ensure_sep(allow_cuda, force_cpu=False):
 
     progress("load_model", 0)
     t0 = time.time()
-    device = "cpu" if force_cpu else pick_device(SEP_NEED_GB, allow_cuda, ASR, MT)
     with SEP_PATH.open("rb") as fh:
         state = torch.load(fh, map_location="cpu", weights_only=True)
     model = hdemucs_high(sources=list(SEP_SOURCES))
     model.load_state_dict(state)
     del state
-    model = model.to(device).eval()
+    model, device = place(lambda dev: model.to(dev).eval(), allow_cuda and not force_cpu, ASR, MT)
     collect()
     log(f"hdemucs_high loaded on {device} in {time.time() - t0:.1f}s; {free_vram_gb():.1f} GB VRAM free")
     progress("load_model", 100)

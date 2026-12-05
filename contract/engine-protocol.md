@@ -67,18 +67,24 @@ Command line helper (no running engine needed, prints the `voices.import` result
 Requests may be sent while others run. Long work (`tts.generate`, `train.start`) answers at once with a `job` id
 (`job-1`, `job-2`, ...) and then reports through events carrying that `job`. Events without a job have `"job":null`.
 Error codes: `bad_request`, `not_found`, `busy`, `not_ready`, `paused`, `cancelled`, `no_memory`, `internal`. An unknown
-method is `not_found`; a malformed line is `bad_request`. `no_memory`: the computer has too little RAM free for the step,
-or too little in all for speech on the processor ([RAM on the CPU](#speech-model-and-languages-omnivoice)); the message
-says which. A model that runs out of memory while it loads or works is never left half loaded: its worker ends and the
-request fails with `no_memory` and a sentence naming the model and what was short, with the numbers of that moment
-("VoxCPM2 cannot run now: there is not enough free RAM for it (Mimvox could use 6.0 GB). Close other programs, or pick
-another model."; for the card "... the graphics card does not have enough free memory for it (1.5 of the card's 4.0 GB
+method is `not_found`; a malformed line is `bad_request`. `no_memory`: a model did not fit in the memory this computer had free
+at that moment. The engine never predicts it from fixed figures: every model tries the graphics card, then the
+processor, and only what actually ran out counts. A model that runs out of memory while it loads or works is never left
+half loaded: its worker ends and the request fails with `no_memory` and a sentence naming the model and what was short
+("VoxCPM2 cannot run now: there is not enough free RAM for it. Close other programs, or pick another model."; for the
+card "... the graphics card does not have enough free memory for it (1.5 of the card's 4.0 GB
 were free) ...", without the figures on Windows, where the driver makes a full card look free afterwards; "neither the graphics card nor the RAM ..." when it was moved to the processor and failed there too).
 After that `"auto"` picks the other installed models first, until that model is named in a request again.
-The cap is the kernel's: on Linux the engine starts itself again in its own systemd scope (`systemd-run --user
---scope`, no swap, `OOMPolicy=continue`), whose `memory.max` is the RAM less what other programs use and a reserve, so
-the kernel stops only the worker that outgrew it and the engine reads the kill from the scope's `memory.events`; on
-Windows a Job Object caps the commit. `MIMVOX_RAM_LIMIT_GB` sets the cap (tests). A client that does not know a code
+When RAM runs short is the operating system's call, not a figure of Mimvox's. Linux: while the kernel's pressure
+stall information (`/proc/pressure/memory`) shows 30 % or more of the last second with some task waiting for memory (a
+normal model load stays near 10 %, a real shortage at 70-90 %) and Mimvox's workers are growing, the engine stops the
+largest worker and reports it as above; the engine runs in its own systemd scope (`systemd-run --user --scope`, no
+swap, `OOMPolicy=continue`), so its workers never swap and the kernel's OOM killer stops only a worker. Windows: the
+same watcher, but the sign is a 32 MB canary it touches every 0.2 s taking longer than that to touch, as Windows then
+evicts memory in use (its low-memory notification fires on ordinary paging: on an 8 GB laptop it would have stopped
+Chatterbox and Whisper, which finish there); a Job Object caps the engine and its workers at the commit limit less
+what other programs use. `MIMVOX_RAM_LIMIT_GB` sets
+a hard cap instead (tests). A client that does not know a code
 shows the message. As a last resort a job that crashes without reporting itself emits
 `job.error {"code":"internal","message","detail"?}`.
 
@@ -90,14 +96,12 @@ optional `detail` (on errors and on every `*.error` event), which the HTTP API a
 | Event | Data | When |
 | --- | --- | --- |
 | `ready` | the `hello` result | once, at start |
-| `models` | `{"tts":"ready|loading|paused|missing|no_memory","rvc":"ready|loading|paused|missing","tts_message"?}` | every time a model state changes (start-up, training hand-over, reload) |
+| `models` | `{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing","tts_message"?}` | every time a model state changes (start-up, training hand-over, reload) |
 | `voice.warm` | `{"id","ok":true,"elapsed_s","reference_language"}` or `{"id","ok":false,"message"}` | a `voices.warm` finished (`reference_language`: see [Reference language](#reference-language)) |
 
 `paused` means the models were unloaded on purpose while a voice trains (the GPU and host RAM are handed to Applio); `tts.generate` and redub answer `not_ready` until both are `ready` again after `train.done`/`train.error`.
-`tts: no_memory` means speech runs on the CPU of a computer with too little RAM in all ([RAM on the CPU](#speech-model-and-languages-omnivoice)):
-the speech model is not loaded at all, `tts_message` (only then) says why in plain words, and every request that
-speaks (`tts.generate`, `voices.warm`, books, Redub respeak) answers `no_memory` with that message. It does not change
-until the engine starts again; the app shows "Not enough memory" with the message, not "Ready".
+A speech model that did not fit at start is left unloaded and loads with its next request; it says then whether it
+fits.
 
 | `redub.prepared` | `{"ok":true,"device":"cuda|cpu","model":"turbo","elapsed_s"}` or `{"ok":false,"message"}` | a `redub.prepare` finished |
 
@@ -274,7 +278,7 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
 
 ### `hello` -> engine info
 `{}` -> `{"version":"0.1.0","device":{"backend":"cuda|mps|cpu","name":"NVIDIA GeForce RTX 4070","vram_gb":12.0,"vendor":"nvidia"},
-"models":{"tts":"ready|loading|paused|missing|no_memory","rvc":"ready|loading|paused|missing","tts_message"?},
+"models":{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing","tts_message"?},
 "languages":[{"code":"en","name":"English","native":"English","common":true},{"code":"uk","name":"Ukrainian",
 "native":"Українська","common":true},...],"translators":["nllb-1.3b","nllb-600m"],"zero_shot_vc":true,
 "components":["speech","training","translation","better_translation","native_accent","music_removal","ukrainian"],
@@ -289,8 +293,7 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
 - `device.name` is read from `nvidia-smi` for CUDA on NVIDIA (`"NVIDIA GPU"` when that fails), from runtime.toml for
   AMD (`"AMD GPU"` when it is missing), `"Apple Silicon GPU"` for MPS and
   `"CPU"` for CPU. `vram_gb` is the total VRAM rounded to 0.1 and is `0.0` for MPS and CPU.
-- `models`: `loading` until the model is loaded, `missing` when it could not be loaded, `no_memory` (with
-  `tts_message`) when the CPU has too little RAM for it. The `models` event says `ready` only after the warm-up (none
+- `models`: `loading` until the model is loaded, `missing` when it could not be loaded. The `models` event says `ready` only after the warm-up (none
   on the CPU); a request sent during the warm-up is accepted and waits behind it (a few seconds on a GPU).
 - `translators`: the Redub translation models installed, best first: `nllb-1.3b` (NLLB-200 distilled 1.3B, "better")
   and/or `nllb-600m` (NLLB-200 distilled 600M, "faster"); `[]` when none is. Read at engine start (setup runs while the
@@ -446,7 +449,7 @@ only transcribes the clip (the first time) and builds the voice prompt, which th
 warm-up sentence and no RVC model load, each of which takes minutes there and would hold up a generation sent meanwhile.
 A warm-up that fails ends with `{"ok":false,"message"}`, the message in plain words (e.g. the `no_memory` one).
 Errors: `not_found` (voice, or no `reference.wav` yet), `not_ready` (speech model not loaded or handed over to
-training), `no_memory` (`tts` is `no_memory`).
+training), `no_memory` (the speech model did not fit).
 
 ### Reference clip (`voices.reference_candidates` / `voices.set_reference`)
 The speech model copies the tempo and manner of `reference.wav`, so a slow or halting clip makes the cloned voice slow.
@@ -988,8 +991,7 @@ environment (`backends/voxcpm_worker.py`, `backends/chatterbox_worker.py`, shari
   loaded at a time: the other's worker ends first. When the card is still short of memory after the idle workers
   released their models (`no_vram`), the idle worker processes end too and the request is tried once more; they start
   again on their next request. A model that still does not fit runs on the processor until the engine restarts (a
-  4 GB GTX 1650: Chatterbox about 90 s for a sentence); without the RAM for that either it answers `no_memory`. A card of 6 GB or less keeps 0.5 GB of VRAM free instead of
-  1.5 GB (`MIMVOX_VRAM_RESERVE_GB` sets it). On a 12 GB card a switch between models costs 10-20 s.
+  4 GB GTX 1650: Chatterbox about 90 s for a sentence); without the RAM for that either it answers `no_memory`. On a 12 GB card a switch between models costs 10-20 s.
 - **Reference.** The worker clones from the clip (`reference_<lang>.wav` when it exists). VoxCPM2 clones best from the
   clip together with what it says: it uses the stretch of the clip Whisper transcribed (its `.omnivoice.json`), and
   asks the OmniVoice worker to transcribe the clip first when there is no transcript yet (Whisper only: the worker
@@ -1058,35 +1060,8 @@ et pl bs is mt eu fi ta sw fa bn as mn hu ba te ur gl ml ka mr cs pa cy kn tr hi
   one end the call. A short segment takes minutes there (see [performance](../docs/performance.md#speech-on-the-processor-cpu)).
 - **RAM on the CPU**: every decoding step reads all the fp32 weights, so the worker does not trim its working set
   after loading or after Whisper as it does on a GPU (there those pages only carried the weights to the card). The
-  weights are about 3 GB, but the worker holds more (measured on Windows): 5.0 GB of private memory after loading,
-  6.4 GB after a segment and 7.45 GB while Whisper (fp32, about 3.8 GB) transcribes a new reference (Linux: 7.1 GB in
-  RAM at that peak). Speech on the
-  CPU therefore needs a computer with 12 GB of RAM or more. Before every model pass on the CPU (`load`, `warm`,
-  `synth` and `inspect` before they load anything, the reference transcription, the voice-clone prompt and each
-  segment's decoding) the worker checks the RAM, the same way each time:
-  - less than 11 GB of RAM in all (the worker plus about 3.5 GB for the system, the engine and the app;
-    `MIMVOX_CPU_RAM_NEED_GB` changes it): `no_memory` with "not enough memory (RAM) for speech on the processor: it
-    needs a computer with at least 11 GB of RAM and this one has 7.4 GB, ...". This does not depend on what else
-    runs, so every request on such a computer gets the same answer at once instead of swapping for minutes. The
-    engine makes the same check at start-up when `backend = "cpu"`, before it starts the worker, and the worker's
-    `load` makes it when no GPU turned out to be usable: either way nothing is loaded and `models` reports
-    `tts: no_memory` with this message as `tts_message`.
-  - the available physical memory below 5 % of it (at least 0.5 GB) and at least 1 GB of the weights not in RAM (one
-    page in 16 sampled; Windows: not in the working set, so compressed or in the page file; Linux: `mincore`):
-    `no_memory` with "not enough free memory (RAM): the speech model needs more RAM than is free on this computer
-    (...); close other programs or use a computer with more RAM".
-  - before the first voice-clone prompt after a load, which grew the worker by about 3.2 GB (`MIMVOX_CPU_PROMPT_GB`):
-    the available physical memory less than that above the same low mark: `no_memory` with "not enough free memory
-    (RAM): the speech model needs about 3.2 GB more to take on a voice ...; close other programs or use a computer
-    with more RAM".
-
-  Most of that memory is the worker's own, so a refusal with the model loaded also releases it (and its voice-clone
-  prompts); the next request loads it again.
-
-  The worker's error line for the first one carries `"permanent": true`, as waiting cannot help there: a Book ends at
-  once with `book.error` `no_memory` and that message. After the other two a Book shows `stage: "memory"` and
-  retries. `tts.generate` ends with `tts.error` `no_memory` and the message in both cases. On a GPU or MPS neither
-  check runs.
+  worker holds 5-7.5 GB there (measured on Windows and Linux). Whether that fits is decided as for every model (see
+  `no_memory` above): nothing is refused up front.
 
 ### Native accent (`accent`)
 
@@ -1539,8 +1514,7 @@ then is made when the reading ends) take the settings to read on with: `voice_id
   `segments_path` its segment timing file, see Output files, null when the segment records were incomplete).
 - `book.done {"id","folder","m4b","m4b_requested","chapters","retries","session_elapsed_s","session_audio_s", ...totals,
   ...accent and reference fields}`; `book.paused {summary}`; `book.error {"id","code","message"}` (`cancelled` after
-  `book.cancel`; `no_memory` when the retries of the `memory` stage did not help, or at once on a computer with too little RAM
-  for speech on the CPU). The slot is free when the end event arrives.
+  `book.cancel`; `no_memory` when the retries of the `memory` stage did not help). The slot is free when the end event arrives.
 
 ### Narration (how a book sounds)
 The pipeline is `tts.generate`'s (backend, native accent and its converter, RVC), with these differences
