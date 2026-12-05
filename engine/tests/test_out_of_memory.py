@@ -264,3 +264,11 @@ def test_a_worker_windows_cannot_start_for_want_of_memory_is_out_of_memory(monke
 
     err = asyncio.run(main())
     assert err.code == "no_memory" and "not enough free RAM" in err.message
+
+
+def test_windows_is_short_when_the_canary_is_slow_to_touch(monkeypatch):
+    monkeypatch.setattr(memguard, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(memguard, "_canary_s", lambda: 0.002)
+    assert not memguard._short()
+    monkeypatch.setattr(memguard, "_canary_s", lambda: 2.0)
+    assert memguard._short()
