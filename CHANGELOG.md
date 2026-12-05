@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.3
 
 * **Speech works on a 4 GB graphics card:** HolosTTS now loads with the first Ukrainian request instead of at start,
   so OmniVoice has the card to itself; when the card is full, the model not in use is stopped, HolosTTS moves to the
@@ -32,6 +32,8 @@
 * **Every release is set up on clean machines first:** each push to a release branch installs the whole runtime on an
   empty folder on Windows, Linux and macOS, checks every environment against its lock file and imports each speech
   model; a release is merged only when that passes.
+* **Every release is also tried on real test machines:** `cargo release-check` installs it on a Windows laptop with a
+  4 GB card and on a Linux computer without one, speaks with each model and checks the speech with Whisper.
 * **Release pages start with a download table:** the Windows, Linux and macOS installers, each a direct link, above
   the notes. The Updates window leaves the table out and shows a release's warning as plain text.
 
