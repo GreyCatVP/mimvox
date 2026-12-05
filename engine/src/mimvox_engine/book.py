@@ -651,18 +651,27 @@ async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     book = {"settings": {"language": lang, "cast": mode}}
     if again:
         todo = [t for t in texts if any(cast.has_speech(p) for p in cast.paragraphs(t))]
-        await aio.run_io(lambda: _cast_path(data, key).unlink(missing_ok=True))
     else:
         todo = await aio.run_io(_unsearched, data, texts, lang, mode)
     job = tts.start_exclusive(
-        ctx, lambda j: _cast_job(ctx, j, data, texts, todo, book, key), "another generation is running", CAST_HOLDER
+        ctx,
+        lambda j: _cast_job(ctx, j, data, texts, todo, book, key, again),
+        "another generation is running",
+        CAST_HOLDER,
     )
     _CASTING[0] = job
     return {"key": key, "job": job}
 
 
 async def _cast_job(
-    ctx: Context, job: str, data: config.DataDir, texts: list[str], todo: list[str], book: dict[str, Any], key: str
+    ctx: Context,
+    job: str,
+    data: config.DataDir,
+    texts: list[str],
+    todo: list[str],
+    book: dict[str, Any],
+    key: str,
+    again: bool,
 ) -> None:
     def progress(pct: float) -> None:
         ctx.emit("book.cast_progress", {"key": key, "pct": round(pct * 100, 1)}, job=job)
@@ -674,7 +683,7 @@ async def _cast_job(
 
     try:
         progress(0.0)
-        found = await _search(ctx, data, texts, todo, book, progress, job)
+        found = await _search(ctx, data, texts, todo, book, progress, job, again=again)
         end("book.cast_done", _cast_summary(found))
     except asyncio.CancelledError:
         end("book.cast_error", {"code": "cancelled", "message": "finding the speakers was cancelled"})
@@ -1591,13 +1600,17 @@ async def _search(
     book: dict[str, Any],
     progress: cast.Progress,
     job: str,
+    again: bool = False,
 ) -> dict[str, Any]:
-    """Searches only the chapters never searched (`todo`), then puts the result for `texts` together."""
+    """Searches only the chapters never searched (`todo`), then puts the result for `texts` together. With `again`
+    the result kept for `texts` goes only once the new search is saved, so a refused or cancelled one keeps it."""
     st = book["settings"]
     lang, mode = str(st.get("language")), str(st["cast"])
     if todo:
         found = await _analyze(ctx, data, todo, book, progress, job)
         await aio.run_io(_save_cast, data, cast.key(todo, lang, mode), found, todo)
+        if again and cast.key(todo, lang, mode) != cast.key(texts, lang, mode):
+            await aio.run_io(lambda: _cast_path(data, cast.key(texts, lang, mode)).unlink(missing_ok=True))
     whole = await aio.run_io(_cached_cast, data, texts, lang, mode)
     if whole is None:
         raise EngineError("internal", "the speakers found could not be put together")

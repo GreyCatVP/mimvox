@@ -1,5 +1,6 @@
 import asyncio
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -213,11 +214,15 @@ def test_takes_are_deleted_one_by_one_or_all(tmp_path, ctx, monkeypatch):
     ids = [run(ctx, model="voxcpm", language="en", text=f"Take {i}")["id"] for i in range(3)]
     left = design.voices_design_delete(ctx, {"id": ids[1]})["takes"]
     assert [t["id"] for t in left] == [ids[2], ids[0]]
-    for bad in ("../voices", "", None, "nope"):
+    keep = Path(ctx.data_dir) / "voices" / "mine.txt"
+    keep.parent.mkdir(parents=True, exist_ok=True)
+    keep.write_text("x")
+    for bad in ("../voices", "..", ".", "", None, "nope", f"{ids[0]}/.."):
         with pytest.raises(EngineError) as e:
             design.voices_design_delete(ctx, {"id": bad})
         assert e.value.code == "not_found"
     assert design.voices_design_delete(ctx, {"all": True})["takes"] == []
+    assert keep.is_file()
 
 
 def test_an_omnivoice_take_nobody_can_hear_is_made_again(tmp_path, ctx, monkeypatch, hears_the_text):

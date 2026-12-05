@@ -8,6 +8,7 @@ import itertools
 import json
 import logging
 import math
+import re
 import shutil
 import time
 from pathlib import Path
@@ -70,6 +71,9 @@ def _text(params: dict[str, Any], key: str, limit: int | None, required: bool) -
 
 def folder(data: config.DataDir) -> Path:
     return data.root / "design"
+
+
+TAKE_ID = re.compile(r"\d{8}-\d{6}-\d{9}")
 
 
 def _new_take(root: Path) -> Path:
@@ -309,7 +313,7 @@ def voices_design_delete(ctx: Context, params: dict[str, Any]) -> dict[str, Any]
         doomed = [p for p in root.iterdir() if (p / "take.json").is_file()] if root.is_dir() else []
     else:
         take = params.get("id")
-        if not isinstance(take, str) or not take or Path(take).name != take or not (root / take).is_dir():
+        if not isinstance(take, str) or not TAKE_ID.fullmatch(take) or not (root / take).is_dir():
             raise EngineError("not_found", f"no design take {take!r}")
         doomed = [root / take]
     for p in doomed:

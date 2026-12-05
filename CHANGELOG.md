@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+* **Deleting a design take can no longer delete anything else:** a take id from a program (API, MCP) must be one the
+  app made; before, the id ".." deleted the whole data folder.
+* **A setup step that cannot delete or move a file fails on its own** (a file in use on Windows, say) instead of
+  stopping the whole setup; removing a component that is a link to another drive removes only the link.
+* **Search again keeps the speakers found before** until the new search is done; a busy engine or a cancel no longer
+  leaves the book without them.
 * **Setup finishes again with Character voices:** a first install with them (on by default with a GPU of 10 GB or a
   Mac) stopped at "Character voices: runtime" with a FileNotFoundError, and so did adding them in Settings > Modules.
 * **Release pages start with a download table:** the Windows, Linux and macOS installers, each a direct link, above

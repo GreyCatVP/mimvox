@@ -597,3 +597,19 @@ def test_character_voices_are_left_out_on_a_small_gpu(tmp_path, nvidia, capsys):
     s.resolve_components(setup.parse_args([]))
     assert "cast" not in s.components
     assert "Character voices left out" in capsys.readouterr().out
+
+
+def test_rmtree_skips_a_missing_path_and_leaves_a_links_target(tmp_path):
+    setup._rmtree(tmp_path / "never-made")
+    target = tmp_path / "models-on-another-drive"
+    (target / "omnivoice").mkdir(parents=True)
+    (target / "omnivoice" / "model.safetensors").write_bytes(b"w")
+    link = tmp_path / "runtime" / "models"
+    link.parent.mkdir()
+    link.symlink_to(target, target_is_directory=True)
+    setup._rmtree(link)
+    assert not link.exists() and not link.is_symlink()
+    assert (target / "omnivoice" / "model.safetensors").read_bytes() == b"w"
+    assert (target.stat().st_mode & 0o777) != 0o700 or os.name == "nt"
+    setup._rmtree(target)
+    assert not target.exists()
