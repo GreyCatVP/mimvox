@@ -254,6 +254,18 @@ fn runtime_outdated() -> bool {
     runtime_toml_path().is_file() && required_runtime().is_some_and(|need| installed_runtime() < need)
 }
 
+const MISSING: &str = "Setup finished: the app works without the parts below. Retry installs one of them again.";
+
+/// The parts whose own install card this screen shows: the banner leaves their lines to the card.
+fn own_cards(s: &AppState) -> &'static [&'static str] {
+    match s.screen {
+        Screen::Train => &["training"],
+        Screen::Redub => &["translation"],
+        Screen::Design if super::design::designers(s).is_empty() => &["omnivoice", "voxcpm"],
+        _ => &[],
+    }
+}
+
 fn run_setup_update(s: &mut AppState) {
     super::setuprun::update_runtime(s);
 }
@@ -262,12 +274,15 @@ pub fn runtime_banner(s: &AppState, p: Palette) -> Option<El> {
     use super::components::{Button, glass_card, icon_el, icons, progress_bar};
     use super::setuprun;
     let running = setuprun::running(s);
-    if !(s.onboarding.runtime_outdated || running) || s.screen == Screen::Onboarding {
+    let missing = if running { None } else { setuprun::missing_list(s, p, own_cards(s)) };
+    if !(s.onboarding.runtime_outdated || running || missing.is_some()) || s.screen == Screen::Onboarding {
         return None;
     }
     let (title, detail) = if running {
         let step = setuprun::current(s).map(|st| st.label.clone()).unwrap_or_else(|| "Starting…".into());
         (format!("Updating the runtime: {step}"), setuprun::status_line(s))
+    } else if missing.is_some() {
+        ("Some parts did not install".to_owned(), MISSING.to_owned())
     } else if let setuprun::Phase::Error(e) = &s.setup.phase {
         ("The setup update stopped".to_owned(), e.clone())
     } else if s.setup.phase == setuprun::Phase::Stopped {
@@ -283,11 +298,36 @@ pub fn runtime_banner(s: &AppState, p: Palette) -> Option<El> {
             ),
         )
     };
+    let title = text(title).font(ty::LABEL).color(p.text);
+    if let Some(list) = missing {
+        let hide = Button::new("Hide")
+            .ghost()
+            .small()
+            .key("runtime-missing-hide")
+            .on_press(|s| s.setup.missing.clear())
+            .build(p);
+        let info = col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(2.0)
+            .child(row().w_full().gap(12.0).center_y().child(title.grow(1.0).min_w(0.0)).child(hide))
+            .child(text(detail).font(ty::CAPTION).color(p.text_dim).wrap().max_lines(2))
+            .child(list.pt(4.0));
+        let row_ = row()
+            .key("runtime-banner")
+            .w_full()
+            .px(14.0)
+            .py(9.0)
+            .gap(12.0)
+            .child(icon_el(&icons::ALERT, 16.0, p.warn).mt(4.0))
+            .child(info);
+        return Some(el().w_full().px(16.0).child(glass_card(p).w_full().child(row_)));
+    }
     let mut info = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text(title).font(ty::LABEL).color(p.text))
+        .child(title)
         .child(text(detail).font(ty::CAPTION).color(p.text_dim).wrap().max_lines(2));
     if running {
         info = info.child(el().w_full().pt(4.0).child(progress_bar(p, Some(setuprun::progress(s)))));
@@ -533,6 +573,13 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
                 .child(super::setuprun::chooser(s, *p))
                 .child(location_block(p, o, super::setuprun::chosen_gb(s) + 4.0));
         } else {
+            if run.phase == super::setuprun::Phase::Finished(true) && !run.missing.is_empty() {
+                card = card.child(kit::notice(p, Tone::Warning, MISSING)).children(super::setuprun::missing_list(
+                    s,
+                    *p,
+                    &[],
+                ));
+            }
             card = card.child(super::setuprun::panel(s, *p));
         }
         match &run.phase {
@@ -540,6 +587,7 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
             super::setuprun::Phase::Stopped => {
                 card = card.child(kit::notice(p, Tone::Neutral, super::setuprun::STOPPED))
             }
+            super::setuprun::Phase::Finished(true) if !run.missing.is_empty() => {}
             super::setuprun::Phase::Finished(true) => {
                 card = card.child(kit::notice(p, Tone::Success, "Setup finished."))
             }
@@ -679,6 +727,33 @@ fn scene_setup_running(s: &mut AppState) {
     s.onboarding.setup_started = true;
     super::setuprun::scene_running(s);
 }
+fn scene_setup_missing_part(s: &mut AppState) {
+    base(s);
+    s.onboarding.setup_started = true;
+    s.onboarding.runtime_present = true;
+    super::setuprun::scene_finished_missing(s);
+}
+
+fn scene_missing_banner(s: &mut AppState) {
+    scene_ready_gpu(s);
+    s.screen = Screen::Record;
+    s.setup.phase = super::setuprun::Phase::Finished(true);
+    s.setup.missing = vec![("cast".into(), "server".into()), ("ukrainian".into(), "incomplete".into())];
+}
+
+fn scene_missing_retry_failed(s: &mut AppState) {
+    scene_install_training(s);
+    s.setup.phase = super::setuprun::Phase::Finished(true);
+    s.setup.adding = Some("training".into());
+    s.setup.missing = vec![("training".into(), "server".into()), ("cast".into(), "disk".into())];
+}
+
+fn scene_setup_stopped(s: &mut AppState) {
+    base(s);
+    s.onboarding.setup_started = true;
+    s.setup.phase = super::setuprun::Phase::Error(super::setuprun::stopped_message(None));
+}
+
 fn scene_ready_gpu(s: &mut AppState) {
     base(s);
     s.onboarding.runtime_present = true;
@@ -705,6 +780,10 @@ pub fn scenes() -> &'static [super::Scene] {
         ("onboarding-setup", scene_setup_missing),
         ("onboarding-setup-running", scene_setup_running),
         ("install-training", scene_install_training),
+        ("onboarding-setup-missing", scene_setup_missing_part),
+        ("setup-missing-banner", scene_missing_banner),
+        ("setup-missing-retry-failed", scene_missing_retry_failed),
+        ("setup-stopped", scene_setup_stopped),
         ("onboarding-ready", scene_ready_gpu),
         ("onboarding-cpu", scene_cpu_warning),
         ("onboarding-stopped", scene_engine_stopped),
