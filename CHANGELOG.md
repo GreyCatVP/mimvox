@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.2
 
 * **OmniVoice loads again on new installs:** since transformers 5.25 (2026-12-01), setup installed a version that tries
   to download extra model code from the internet while the speech model loads offline, so OmniVoice failed and the app
