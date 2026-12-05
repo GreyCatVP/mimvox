@@ -75,21 +75,7 @@ fast = (
 # of 3.9, which next to the RVC worker filled a 12 GB card: longer clips are cut to whole sentences.
 REF_MAX_S = float(os.environ.get("MIMVOX_OMNIVOICE_REF_MAX_S", "12"))
 REF_CUT_MIN_S, REF_CUT_MAX_S, REF_CUT_TARGET_S = 7.0, REF_MAX_S, 10.0
-# fp16 Whisper turbo: 1.6 GB of weights plus decoding; on the CPU otherwise (10-20 s per clip).
-WHISPER_NEED_GB = float(os.environ.get("MIMVOX_WHISPER_NEED_GB", "2.6"))
 SIDECAR_VERSION = 3
-# Measured in fp32: the worker peaked at 7.45 GB (Windows) and 7.1 GB (Linux) with Whisper loaded; the system, the
-# engine and the app need about 3.5 GB beside it.
-CPU_RAM_NEED_GB = float(os.environ.get("MIMVOX_CPU_RAM_NEED_GB", "11"))
-# Measured on a 4 GB GTX 1650: synthesis needs more than 3.1 GB, and the card leaves less than that to one process.
-GPU_NEED_GB = float(os.environ.get("MIMVOX_OMNIVOICE_GPU_NEED_GB", "5"))
-TOO_SMALL = (
-    "OmniVoice does not fit on this computer: it needs a graphics card with {gpu:.0f} GB of memory or more, or "
-    "{ram:.0f} GB of RAM to run on the processor. Pick another voice model in the Model menu."
-)
-_small_gpu = [False]
-# Measured on an 8 GB laptop: the first voice-clone prompt after loading took the worker from 3.6 to 6.8 GB in 6 s.
-CPU_PROMPT_GB = float(os.environ.get("MIMVOX_CPU_PROMPT_GB", "3.2"))
 
 _state = {"model": None, "device": None}
 _prompts = collections.OrderedDict()
@@ -137,19 +123,9 @@ def _rss_gb():
         return 0.0
 
 
-def _card_gb():
-    try:
-        return torch.cuda.get_device_properties(0).total_memory / 2**30
-    except Exception:
-        return None
-
-
 def _device():
     want = args.device
     if want == "cuda" and not torch.cuda.is_available():
-        want = "cpu"
-    if want == "cuda" and (_card_gb() or GPU_NEED_GB) < GPU_NEED_GB - 0.5:
-        _small_gpu[0] = True
         want = "cpu"
     if want == "mps" and not (getattr(torch.backends, "mps", None) and torch.backends.mps.is_available()):
         want = "cpu"
@@ -194,7 +170,6 @@ def _cut_at_sentences():
 def op_load(_req=None):
     if _state["model"] is not None:
         return {"load_s": 0.0, "device": _state["device"], "vram_gb": _vram_gb()}
-    _check_ram()
     from omnivoice import OmniVoice
 
     _cut_at_sentences()
@@ -264,22 +239,14 @@ def _on_cpu():
 def _whisper_device():
     if (_state["device"] or _device()) != "cuda":  # `inspect` runs without the TTS model
         return "cpu"
-    free = kit.gpu_free_gb()
-    if free >= WHISPER_NEED_GB:
-        kit.gpu_fence(start=True)
-        return "cuda"
-    _log(
-        f"only {free:.1f} GB of VRAM free beyond the {kit.vram_reserve_gb():.1f} GB reserve (Whisper needs "
-        f"{WHISPER_NEED_GB:.1f}): transcribing the reference on the CPU"
-    )
-    return "cpu"
+    kit.gpu_fence(start=True)
+    return "cuda"
 
 
 def _with_whisper(use):
     """Whisper turbo loaded for this call only; retried on the CPU when the GPU runs out of memory midway."""
     import whisper
 
-    _check_ram()
     dev = _whisper_device()
     for attempt in (dev, "cpu") if dev == "cuda" else ("cpu",):
         wm = None
@@ -421,7 +388,6 @@ def _prompt(ref, ref_text=None):
         return _prompts[key]
     wav, sr, text = _reference(ref, ref_text)
     kit_worker.check_cancel()
-    _check_ram(0.0 if _prompts else CPU_PROMPT_GB)
     prompt = _state["model"].create_voice_clone_prompt((torch.from_numpy(wav), sr), ref_text=text)
     _prompts[key] = prompt
     while len(_prompts) > max(1, args.prompt_cache):
@@ -429,32 +395,8 @@ def _prompt(ref, ref_text=None):
     return prompt
 
 
-def _check_ram(grow_gb=0.0):
-    """On the CPU, before every model pass that may grow the worker by ``grow_gb``. Every step reads all the weights:
-    on a computer whose RAM cannot hold the worker, or once a part of them is paged out, each segment waits minutes on
-    the disk. A refusal releases the model, as most of that memory is the worker's own; the next request loads it
-    again."""
-    if not _on_cpu():
-        return
-    model = _state["model"]
-    too_small = kit.ram_too_small(CPU_RAM_NEED_GB)
-    if too_small and _small_gpu[0]:
-        too_small = TOO_SMALL.format(gpu=GPU_NEED_GB, ram=CPU_RAM_NEED_GB + 1)
-    msg = too_small
-    if not msg and model is not None:
-        msg = kit.ram_short([(p.data_ptr(), p.numel() * p.element_size()) for p in model.parameters()])
-        if not msg and grow_gb > 0:
-            msg = kit.ram_no_room(grow_gb)
-    if msg:
-        _log(msg)
-        if model is not None:
-            op_release()
-        raise kit.OpError("no_memory", msg, permanent=bool(too_small))
-
-
 def op_warm(req):
     t0 = time.time()
-    _check_ram()
     op_load()
     _prompt(req["ref"], req.get("ref_text"))
     return {"elapsed_s": round(time.time() - t0, 2)}
@@ -465,7 +407,6 @@ def op_inspect(req):
     if not ref or not Path(ref).is_file():
         _log(f"reference clip not found: {ref}")
         raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
-    _check_ram()
     t0 = time.time()
     _reference(ref)
     side = _sidecar(ref)
@@ -491,7 +432,6 @@ def op_synth(req):
         _log(f"reference clip not found: {ref}")
         raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
     lang = str(req.get("lang") or "").lower() or None
-    _check_ram()
     op_load()
     prompt = _prompt(ref, req.get("ref_text"))
     if req.get("normalize", True) and lang:
@@ -505,7 +445,6 @@ def op_synth(req):
         kw["duration"] = float(req["duration"])
     elif req.get("speed") and abs(float(req["speed"]) - 1.0) > 1e-3:
         kw["speed"] = float(req["speed"])
-    _check_ram()
     t0 = time.time()
     audio = _generate(text=text, language=req.get("model_lang") or lang, voice_clone_prompt=prompt, **kw)[0]
     return _save(out, audio, t0, text)
@@ -540,7 +479,6 @@ def op_design(req):
                 "bad_request",
                 "The voice model does not understand this description. Describe the voice in other words.",
             ) from None
-    _check_ram()
     op_load()
     if lang:
         text = text_norm.normalize(text, lang)

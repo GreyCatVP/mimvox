@@ -317,11 +317,6 @@ fn blocker(s: &AppState) -> Option<&'static str> {
         EngineStatus::Stopped { .. } | EngineStatus::Unavailable { .. } => {
             return Some("The engine is not running. Press Retry above.");
         }
-        EngineStatus::Ready { tts, .. } if tts.as_deref() == Some("no_memory") => {
-            return Some(
-                "This computer has too little memory (RAM) for speech. The engine status at the top says more.",
-            );
-        }
         EngineStatus::Ready { .. } => {}
     }
     if shell::active_voice(s).is_none() {
@@ -1903,29 +1898,13 @@ pub fn scene_engine_models_missing(s: &mut AppState) {
     s.shell.set_engine(models_missing());
 }
 
-pub fn scene_engine_no_memory(s: &mut AppState) {
-    demo_voice(s, true);
-    s.speak.text = TextEdit::new("Hello there.");
-    s.shell.set_engine(EngineStatus::Ready {
-        device: Some("CPU".into()),
-        tts: Some("no_memory".into()),
-        rvc: Some("ready".into()),
-    });
-    s.shell.tts_message = Some(
-        "not enough memory (RAM) for speech on the processor: it needs a computer with at least 11 GB of RAM and this \
-         one has 7.4 GB, so the speech model would be swapped out to the disk and take minutes per sentence; use a \
-         graphics card or a computer with more RAM"
-            .into(),
-    );
-}
-
 #[cfg(test)]
 mod text_tests {
     use super::*;
 
     #[test]
     fn a_code_without_its_own_text_shows_the_engine_message() {
-        let msg = "Not enough memory (RAM) for speech on the processor: it needs a computer with at least 11 GB.";
+        let msg = "OmniVoice cannot run now: there is not enough free RAM for it. Close other programs, or pick another model.";
         assert_eq!(friendly_error(&EngineError::new("no_memory", msg)), msg);
     }
 

@@ -40,10 +40,6 @@ class TtsBackend(abc.ABC):
     def status(self) -> str:
         return "ready"
 
-    def status_message(self) -> str | None:
-        """Why the backend cannot speak, where ``status()`` alone does not say it."""
-        return None
-
     def available(self) -> bool:
         """While installed and not failed, so its languages fall through to another backend otherwise."""
         return True

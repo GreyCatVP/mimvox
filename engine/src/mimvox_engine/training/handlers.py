@@ -23,8 +23,8 @@ from ..registry import Context, EngineError, failure, method
 from .plan import (
     MIN_TRAIN_MINUTES,
     dataset_parts,
+    first_batch,
     free_vram_gb,
-    pick_batch_size,
     recommended_epochs,
     wav_seconds,
 )
@@ -580,7 +580,7 @@ async def _train(
 
         free_gb, _total_gb = await aio.run_io(free_vram_gb)
         if batch is None or cache is None:
-            batch, cache = pick_batch_size(free_gb, seconds, backend)
+            batch, cache = first_batch(backend)
         applog.write(
             f"[plan] epochs={total} batch={batch} cache_in_gpu={cache} free_vram_gb={free_gb} dataset_s={seconds:.0f}\n"
         )
@@ -599,7 +599,7 @@ async def _train(
                 ),
             )
 
-        for attempt in range(3):
+        while True:
             tracker.set_stage("train")
             tracker.epoch = tracker.epochs_done = start_epoch
             tracker.frac = start_epoch / total
@@ -622,7 +622,7 @@ async def _train(
                 break
             except _StepFailed as e:
                 oom = _is_oom(e.tail)
-                if not oom or attempt == 2 or (batch <= 2 and not cache):
+                if not oom or (batch <= 2 and not cache):
                     raise
                 if cache:
                     cache = False

@@ -62,25 +62,7 @@ def free_vram_gb() -> tuple[float | None, float | None]:
         return None, None
 
 
-# Measured on an RTX 4070 (HiFi-GAN, 40 kHz, fp32): the training process itself needs roughly
-# BASE_GB + PER_SAMPLE_GB * batch; the cached dataset needs about CACHE_MB_PER_SEC per second of audio.
-BASE_GB = 2.0
-PER_SAMPLE_GB = 0.35
-CACHE_MB_PER_SEC = 1.3
-BATCH_CHOICES = (8, 6, 4, 2)
-
-
-def pick_batch_size(free_gb: float | None, dataset_seconds: float, backend: str = "cuda") -> tuple[int, bool]:
-    """(batch_size, cache_data_in_gpu). Batch 8 is the validated default: a larger one did not train better."""
-    if backend != "cuda":
-        return 4, False
-    if free_gb is None:
-        return 8, False
-    batch = BATCH_CHOICES[-1]
-    for b in BATCH_CHOICES:
-        if free_gb >= BASE_GB + PER_SAMPLE_GB * b + 0.8:
-            batch = b
-            break
-    cache_gb = dataset_seconds * CACHE_MB_PER_SEC / 1024.0
-    need = BASE_GB + PER_SAMPLE_GB * batch + cache_gb + 1.0
-    return batch, free_gb >= need
+def first_batch(backend: str = "cuda") -> tuple[int, bool]:
+    """(batch_size, cache_data_in_gpu) of the first try; on CUDA a try that runs out of memory gives up the cache, then
+    half the batch, down to 2. Batch 8 is the validated default: a larger one did not train better."""
+    return (8, True) if backend == "cuda" else (4, False)

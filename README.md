@@ -47,23 +47,23 @@ PyTorch, so everything would run on the processor, and nobody has tried them.
   every [release](https://github.com/tarpetos/mimvox/releases/latest) has them all.
 - **Video memory:** 8 GB or more is recommended; 12 GB runs every model.
 - **What each model takes:** the peak of one model at work, measured on an RTX 4070 (Linux) with a 145-word text or a
-  60 s recording; longer inputs take a little more, and Windows keeps part of a card for the desktop. Setup leaves a
-  model out when the computer is below both figures of the last column (the card, or the RAM to run on the processor).
-  Whatever setup installed, a model that does not fit at the moment (other programs fill the card or the
-  RAM) is unloaded and the app says which model could not run and what was short, instead of crashing; on Linux the
-  kernel stops it before the computer starts to swap.
+  60 s recording; longer inputs take a little more, and Windows keeps part of a card for the desktop. These figures are
+  a guide only: Mimvox checks nothing against them. Every model tries the graphics card, then the processor; one that
+  does not fit in what is free at that moment is unloaded, and the app says which model could not run and what was
+  short. When RAM runs short is the operating system's call (Linux: its memory pressure; Windows: its low-memory
+  signal), so the computer is not slowed down and the same holds on any hardware.
 
-  | Model | Graphics memory | RAM | Setup leaves it out below |
-  | --- | --- | --- | --- |
-  | OmniVoice | 4.5 GB (5.7 GB with the native accent) | 3.1 GB; 6.4-7.5 GB on the processor | 5 GB card and 12 GB RAM |
-  | VoxCPM2 | 6.1 GB | 10.9 GB while it loads, also with a card | 8 GB card and 16 GB RAM |
-  | Chatterbox | 3.2 GB | 5.1 GB | never: it speaks on a 4 GB card, or on the processor |
-  | HolosTTS (Ukrainian) | 1.2 GB (1.9 GB on a GTX 1650) | 2.1 GB | never: it moves to the processor |
-  | Whisper (Redub, voice checks) | 2.4 GB (4.8 GB with translation) | 2.2 GB; 5.1 GB on the processor | never: it moves to the processor |
-  | Music removal | 1.2 GB | 1.4 GB | never: it moves to the processor |
-  | Voice training | 5.8 GB (smaller batches on smaller cards) | 2.6 GB | never |
-  | Voice matching (RVC) | 1.9 GB | 2.1 GB | never |
-  | Character voices (Gemma 4 12B) | 7.3 GB | 6.9 GB | 10 GB card (any Mac) |
+  | Model | Graphics memory | RAM |
+  | --- | --- | --- |
+  | OmniVoice | 4.5 GB (5.7 GB with the native accent) | 3.1 GB; 6.4-7.5 GB on the processor |
+  | VoxCPM2 | 6.1 GB | 10.9 GB while it loads, also with a card |
+  | Chatterbox | 3.2 GB | 5.1 GB |
+  | HolosTTS (Ukrainian) | 1.2 GB (1.9 GB on a GTX 1650) | 2.1 GB |
+  | Whisper (Redub, voice checks) | 2.4 GB (4.8 GB with translation) | 2.2 GB; 5.1 GB on the processor |
+  | Music removal | 1.2 GB | 1.4 GB |
+  | Voice training | 5.8 GB (smaller batches when the card has less) | 2.6 GB |
+  | Voice matching (RVC) | 1.9 GB | 2.1 GB |
+  | Character voices (Gemma 4 12B) | 7.3 GB | 6.9 GB |
 
   So a laptop with a 4 GB card and 8 GB of RAM speaks with Chatterbox (and HolosTTS for Ukrainian); OmniVoice does
   not fit there (Windows gives one program about 3.1 GB of such a card).
@@ -180,7 +180,7 @@ More: [docs/architecture.md](docs/architecture.md).
 | **GPU** | **NVIDIA GPU with 8 GB of VRAM or more recommended** (Windows and Linux). It was developed and measured on an RTX 4070 with 12 GB. What each model takes is in [Platforms and hardware](#platforms-and-hardware). |
 | **AMD GPU** | **Linux only, new and less tested.** A Radeon card that the ROCm builds of PyTorch support (RDNA2 or newer is the safe choice), with 8 GB of VRAM or more. Setup finds it and installs the ROCm builds of PyTorch; a separate ROCm install is not needed. Your user needs access to `/dev/kfd` (the `render` and `video` groups). Tested on an RX 9070 XT. Windows with an AMD GPU uses the CPU. |
 | **macOS** | Apple Silicon through MPS, validated on a MacBook Pro with M5 Pro. Intel Macs are not supported. |
-| **Processor only** | Works, slowly: a short sentence takes about 1-4 minutes. **12 GB of RAM or more** for OmniVoice, 16 GB for VoxCPM2; with 8 GB Chatterbox speaks (see [Platforms and hardware](#platforms-and-hardware)). |
+| **Processor only** | Works, slowly: a short sentence takes about 1-4 minutes. about 12 GB of RAM for OmniVoice and 16 GB for VoxCPM2 (a guide, see the table); with 8 GB Chatterbox speaks (see [Platforms and hardware](#platforms-and-hardware)). |
 | **Disk space** | About **30 GB** for the runtime (speech engine ~9.3 GB with Whisper, OmniVoice ~3.3 GB, Applio/RVC ~12 GB: two Python environments with their own PyTorch, plus Whisper and the translation model for Redub ~4.5 GB, the music-removal model ~0.3 GB and the zero-shot voice converter for the native accent of untrained voices ~2 GB, `--no-zero-shot-vc` leaves it out), plus ~0.1 GB per voice. With an NVIDIA or AMD GPU setup also adds the better translation model for Redub (NLLB-200 1.3B, a 5.5 GB download kept as 2.7 GB; `--better-translation no` leaves it out), about **33 GB** in all. The voice-cloning models are OmniVoice, VoxCPM2 (6 GB) and Chatterbox (4.3 GB); at least one is installed, the other two are optional. Setup asks where to install (default: the local app data folder), shows the free space and refuses below 34 GB (40 GB with the better translation model, which needs room for the download while it is converted) unless `--force`; `setup --move-to <dir>` moves an existing install. An older install's `runtime/index-tts` (IndexTTS, ~19 GB) is no longer used: setup offers to delete it (`--remove-indextts`). |
 | **Microphone** | Any decent microphone; a headset or a desk microphone 15-20 cm from your mouth works. See the [recording guide](docs/recording-guide.md). |
 | **Network** | Needed once, during setup, to download the toolchains, the runtime and the models (several GB from Hugging Face). |
@@ -364,7 +364,6 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 | **A model download stops with a timeout or a Hugging Face connection error.** The model files are large (several GB). | Run setup again: downloads resume and finished files are skipped. If your connection to huggingface.co is slow or filtered, set `HF_ENDPOINT` to a mirror, or `HF_HUB_DOWNLOAD_TIMEOUT=120` for a longer timeout, and retry. |
 | **"Not enough free GPU memory" or "not enough free memory (RAM)".** Mimvox gives each model only the memory that is free, and stops a job that does not fit instead of letting the computer run out. | Close other programs that use the graphics card or a lot of memory (games, video, browsers with hardware acceleration, other models) and try again. 8 GB of video memory is the practical minimum; 12 GB is comfortable. Do not train while generating. |
 | **"... cannot run now: there is not enough free RAM / the graphics card does not have enough free memory".** A model did not fit in what was free at that moment (other programs, or a model too big for this computer); it was unloaded and nothing else stopped. The sentence names the model and how much was free. | Close programs that use the graphics card or a lot of memory and try again, or pick another model in the Model menu (Chatterbox runs on a 4 GB card or 8 GB of RAM). |
-| **"Not enough memory (RAM) for speech on the processor".** Mimvox speaks on the CPU (no supported GPU) and the computer has less than 11 GB of RAM: the speech model would be swapped out to the disk and take many minutes per sentence. | Use a supported graphics card, or a computer with 12 GB of RAM or more (16 GB recommended). |
 | **The first phrase takes a long time.** | The first phrase loads the models (RVC alone takes about 16 s cold against 1.7 s warm). Later phrases are much faster. After 10 minutes without use the models leave memory, so the first phrase after a break loads them again (about 10 s). |
 | **My recording is "too quiet".** | Move the microphone to 15-20 cm from your mouth, raise the input level in your system's sound settings, and record again. Avoid laptop microphones far from you. |
 | **My recording is "clipping" or "too loud".** | Move the microphone further away, lower the input level, and do not speak straight into it (use it slightly to the side to avoid plosives). Re-record that part. |

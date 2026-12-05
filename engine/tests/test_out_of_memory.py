@@ -1,9 +1,11 @@
 import asyncio
+import collections
 import sys
 from types import SimpleNamespace
 
 import pytest
-from mimvox_engine import cast, memguard, registry, workerproc
+from mimvox_engine import cast, memguard, registry, training, workerproc
+from mimvox_engine.backends import omnivoice
 from mimvox_engine.training import handlers
 from mimvox_engine.workerproc import WorkerClient, WorkerError
 
@@ -30,7 +32,6 @@ def _client(mode: str) -> WorkerClient:
 
 def test_a_worker_stopped_for_want_of_ram_says_so_and_is_not_restarted_again(monkeypatch):
     monkeypatch.setattr(memguard, "ran_out", lambda since, code: True)
-    monkeypatch.setattr(memguard, "cap_gb", lambda: 6.0)
 
     async def main():
         client = _client("die")
@@ -44,8 +45,7 @@ def test_a_worker_stopped_for_want_of_ram_says_so_and_is_not_restarted_again(mon
     err, alive = asyncio.run(main())
     assert err.code == "no_memory" and not alive
     assert err.message == (
-        "Chatterbox cannot run now: there is not enough free RAM for it (Mimvox could use 6.0 GB). Close other "
-        "programs, or pick another model."
+        "Chatterbox cannot run now: there is not enough free RAM for it. Close other programs, or pick another model."
     )
 
 
@@ -100,14 +100,17 @@ def test_linux_counts_only_a_kill_the_cgroup_recorded(monkeypatch):
     assert not memguard.ran_out(3, 1)
 
 
-def test_windows_counts_a_crash_at_the_job_cap(monkeypatch):
+def test_windows_counts_a_crash_at_the_job_cap_or_a_stop_by_the_watcher(monkeypatch):
     monkeypatch.setattr(memguard, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setitem(memguard._job, "limit", 10 * 2**30)
+    monkeypatch.setitem(memguard._job, "kills", 0)
     monkeypatch.setattr(memguard, "peak_gb", lambda: 9.9)
-    assert memguard.ran_out(int(9.9 * 2**30), 3221225477)
-    assert memguard.ran_out(5 * 2**30, 1)
+    assert memguard.ran_out(0, 3221225477)
+    assert not memguard.ran_out(0, 1)
+    monkeypatch.setitem(memguard._job, "kills", 1)
+    assert memguard.ran_out(0, 1)
     monkeypatch.setattr(memguard, "peak_gb", lambda: 6.0)
-    assert not memguard.ran_out(0, 3221225477)
+    assert not memguard.ran_out(1, 3221225477)
 
 
 def test_no_systemd_run_leaves_the_engine_as_it_is(monkeypatch):
@@ -145,3 +148,89 @@ def test_auto_tries_the_other_models_after_one_ran_out_of_memory(monkeypatch):
     assert backends.for_language("en") is clone.VOXCPM
     assert tts.named_model("voxcpm", "en") is clone.VOXCPM and not clone.VOXCPM.ran_short
     assert backends.for_language("en") is clone.VOXCPM
+
+
+@pytest.mark.parametrize(
+    ("ours", "base", "short", "stop"),
+    [(6, 5, True, True), (5, 5, True, False), (4, 5, True, False), (6, 5, False, False)],
+)
+def test_a_worker_stops_only_when_memory_runs_short_while_mimvox_grows(ours, base, short, stop):
+    assert memguard.over(ours * 2**30, base * 2**30, short) is stop
+
+
+def test_the_stall_is_the_share_of_the_last_second_spent_waiting(tmp_path, monkeypatch):
+    psi = tmp_path / "memory"
+    clock = [0.0]
+    monkeypatch.setattr(memguard, "Path", lambda *_: psi)
+    monkeypatch.setattr(memguard.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(memguard, "_psi", collections.deque())
+
+    def stall(at, total_us):
+        clock[0] = at
+        psi.write_text(f"some avg10=0.00 avg60=0.00 avg300=0.00 total={total_us}\nfull total=0\n", encoding="ascii")
+        return memguard._stall()
+
+    assert stall(0.0, 0) == 0.0
+    assert stall(0.5, 100_000) == 0.0
+    assert stall(1.0, 500_000) == pytest.approx(0.5)
+    assert stall(2.0, 600_000) == pytest.approx(0.1)
+    psi.unlink()
+    assert memguard._stall() == 0.0
+
+
+def test_training_starts_with_the_full_batch_on_cuda_only():
+    assert training.first_batch("cuda") == (8, True)
+    assert training.first_batch("cpu") == training.first_batch("mps") == (4, False)
+
+
+class DeviceClient:
+    """The GPU worker is out of graphics memory; the processor's has room unless ``cpu_error``."""
+
+    def __init__(self, device, cpu_error=None):
+        self.device, self.cpu_error, self.calls, self.stopped = device, cpu_error, [], False
+
+    async def call(self, op, params=None, **limits):
+        self.calls.append(op)
+        if self.device == "cuda":
+            raise WorkerError("no_vram", "CUDA out of memory")
+        if self.cpu_error is not None:
+            raise self.cpu_error
+        return {"op": op, "device": self.device}
+
+    async def stop(self):
+        self.stopped = True
+
+
+def _omnivoice(monkeypatch, cpu_error=None):
+    b = omnivoice.OmniVoiceBackend()
+    made = []
+
+    def ensure(runtime):
+        if b._client is None:
+            b._client = DeviceClient("cpu" if b._cpu else "cuda", cpu_error)
+            b._device = b._client.device
+            made.append(b._client)
+        return b._client
+
+    monkeypatch.setattr(omnivoice, "installed", lambda runtime: True)
+    monkeypatch.setattr(b, "_ensure_client", ensure)
+    b._runtime = {"device": {"backend": "cuda"}}
+    return b, made
+
+
+def test_omnivoice_moves_to_the_processor_when_the_card_is_full(monkeypatch):
+    b, made = _omnivoice(monkeypatch)
+    result = asyncio.run(b._call("synth", {}))
+    gpu, cpu = made
+    assert gpu.stopped and gpu.calls == ["synth"] and cpu.calls == ["load", "synth"]
+    assert result == {"op": "synth", "device": "cpu"} and b.last_load["device"] == "cpu" and b._cpu
+
+
+def test_omnivoice_short_on_both_says_so_and_loads_later(monkeypatch):
+    b, _ = _omnivoice(monkeypatch, cpu_error=WorkerError("no_memory", "out of RAM"))
+    with pytest.raises(WorkerError) as info:
+        asyncio.run(b._call("synth", {}))
+    assert info.value.code == "no_memory" and "neither the graphics card nor the RAM" in info.value.message
+    b, made = _omnivoice(monkeypatch, cpu_error=WorkerError("no_memory", "out of RAM"))
+    asyncio.run(b.load(b._runtime))
+    assert b.status() == "ready" and b.ran_short and [c.calls for c in made] == [["load"], ["load"]]

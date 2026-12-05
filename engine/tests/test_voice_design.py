@@ -105,6 +105,7 @@ def test_omnivoice_gets_its_own_terms(tmp_path, monkeypatch):
 
     monkeypatch.setattr(OMNIVOICE, "_client", Client())
     monkeypatch.setattr(OMNIVOICE, "_status", "ready")
+    monkeypatch.setattr(OMNIVOICE, "_runtime", {})
     out = asyncio.run(OMNIVOICE.design("Привіт", "uk", "female, elderly", tmp_path / "a.wav"))
     assert out == str(tmp_path / "a.wav")
     op, params = sent[0]

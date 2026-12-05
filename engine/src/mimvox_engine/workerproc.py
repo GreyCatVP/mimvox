@@ -72,10 +72,8 @@ def out_of_memory(label: str, code: str, pick: bool = True) -> str:
             f"{label} cannot run now: the graphics card does not have enough free memory for it{room}. Close "
             f"programs that use the graphics card{then}"
         )
-    cap = memguard.cap_gb()
-    room = f" (Mimvox could use {cap:.1f} GB)" if cap else ""
     then = ", or pick another model." if pick else " and try again."
-    return f"{label} cannot run now: there is not enough free RAM for it{room}. Close other programs{then}"
+    return f"{label} cannot run now: there is not enough free RAM for it. Close other programs{then}"
 
 
 def gpu_memory() -> tuple[float | None, float | None]:
