@@ -73,7 +73,7 @@ says which. A model that runs out of memory while it loads or works is never lef
 request fails with `no_memory` and a sentence naming the model and what was short, with the numbers of that moment
 ("VoxCPM2 cannot run now: there is not enough free RAM for it (Mimvox could use 6.0 GB). Close other programs, or pick
 another model."; for the card "... the graphics card does not have enough free memory for it (1.5 of the card's 4.0 GB
-were free) ..."; "neither the graphics card nor the RAM ..." when it was moved to the processor and failed there too).
+were free) ...", without the figures on Windows, where the driver makes a full card look free afterwards; "neither the graphics card nor the RAM ..." when it was moved to the processor and failed there too).
 After that `"auto"` picks the other installed models first, until that model is named in a request again.
 The cap is the kernel's: on Linux the engine starts itself again in its own systemd scope (`systemd-run --user
 --scope`, no swap, `OOMPolicy=continue`), whose `memory.max` is the RAM less what other programs use and a reserve, so

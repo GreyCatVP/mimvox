@@ -51,6 +51,7 @@ def test_a_worker_stopped_for_want_of_ram_says_so_and_is_not_restarted_again(mon
 
 def test_a_worker_short_of_graphics_memory_is_unloaded_and_names_the_numbers(monkeypatch):
     monkeypatch.setattr(workerproc, "gpu_memory", lambda: (1.5, 4.0))
+    monkeypatch.setattr(workerproc, "GPU_FIGURES", True)
 
     async def main():
         client = _client("no_vram")

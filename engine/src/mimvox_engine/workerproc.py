@@ -57,12 +57,15 @@ LABELS = {
 }
 OP_LABELS = {"translate": "Translation", "separate_vocals": "Music removal"}
 NO_PICK = {"rvc", "speech"}  # nothing else to pick for them
+# WDDM moves other programs' video memory to system RAM, so after an out-of-memory the card looks free (measured: "3.2
+# of the card's 4.0 GB were free" beside a program holding 3 GB of a GTX 1650).
+GPU_FIGURES = sys.platform != "win32"
 
 
 def out_of_memory(label: str, code: str, pick: bool = True) -> str:
     """The sentence a person sees when ``label`` does not fit now; numbers are what this computer had at that moment."""
     if code == "no_vram":
-        free, total = gpu_memory()
+        free, total = gpu_memory() if GPU_FIGURES else (None, None)
         room = f" ({free:.1f} of the card's {total:.1f} GB were free)" if free is not None and total else ""
         then = ", or pick another model." if pick else " and try again."
         return (
