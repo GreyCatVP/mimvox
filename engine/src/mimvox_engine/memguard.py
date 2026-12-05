@@ -5,7 +5,9 @@ Windows has no such information, and its low-memory notification fires on ordina
 where Chatterbox and Whisper still finished at that point); so the watcher keeps a small canary buffer it touches every
 cycle, and when touching it takes longer than a cycle, Windows is evicting memory in use, which is the computer
 freezing. A Job Object caps the engine and its workers at the commit the other programs leave (under WDDM GPU memory is
-charged to commit too).
+charged to commit too). macOS: while the system's own memory pressure level is "warning" or worse and Mimvox's
+footprint grows, the worker that grew most is stopped; there is no kernel limit an unprivileged process could set
+instead.
 """
 
 from __future__ import annotations
@@ -37,6 +39,11 @@ LINUX_OOM_SCORE_ADJ = 500  # raising it needs no privileges
 SCOPED = "MIMVOX_MEMORY_SCOPE"
 # Exit codes of a Windows process whose allocation failed in native code (measured: VoxCPM2 under the job cap).
 WIN_ALLOC_CRASH = {0xC0000005, 0xC0000017, 0xC0000409}
+MAC_PRESSURE_WARN = 2
+MAC_PRESSURE_CRITICAL = 4
+# Measured: memory copied at 12 GB/s went from the pressure warning to critical in 0.25 s.
+MAC_WATCH_FAST_S = 0.02
+MAC_WATCH_S = 0.2
 
 _job: dict[str, object] = {"kills": 0}
 _wake = threading.Event()
@@ -69,6 +76,9 @@ def setup() -> None:
             _canary.extend(bytes(CANARY_BYTES))
         elif sys.platform.startswith("linux"):
             _setup_linux()
+        elif sys.platform == "darwin":
+            _setup_darwin()
+            return
         else:
             return
         threading.Thread(target=_watch, name="memory-watch", daemon=True).start()
@@ -78,6 +88,9 @@ def setup() -> None:
 
 def refresh() -> None:
     """Before each worker request: growth from here on counts for the watcher."""
+    if "mac" in _job:
+        _refresh_darwin()
+        return
     try:
         _job["base"] = sum(_size(p) for p in _children())
     except Exception:
@@ -102,6 +115,8 @@ def refresh() -> None:
 
 
 def peak_gb() -> float | None:
+    if "mac" in _job:
+        return float(_job.get("peak", 0)) / 2**30
     info = _query()
     return None if info is None else info.PeakJobMemoryUsed / 2**30
 
@@ -130,6 +145,8 @@ def ran_out(since: int, code: int | None) -> bool:
             and code is not None
             and code & 0xFFFFFFFF in WIN_ALLOC_CRASH
         )
+    if "mac" in _job:
+        return code == -signal.SIGKILL and (_stops() > since or _pressure() >= MAC_PRESSURE_WARN)
     return False
 
 
@@ -248,8 +265,12 @@ def _stall() -> float:
 
 def report(when: str) -> None:
     peak = peak_gb()
-    if peak is not None:
+    if peak is None:
+        return
+    if "limit" in _job:
         log.info("memory %s: peak %.1f GB of the %.1f GB cap", when, peak, float(_job["limit"]) / 2**30)
+    else:
+        log.info("memory %s: peak %.1f GB", when, peak)
 
 
 @functools.cache
@@ -556,3 +577,126 @@ def _setup_linux() -> None:
         return
     path.write_text(str(LINUX_OOM_SCORE_ADJ), encoding="ascii")
     log.info("OOM score raised to %d: Mimvox is stopped first if memory runs out", LINUX_OOM_SCORE_ADJ)
+
+
+@functools.cache
+def _darwin() -> Any:
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.sysctlbyname.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    proc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    proc.proc_listchildpids.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
+    proc.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+    return ctypes, libc, proc
+
+
+def _sysctl_int(name: bytes, default: int) -> int:
+    ctypes, libc, _ = _darwin()
+    value = ctypes.c_int32(default)
+    size = ctypes.c_size_t(ctypes.sizeof(value))
+    if libc.sysctlbyname(name, ctypes.byref(value), ctypes.byref(size), None, 0):
+        return default
+    return value.value
+
+
+def _pressure() -> int:
+    """The system's memory pressure level: 1 normal, 2 warning, 4 critical."""
+    return _sysctl_int(b"kern.memorystatus_vm_pressure_level", 1)
+
+
+def _free_level() -> int:
+    """The share of memory the system counts as available, 0-100; unlike the pressure level it rises the moment memory
+    is freed (measured: the level stayed at warning for 8 s after 9.5 GB were freed)."""
+    return _sysctl_int(b"kern.memorystatus_level", 100)
+
+
+def _mac_children() -> list[int]:
+    ctypes, _, proc = _darwin()
+    pids = (ctypes.c_int * 256)()
+    n = proc.proc_listchildpids(os.getpid(), pids, ctypes.sizeof(pids))
+    return [p for p in pids[: max(0, n)] if p > 0]
+
+
+def _footprint(pid: int) -> int:
+    """The memory the system charges to ``pid``, GPU buffers and compressed pages included; 0 once it has gone."""
+    ctypes, _, proc = _darwin()
+    info = (ctypes.c_uint64 * 32)()  # rusage_info_v0: the 16-byte uuid, then phys_footprint at index 9
+    if proc.proc_pid_rusage(pid, 0, info) != 0:
+        return 0
+    return int(info[9])
+
+
+def _refresh_darwin() -> None:
+    pids = _mac_children()
+    _job["sizes"] = sizes = {p: _footprint(p) for p in pids}
+    _job["start"] = _footprint(os.getpid()) + sum(sizes.values())
+
+
+def pressing(pressure: int, ours: int, start: int, before: int, free: int, floor: int | None) -> bool:
+    """The system is short of memory while Mimvox grows: above its size when the request began, and still rising. After
+    a stop, until the pressure is normal again, only once memory is as short as it was then (``floor``)."""
+    if pressure < MAC_PRESSURE_WARN or ours <= start or ours <= before:
+        return False
+    return floor is None or free <= floor or pressure >= MAC_PRESSURE_CRITICAL
+
+
+def grower(sizes: dict[int, int], start: dict[int, int]) -> int:
+    """The worker that grew most since the request began: the one a retry will start again after the idle ones made
+    room."""
+    return max(sizes, key=lambda p: (sizes[p] - start.get(p, 0), sizes[p]))
+
+
+def _watch_darwin() -> None:
+    # Neither a kqueue EVFILT_MEMORYSTATUS nor a dispatch memory pressure source ever fired in the engine (measured),
+    # so the level is read, and only while a worker runs.
+    before = 0
+    while True:
+        _wake.clear()
+        pids = _mac_children()
+        if not pids:
+            before = 0
+            _wake.wait()
+            continue
+        rising = False
+        try:
+            sizes = {p: size for p in pids if (size := _footprint(p))}  # 0: ended, not reaped yet
+            ours = _footprint(os.getpid()) + sum(sizes.values())
+            _job["peak"] = max(ours, int(_job.get("peak", 0)))
+            rising = ours > before
+            start = int(_job.get("start", 0))
+            pressure, free = _pressure(), _free_level()
+            if pressure < MAC_PRESSURE_WARN:
+                _job.pop("floor", None)
+            if sizes and pressing(pressure, ours, start, before, free, _job.get("floor")):
+                pid = grower(sizes, _job.get("sizes", {}))
+                _job["kills"] = int(_job["kills"]) + 1
+                floor = _job.get("floor")
+                _job["floor"] = free
+                os.kill(pid, signal.SIGKILL)
+                log.warning(
+                    "stopped pid %d (%.1f GB) for want of memory: memory pressure %d (%d%% available, %s at the last "
+                    "stop) while Mimvox grew from %.1f to %.1f GB",
+                    pid,
+                    sizes[pid] / 2**30,
+                    pressure,
+                    free,
+                    "none" if floor is None else f"{floor}%",
+                    start / 2**30,
+                    ours / 2**30,
+                )
+                ours -= sizes[pid]
+                _job["start"] = ours
+            before = ours
+        except Exception:
+            log.debug("memory watch failed", exc_info=True)
+        time.sleep(MAC_WATCH_FAST_S if rising else MAC_WATCH_S)
+
+
+def _setup_darwin() -> None:
+    if "mac" in _job:
+        return
+    _job["mac"] = True
+    _refresh_darwin()
+    threading.Thread(target=_watch_darwin, name="memory-watch", daemon=True).start()
+    log.info("memory watch: a worker is stopped when the system reports memory pressure while Mimvox grows")

@@ -85,7 +85,18 @@ evicts memory in use (its low-memory notification fires on ordinary paging: on a
 Chatterbox and Whisper, which finish there); a Job Object caps the engine and its workers at the commit limit less
 what other programs use. `MIMVOX_RAM_LIMIT_GB` sets
 a hard cap instead (tests). A client that does not know a code
-shows the message. As a last resort a job that crashes without reporting itself emits
+shows the message.
+
+On macOS no kernel limit is open to an unprivileged process (jetsam limits need root, `RLIMIT_AS` is far below the
+address space a process already reserves), and the system's memory pressure events never reach the engine, so the engine
+reads the system's own pressure level (`kern.memorystatus_vm_pressure_level`) while a worker runs: every 0.02 s while
+Mimvox's footprint (`phys_footprint`, GPU memory included) rises, else every 0.2 s. When the level is "warning" or
+worse while that footprint is above its size when the current request began and still rising, the engine SIGKILLs the
+worker that grew most, which then counts as out of memory like a kill on Linux: the idle models release their memory,
+then stop, and the request runs again. The level stays at "warning" for seconds after memory is freed, so until it is
+normal again the next stop also waits until the share of available memory (`kern.memorystatus_level`) is as low as at
+the last one. Pressure that other programs cause while Mimvox does not grow stops nothing. The graphics
+card shares the RAM, so an MPS out-of-memory error says "not enough free RAM" too. As a last resort a job that crashes without reporting itself emits
 `job.error {"code":"internal","message","detail"?}`.
 
 `message` is one plain sentence for a person, with no exception names, file paths or tool output. Those go in the
