@@ -786,3 +786,20 @@ def test_parts_left_out_for_this_computer_are_reported_and_setup_succeeds(run_st
     assert done["ok"] is True
     assert sorted((m["id"], m["kind"]) for m in done["missing"]) == [("cast", "hardware"), ("omnivoice", "hardware")]
     assert 'components = ["speech", "chatterbox"]' in s.runtime_toml.read_text(encoding="utf-8")
+
+
+def test_a_running_engine_under_a_cyrillic_path_is_found_on_windows(monkeypatch):
+    old = Path("C:/Users/Андрій/AppData/Local/mimvox")
+    exe = str(old / "runtime" / "engine" / ".venv" / "Scripts" / "python.exe")
+    seen = {}
+
+    def run(args, **kwargs):
+        seen.update(kwargs)
+        script = args[-1]
+        assert script.startswith("[Console]::OutputEncoding = [Text.UTF8Encoding]::new();")
+        return move_runtime.subprocess.CompletedProcess(args, 0, stdout=f"4242\t{exe}\tpython -m mimvox_engine serve\n")
+
+    monkeypatch.setattr(move_runtime.subprocess, "run", run)
+    found = move_runtime.running_processes(old, windows=True)
+    assert seen["encoding"] == "utf-8" and seen["errors"] == "replace"
+    assert found and found[0].startswith("pid 4242")

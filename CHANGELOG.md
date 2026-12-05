@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Resuming a training works on non-English Windows:** on Russian Windows, Resume stopped with an error because
+  Windows answers process checks in its console code page; moving the data folder had the same problem with a
+  Cyrillic user name ([#205](https://github.com/tarpetos/mimvox/issues/205)).
 * **VoxCPM2 says it does not fit on a small NVIDIA card:** the fit rule from 0.9.3 never saw the size of an NVIDIA
   card, so on a 4 GB laptop Auto picked VoxCPM2 and it crashed while loading; now it says so and Auto picks another
   model.

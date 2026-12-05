@@ -101,15 +101,15 @@ def features_ready(logdir: Path) -> bool:
 def _pid_is_applio(pid: int) -> bool:
     try:
         if sys.platform == "win32":
+            # Bytes: tasklist answers in the console code page (CP866 on Russian Windows), not UTF-8.
             out = subprocess.run(
                 ["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
                 capture_output=True,
-                text=True,
                 timeout=15,
                 creationflags=subprocess.CREATE_NO_WINDOW,
                 check=False,
-            ).stdout.lower()
-            return "python" in out
+            ).stdout
+            return b"python" in (out or b"").lower()
         return b"train.py" in Path(f"/proc/{pid}/cmdline").read_bytes()
     except (OSError, subprocess.SubprocessError):
         return False
