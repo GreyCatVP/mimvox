@@ -192,7 +192,8 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     match result.clone().and_then(protocol::parse_result::<OutputsPage>) {
                         Ok(page) => apply(s, kind, page, older),
                         Err(e) if older => {
-                            shell::toast(s, Tone::Danger, format!("Could not load older results: {}", e.message))
+                            let text = super::errors::say_or(&e, "Try again.");
+                            shell::toast(s, Tone::Danger, format!("Older results could not be loaded. {text}"))
                         }
                         Err(_) => {}
                     }
@@ -209,7 +210,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                             return;
                         };
                         if !playable_now(&path) {
-                            shell::toast(s, Tone::Danger, "Could not play the result: the engine gave no WAV to play.");
+                            shell::toast(s, Tone::Danger, "The result could not be played. Try again.");
                             return;
                         }
                         set_play(s, kind, item, path);
@@ -226,7 +227,11 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                             "That result's file was deleted, so it was removed from the list.",
                         );
                     }
-                    Err(e) => shell::toast(s, Tone::Danger, format!("Could not play the result: {}", e.message)),
+                    Err(e) => shell::toast(
+                        s,
+                        Tone::Danger,
+                        format!("The result could not be played. {}", super::errors::say_or(e, "Try again.")),
+                    ),
                 }
             }
         }

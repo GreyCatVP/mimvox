@@ -198,7 +198,8 @@ def assert_rejected(tmp_path, path):
     assert err.value.code == "bad_request"
     assert voices.list_voice_ids(dst) == []
     assert not (dst.tmp / "import").is_dir() or list((dst.tmp / "import").iterdir()) == []
-    return err.value.message
+    assert err.value.message == "This file is not a Mimvox voice, or it is damaged."
+    return err.value.detail
 
 
 def test_tampered_member_is_rejected(tmp_path):
@@ -296,7 +297,7 @@ def test_export_refuses_what_import_would(tmp_path, monkeypatch):
     monkeypatch.setattr(voicebundle, "MAX_MEMBER", 2000)
     with pytest.raises(EngineError) as err:
         export(data)
-    assert err.value.code == "bad_request" and "reference.wav is too large" in err.value.message
+    assert err.value.code == "bad_request" and "reference.wav is too large" in err.value.detail
     monkeypatch.setattr(voicebundle, "MAX_MEMBER", 2 << 30)
     monkeypatch.setattr(voicebundle, "MAX_TOTAL", 40_000)
     with pytest.raises(EngineError) as err:

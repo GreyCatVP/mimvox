@@ -3,6 +3,7 @@ pub mod book;
 pub mod caption;
 pub mod components;
 pub mod design;
+pub mod errors;
 pub mod events;
 pub mod ffmpeg;
 pub mod formats;
@@ -91,6 +92,7 @@ pub const SCENES: &[Scene] = &[
     ("speak_history", speak::scene_history),
     ("speak_trash_confirm", speak::scene_trash_confirm),
     ("speak_toast_long", speak::scene_toast_long),
+    ("speak_error", speak::scene_error),
     ("speak_export_menu", speak::scene_export_menu),
     ("speak_export_video", speak::scene_export_video),
     ("speak_output_menu", speak::scene_output_menu),

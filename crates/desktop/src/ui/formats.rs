@@ -360,7 +360,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             if matches!(s.formats.phase, Phase::Exporting { .. } | Phase::Video(_)) {
                 end_video(s);
                 s.formats.phase = Phase::Idle;
-                shell::toast(s, Tone::Danger, "Export failed: the engine stopped");
+                shell::toast(s, Tone::Danger, "Export failed: the voice engine stopped. Try again.");
             }
         }
         _ => {}
@@ -379,16 +379,14 @@ fn audio_exported(s: &mut AppState, result: &Result<Value, EngineError>) {
                 .unwrap_or_default();
             shell::toast(s, Tone::Success, format!("Exported {}{size}", file_name(&dest)));
         }
-        Err(e) => shell::toast(s, Tone::Danger, format!("Export failed: {}", e.message)),
+        Err(e) => shell::toast(s, Tone::Danger, format!("Export failed. {}", super::errors::say_or(e, "Try again."))),
     }
 }
 
 fn video_error_text(e: &EngineError) -> String {
     match e.code.as_str() {
-        "busy" => "the engine is busy with another job. Try again when it finishes.".into(),
-        "not_found" => "a photo or the result file could not be found.".into(),
-        _ if e.message.is_empty() => "something went wrong.".into(),
-        _ => e.message.clone(),
+        "not_found" => "A photo or the result file is not there any more.".into(),
+        _ => super::errors::say_or(e, "Try again."),
     }
 }
 
@@ -411,7 +409,7 @@ fn video_started(s: &mut AppState, result: &Result<Value, EngineError>) {
         }
         Err(e) => {
             end_video(s);
-            shell::toast(s, Tone::Danger, format!("Export failed: {}", video_error_text(&e)));
+            shell::toast(s, Tone::Danger, format!("Export failed. {}", video_error_text(&e)));
         }
     }
 }
@@ -435,7 +433,7 @@ fn on_video_event(s: &mut AppState, ev: &protocol::Event) {
         EngineEvent::VideoError { error, .. } => {
             end_video(s);
             if error.code != "cancelled" {
-                shell::toast(s, Tone::Danger, format!("Export failed: {}", video_error_text(&error)));
+                shell::toast(s, Tone::Danger, format!("Export failed. {}", video_error_text(&error)));
             }
         }
         _ => {}
@@ -635,7 +633,11 @@ fn finish_pick(s: &mut AppState, job: Job, mut dest: PathBuf) {
         }
         match std::fs::copy(&audio, &dest) {
             Ok(n) => shell::toast(s, Tone::Success, format!("Exported {} ({})", file_name(&dest), size_text(n))),
-            Err(e) => shell::toast(s, Tone::Danger, format!("Could not save the file: {e}")),
+            Err(e) => shell::toast(
+                s,
+                Tone::Danger,
+                super::errors::logged("The file could not be saved there. Check that the folder has free space.", e),
+            ),
         }
         return;
     }

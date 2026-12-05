@@ -5,9 +5,9 @@ use super::{RecordState, guard, meter_sink};
 use crate::audio::{self, CaptureEvent, Recorder};
 use crate::state::{AppState, Screen};
 use crate::ui::components::{glass_edge, icon_el, icons};
-use crate::ui::events;
 use crate::ui::onboarding;
 use crate::ui::theme::{motion, radius, ty};
+use crate::ui::{errors, events};
 use rune::{Align, Color, El, ScrollSpec, Side, col, el, row, text};
 
 pub struct Live {
@@ -144,7 +144,7 @@ impl RecordState {
         });
         self.mic.test = match spawned {
             Ok(_) => Test::Starting(seq),
-            Err(e) => Test::Failed(e.to_string()),
+            Err(e) => Test::Failed(errors::logged(errors::NO_MIC, e)),
         };
     }
 
@@ -170,7 +170,7 @@ fn on_test_opened(s: &mut AppState, seq: u64, opened: Result<Recorder, String>) 
     }
     r.mic.test = match opened {
         Ok(rec) => Test::Running(Live { rec: Some(rec), seq, level: 0.0, peak: 0.0 }),
-        Err(e) => Test::Failed(e),
+        Err(e) => Test::Failed(errors::logged(errors::NO_MIC, e)),
     };
 }
 
@@ -188,7 +188,7 @@ fn on_test_level(s: &mut AppState, seq: u64, ev: CaptureEvent) -> bool {
             if let Test::Running(Live { rec: Some(rec), .. }) = std::mem::take(&mut s.record.mic.test) {
                 drop_later(rec);
             }
-            s.record.mic.test = Test::Failed(e);
+            s.record.mic.test = Test::Failed(errors::logged(errors::NO_MIC, e));
         }
     }
     true
@@ -307,7 +307,7 @@ fn test_block(r: &RecordState, p: Pal) -> El {
     let (line, tone) = match &r.mic.test {
         Test::Off | Test::Starting(_) => ("Opening the microphone...".to_string(), p.text_faint),
         Test::Running(_) => ("Say a few words: the bar should move. Nothing is recorded.".to_string(), p.text_dim),
-        Test::Failed(e) => (format!("Cannot use this microphone: {e}"), p.bad),
+        Test::Failed(e) => (e.clone(), p.bad),
     };
     let meter_el = match &r.mic.test {
         Test::Running(l) => meter(p, l.level, l.peak),

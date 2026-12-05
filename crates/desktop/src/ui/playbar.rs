@@ -90,7 +90,7 @@ fn player_call<T>(s: &AppState, f: impl FnOnce(&crate::audio::Player) -> anyhow:
     let p = s.player.as_ref().ok_or_else(|| shell::audio_unavailable(s))?;
     shell::guard(|| f(p))
         .map_err(|_| "Audio playback is not available.".to_owned())?
-        .map_err(|e| format!("Could not play audio: {e}"))
+        .map_err(|e| super::errors::logged("The audio could not be played.", e))
 }
 
 fn player_do(s: &AppState, f: impl FnOnce(&crate::audio::Player)) {

@@ -152,9 +152,13 @@ def read_meta(data: config.DataDir, voice_id: str) -> dict[str, Any]:
         with path.open(encoding="utf-8") as fh:
             meta = json.load(fh)
     except FileNotFoundError:
-        raise EngineError("not_found", f"voice {voice_id!r} does not exist") from None
+        raise EngineError(
+            "not_found", "This voice is not there any more.", f"voice {voice_id!r} does not exist"
+        ) from None
     except (OSError, ValueError) as exc:
-        raise EngineError("internal", f"cannot read {path}: {exc}") from exc
+        raise EngineError(
+            "internal", "The settings of this voice cannot be read.", f"cannot read {path}: {exc}"
+        ) from exc
     meta.setdefault("id", voice_id)
     return meta
 
@@ -387,7 +391,9 @@ def _existing_file(params: dict[str, Any], key: str, required: bool = False) -> 
         raise EngineError("bad_request", f"'{key}' must be a path string")
     path = Path(value).absolute()
     if not path.is_file():
-        raise EngineError("not_found", f"{key}: file not found: {path}")
+        raise EngineError(
+            "not_found", "A file is not there any more. Choose it again.", f"{key}: file not found: {path}"
+        )
     return path
 
 
@@ -425,14 +431,20 @@ def import_voice(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     parts: list[tuple[int, Path]] = []
     if ds_dir not in (None, ""):
         if not isinstance(ds_dir, str) or not Path(ds_dir).is_dir():
-            raise EngineError("not_found", f"dataset_dir: folder not found: {ds_dir!r}")
+            raise EngineError(
+                "not_found",
+                "The folder is not there any more. Choose it again.",
+                f"dataset_dir: folder not found: {ds_dir!r}",
+            )
         for entry in Path(ds_dir).absolute().iterdir():
             m = _PART_FILE.match(entry.name)
             if m:
                 parts.append((int(m.group(1)), entry))
         parts.sort()
         if not parts:
-            raise EngineError("bad_request", "dataset_dir has no part<N> audio files (wav, mp3, m4a, flac, ...)")
+            raise EngineError(
+                "bad_request", "This folder has no recordings Mimvox can use.", "dataset_dir has no part<N> audio files"
+            )
     if not (ref_src or parts):
         raise EngineError("bad_request", "give a 'reference_path' and/or a 'dataset_dir' with part<N>.wav files")
     if params.get("into") not in (None, ""):
@@ -449,14 +461,18 @@ def import_voice(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
 
             add = methods().get("dataset.add")
             if add is None:
-                raise EngineError("not_ready", "the dataset module is not available")
+                raise EngineError(
+                    "not_ready",
+                    "Recordings cannot be used here: a part of Mimvox is missing. Reinstall Mimvox to add it.",
+                    "the dataset module is not available",
+                )
             for n, path in parts:
                 add(ctx, {"voice_id": vid, "part_index": n, "path": str(path)})
         if ref_src:
             y, sr = media.read_audio(ref_src)
             sf.write(data.reference(vid), y, sr, subtype="PCM_16", format="WAV")
         if not data.reference(vid).is_file():
-            raise EngineError("bad_request", "no usable reference could be made from these recordings")
+            raise EngineError("bad_request", "No usable voice could be made from these recordings.")
         if pth_src:
             pth, idx = data.rvc_model(vid)
             _atomic_copy(pth_src, pth)

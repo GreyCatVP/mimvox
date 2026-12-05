@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import aio, config, paths, tts, voices
-from ..registry import Context, EngineError, method
+from ..registry import Context, EngineError, failure, method
 from .plan import (
     MIN_TRAIN_MINUTES,
     dataset_parts,
@@ -224,7 +224,7 @@ def _check_runtime(ctx: Context) -> tuple[str, str]:
     interp = ctx.runtime.get("python", {}).get("rvc")
     applio = paths.get("applio")
     if not interp or not applio or not Path(interp).exists() or not (Path(applio) / "core.py").is_file():
-        raise EngineError("not_ready", "RVC training runtime (Applio) is not installed; run the setup again")
+        raise EngineError("not_ready", "Voice training is not installed. Install it in Settings > Modules.")
     return interp, applio
 
 
@@ -246,7 +246,7 @@ async def train_start(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
         raise EngineError("bad_request", "restart must be true or false")
     voice_dir = Path(ctx.data_dir) / "voices" / voice_id
     if not await aio.run_io((voice_dir / "voice.json").is_file):
-        raise EngineError("not_found", f"voice {voice_id!r} does not exist")
+        raise EngineError("not_found", "This voice is not there any more.", f"voice {voice_id!r} does not exist")
     paused = await aio.run_io(_paused_info, ctx, voice_id)
     if paused is not None and not restart:
         raise EngineError(
@@ -264,10 +264,10 @@ async def train_resume(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
         raise EngineError("bad_request", "voice_id is missing or invalid")
     voice_dir = Path(ctx.data_dir) / "voices" / voice_id
     if not await aio.run_io((voice_dir / "voice.json").is_file):
-        raise EngineError("not_found", f"voice {voice_id!r} does not exist")
+        raise EngineError("not_found", "This voice is not there any more.", f"voice {voice_id!r} does not exist")
     paused = await aio.run_io(_paused_info, ctx, voice_id)
     if paused is None:
-        raise EngineError("bad_request", "this voice has no paused training to resume")
+        raise EngineError("bad_request", "This voice has no paused training to resume.")
     if paused.get("dataset_sig") not in (None, await aio.run_io(_dataset_sig, voice_dir / "dataset")):
         raise EngineError(
             "bad_request",
@@ -289,20 +289,20 @@ async def _launch(
     await aio.run_io(_check_runtime, ctx)
     nparts, seconds = await aio.run_io(_dataset_seconds, voice_dir / "dataset")
     if not nparts:
-        raise EngineError("bad_request", "this voice has no recorded dataset yet")
+        raise EngineError("bad_request", "This voice has no recordings to train on yet.")
     if seconds < MIN_TRAIN_MINUTES * 60:
         raise EngineError(
             "bad_request",
-            f"only {seconds / 60:.1f} min of speech recorded; at least {MIN_TRAIN_MINUTES:.0f} min is needed to train",
+            f"Only {seconds / 60:.1f} min of speech is recorded. Training needs at least {MIN_TRAIN_MINUTES:.0f} min.",
         )
     total = int(epochs) if epochs is not None else recommended_epochs(seconds / 60.0)
 
     if tts.models_status()["tts"] in ("loading", "paused"):
-        raise EngineError("not_ready", "the speech models are still loading; try again in a moment")
+        raise EngineError("not_ready", "The speech models are still loading. Try again in a moment.")
     if _active is not None:
-        raise EngineError("busy", "a training is already running")
+        raise EngineError("busy", "A training is already running.")
     if tts.is_busy():
-        raise EngineError("busy", "a generation is running; wait for it or cancel it before training")
+        raise EngineError("busy", "Speech is being made. Wait for it or cancel it before training.")
     _active = voice_id  # no await since the checks: the loop makes check-and-take atomic
     run = _Run()
     gpu = contextlib.AsyncExitStack()
@@ -331,7 +331,7 @@ async def train_pause(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
         raise EngineError("bad_request", "job is missing")
     run = _runs.get(job)
     if run is None:
-        raise EngineError("not_found", "no training is running with this job id")
+        raise EngineError("not_found", "This training is not running any more.")
     tracker = run.tracker
     if tracker is None or tracker.stage != "train":
         raise EngineError(
@@ -353,7 +353,7 @@ async def train_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
         return {}
     if isinstance(voice_id, str) and _VOICE_ID.match(voice_id):
         if _active == voice_id:
-            raise EngineError("busy", "this voice is training; cancel the job instead")
+            raise EngineError("busy", "This voice is training. Cancel the training first.")
         await aio.run_io(voices.read_meta, config.data_dir(ctx), voice_id)  # not_found when the voice is gone
         await aio.run_io(_discard_paused, ctx, voice_id)
         return {}
@@ -387,13 +387,13 @@ async def _job(
     except _StepFailed as e:
         if run.kept_epoch is not None:
             kept = f" Progress up to epoch {run.kept_epoch} was kept; you can resume from there."
+        log.error("training step %s failed (exit code %s): %s", e.stage, e.code, " | ".join(e.tail[-5:]))
         ctx.emit("train.error", {"code": "internal", "message": _explain(e) + kept}, job=job)
-    except EngineError as e:
-        ctx.emit("train.error", {"code": e.code, "message": e.message}, job=job)
     except Exception as e:
         if run.kept_epoch is not None:
             kept = f" Progress up to epoch {run.kept_epoch} was kept; you can resume from there."
-        ctx.emit("train.error", {"code": "internal", "message": f"Training failed: {e}{kept}"}, job=job)
+        error = failure(e, "Training stopped because of an error.")
+        ctx.emit("train.error", {**error, "message": error["message"] + kept}, job=job)
     finally:
         run.close()
         await gpu.aclose()
@@ -410,8 +410,7 @@ def _is_oom(tail: list[str]) -> bool:
 def _explain(e: _StepFailed) -> str:
     if _is_oom(e.tail):
         return "Training ran out of memory. Close other programs that use the GPU or a lot of memory and try again."
-    last = e.tail[-1] if e.tail else "no output"
-    return f"Training failed in the {e.stage} step (exit code {e.code}): {last}"
+    return "Training stopped because of an error."
 
 
 async def _train(
@@ -644,10 +643,7 @@ async def _train(
         if pth is None or not await aio.run_io(index.is_file):
             have = sorted(p.name for p in logdir.glob("*.pth")) + sorted(p.name for p in logdir.glob("*.index"))
             applog.write(f"[error] final files missing; logdir has: {have}\n")
-            raise EngineError(
-                "internal",
-                f"Training finished but the model or index file is missing (see {applog.name}).",
-            )
+            raise EngineError("internal", "Training finished, but its result could not be saved.", f"see {applog.name}")
         done_epochs = int(_FINAL_PTH.match(pth.name).group("e"))  # type: ignore[union-attr]
 
         rvc_dir = voice_dir / "rvc"

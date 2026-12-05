@@ -151,12 +151,11 @@ class WorkerBackend(TtsBackend):
                     raise
                 return await self._on_cpu(op, params)
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "generation cancelled") from exc
+            raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
-            code = exc.code if exc.code in ("bad_request", "not_found", "no_memory") else "internal"
-            raise EngineError(code, f"{self.label}: {exc.message}") from exc
+            raise exc.engine_error(f"{self.label} could not make the speech.") from exc
         except WorkerDied as exc:
-            raise EngineError("internal", f"the {self.label} worker stopped: {exc}") from exc
+            raise EngineError("internal", f"{self.label} stopped while making the speech.", str(exc)) from exc
 
     async def _on_cpu(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
         log.warning("%s does not fit on the GPU: running it on the processor (much slower)", self.label)

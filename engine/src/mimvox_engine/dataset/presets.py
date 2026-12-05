@@ -98,10 +98,13 @@ def available_languages() -> list[str]:
     return [code for code in lang.LANGUAGES if _language_dir(root, code) is not None]
 
 
+_NO_PRESETS = "The texts to read aloud are missing. Reinstall Mimvox to add them."
+
+
 def load_presets(language: str = lang.DEFAULT) -> list[dict[str, Any]]:
     root = presets_dir()
     if not root.is_dir():
-        raise EngineError("not_found", f"Presets folder not found: {root}")
+        raise EngineError("not_found", _NO_PRESETS, f"Presets folder not found: {root}")
     d = _language_dir(root, language)
     if d is None:
         return []
@@ -131,11 +134,13 @@ def presets_list(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise EngineError("bad_request", str(exc)) from None
     if not presets_dir().is_dir():
-        raise EngineError("not_found", f"Presets folder not found: {presets_dir()}")
+        raise EngineError("not_found", _NO_PRESETS, f"Presets folder not found: {presets_dir()}")
     available = available_languages()
     if code not in available:
         names = ", ".join(available) or "none"
-        raise EngineError("bad_request", f"No reading presets for {lang.get(code).name} ({code}); available: {names}")
+        raise EngineError(
+            "bad_request", f"There are no texts to read aloud in {lang.get(code).name} yet.", f"available: {names}"
+        )
     return {
         "language": code,
         "languages": [lang.describe(c) for c in available],

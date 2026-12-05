@@ -342,7 +342,7 @@ exchange absolute file paths.
 | --- | --- |
 | Request | `{"id","method","params"}` |
 | Success | `{"id","result"}` |
-| Failure | `{"id","error":{"code","message"}}`, codes: `bad_request`, `not_found`, `busy`, `not_ready`, `paused`, `cancelled`, `no_memory`, `internal` |
+| Failure | `{"id","error":{"code","message","detail"?}}` (`message` is a plain sentence, `detail` the technical text), codes: `bad_request`, `not_found`, `busy`, `not_ready`, `paused`, `cancelled`, `no_memory`, `internal` |
 | Event | `{"event","job","data"}` |
 
 | Area | Methods and events |

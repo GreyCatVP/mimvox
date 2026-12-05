@@ -33,11 +33,19 @@ mod de {
 pub struct EngineError {
     pub code: String,
     pub message: String,
+    /// Technical text for programs and the log, never for the screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl EngineError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_string(), message: message.into() }
+        Self { code: code.to_string(), message: message.into(), detail: None }
+    }
+
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
     }
 }
 
@@ -404,8 +412,10 @@ pub struct VoiceWarming {
 }
 
 pub fn parse_result<T: DeserializeOwned>(result: Value) -> Result<T, EngineError> {
-    serde_json::from_value(result)
-        .map_err(|e| EngineError::new("bad_response", format!("unexpected engine response: {e}")))
+    serde_json::from_value(result).map_err(|e| {
+        EngineError::new("bad_response", "The voice engine gave an answer Mimvox cannot read.")
+            .with_detail(format!("unexpected engine response: {e}"))
+    })
 }
 
 /// `redub.probe`: what the engine found in an audio or video file.

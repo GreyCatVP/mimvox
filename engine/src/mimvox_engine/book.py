@@ -27,7 +27,7 @@ import numpy as np
 from . import accent, aio, backends, cast, config, media, narration, paths, reflang, rvc, speech, tts, voices, zsvc
 from . import audio_util as au
 from .backends import SynthParams
-from .registry import Context, EngineError, method
+from .registry import Context, EngineError, failure, method
 from .workerproc import WorkerDied
 
 log = logging.getLogger("mimvox.book")
@@ -99,7 +99,7 @@ def _load(data: config.DataDir, book_id: str) -> tuple[dict[str, Any], dict[str,
     d = book_dir(data, book_id)
     book = _read_json(d / "book.json")
     if book is None:
-        raise EngineError("not_found", f"book {book_id!r} does not exist")
+        raise EngineError("not_found", "This book is not there any more.", f"book {book_id!r} does not exist")
     state = _read_json(d / "state.json") or _new_state(book)
     n = len(book.get("chapters") or [])
     chs = state.setdefault("chapters", [])
@@ -393,11 +393,11 @@ async def _voice(ctx: Context, data: config.DataDir, st: dict[str, Any], voice_i
     pth, idx = data.rvc_model(voice_id)
     has_ref, has_pth = await aio.run_io(lambda: (ref.is_file(), pth.is_file()))
     if not has_ref:
-        raise EngineError("not_found", "this voice has no recording yet (reference.wav is missing)")
+        raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
     use_rvc = has_pth and voice_match > 0
     worker = rvc.get(ctx.runtime) if use_rvc else None
     if use_rvc and (worker is None or tts.models_status()["rvc"] != "ready"):
-        raise EngineError("not_ready", "the voice-conversion model is not ready")
+        raise EngineError("not_ready", "The trained voice is still loading. Try again in a moment.")
     requested = st.get("accent") or "own"
     zs_worker = await aio.run_io(zsvc.get, ctx.runtime, data.root) if requested == "native-us" else None
     choice = accent.choose(
@@ -443,9 +443,11 @@ def _clean_chapters(raw: Any) -> list[dict[str, Any]]:
             row["number"] = c["number"]
         out.append(row)
     if not out:
-        raise EngineError("bad_request", "nothing to read: every chapter is empty")
+        raise EngineError("bad_request", "There is nothing to read: every chapter is empty.")
     if total > MAX_CHARS:
-        raise EngineError("bad_request", f"the book is too long ({total:,} characters; at most {MAX_CHARS:,})")
+        raise EngineError(
+            "bad_request", f"The book is too long: it has {total:,} characters, and at most {MAX_CHARS:,} can be read."
+        )
     return out
 
 
@@ -560,7 +562,7 @@ async def book_start(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(ref, str) or not ref.strip():
         raise EngineError("bad_request", "'ref' must be a non-empty string")
     if ref in _STARTING:
-        raise EngineError("busy", "a book with this ref is being started")
+        raise EngineError("busy", "This book is being started.")
     _STARTING.add(ref)
     try:
         bid = await aio.run_io(find_ref, data, ref)
@@ -592,7 +594,7 @@ async def _start_new(ctx: Context, data: config.DataDir, params: dict[str, Any],
     chapters = _clean_chapters(params.get("chapters"))
     title = re.sub(r"\s+", " ", str(params.get("title") or "")).strip() or "Book"
     if settings["cast"] and not cast.installed(data.root):
-        raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
+        raise EngineError("not_ready", "Character voices are not installed. Install them in Settings > Modules.")
     vs = await _voices(ctx, data, settings)
     v = vs["narrator"]
     if tts.is_busy():
@@ -647,7 +649,7 @@ async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if found is not None:
         return {"key": key, "job": None, **_cast_summary(found)}
     if not cast.installed(data.root):
-        raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
+        raise EngineError("not_ready", "Character voices are not installed. Install them in Settings > Modules.")
     book = {"settings": {"language": lang, "cast": mode}}
     if again:
         todo = [t for t in texts if any(cast.has_speech(p) for p in cast.paragraphs(t))]
@@ -686,12 +688,9 @@ async def _cast_job(
         found = await _search(ctx, data, texts, todo, book, progress, job, again=again)
         end("book.cast_done", _cast_summary(found))
     except asyncio.CancelledError:
-        end("book.cast_error", {"code": "cancelled", "message": "finding the speakers was cancelled"})
-    except EngineError as exc:
-        end("book.cast_error", {"code": exc.code, "message": exc.message})
+        end("book.cast_error", {"code": "cancelled", "message": "Finding the speakers was cancelled."})
     except Exception as exc:
-        log.exception("finding the speakers failed")
-        end("book.cast_error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"})
+        end("book.cast_error", failure(exc, "Finding the speakers failed because of an error."))
     finally:
         _CASTING[0] = None
         tts.release_job(job)
@@ -747,7 +746,7 @@ async def _overrides(data: config.DataDir, params: dict[str, Any]) -> dict[str, 
         if vid:
             await aio.run_io(voices.read_meta, data, vid)
             if not await aio.run_io(data.reference(vid).is_file):
-                raise EngineError("not_found", "this voice has no recording yet (reference.wav is missing)")
+                raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
     return out
 
 
@@ -777,12 +776,12 @@ async def book_add(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     data = config.data_dir(ctx)
     bid = str(params.get("id") or "")
     if bid in _RUNNING or bid in _REREADING:
-        raise EngineError("busy", "this book is being read; pause it first")
+        raise EngineError("busy", "This book is being read. Pause it first.")
     chapters = _clean_chapters(params.get("chapters"))
     overrides = await _overrides(data, params)
     added = await aio.run_io(_add_chapters, data, bid, chapters, overrides)
     if not added:
-        raise EngineError("bad_request", "these chapters are in the book already")
+        raise EngineError("bad_request", "These chapters are in the book already.")
     book, state = await aio.run_io(_load, data, bid)
     return {**summary(data, book, state), "settings": book.get("settings"), "chapter_list": _chapter_rows(book, state)}
 
@@ -805,9 +804,9 @@ async def book_resume(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     bid = str(params.get("id") or "")
     book, state = await aio.run_io(_load, data, bid)
     if bid in _RUNNING:
-        raise EngineError("busy", "this book is being read already")
+        raise EngineError("busy", "This book is being read already.")
     if state.get("status") == "done":
-        raise EngineError("bad_request", "this book is finished")
+        raise EngineError("bad_request", "This book is finished.")
     overrides = await _overrides(data, params)
     if overrides:
         book = await aio.run_io(_set_settings, data, bid, overrides)
@@ -828,9 +827,9 @@ async def _resume(ctx: Context, data: config.DataDir, bid: str, book: dict[str, 
 def _start(ctx: Context, data: config.DataDir, bid: str, vs: dict[str, _Voice]) -> str:
     """Loop thread, with no await since the busy checks."""
     if bid in _RUNNING:
-        raise EngineError("busy", "this book is being read already")
+        raise EngineError("busy", "This book is being read already.")
     if bid in _REREADING:
-        raise EngineError("busy", "this book is being reread")
+        raise EngineError("busy", "This book is being read again.")
     job = tts.start_exclusive(ctx, lambda j: _run(ctx, j, data, bid, vs), "another generation is running", HOLDER)
     _RUNNING[bid] = job
     _STOP.pop(bid, None)
@@ -842,7 +841,7 @@ async def book_pause(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     bid = str(params.get("id") or "")
     job = _RUNNING.get(bid)
     if job is None:
-        raise EngineError("bad_request", "this book is not being read")
+        raise EngineError("bad_request", "This book is not being read.")
     _STOP[bid] = "pause"
     ctx.cancel(job)
     return {}
@@ -916,9 +915,9 @@ async def book_delete(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     bid = str(params.get("id") or "")
     d = book_dir(data, bid)
     if bid in _RUNNING:
-        raise EngineError("busy", "this book is being read; pause or cancel it first")
+        raise EngineError("busy", "This book is being read. Pause or cancel it first.")
     if not await aio.run_io(d.is_dir):
-        raise EngineError("not_found", f"book {bid!r} does not exist")
+        raise EngineError("not_found", "This book is not there any more.", f"book {bid!r} does not exist")
     await aio.run_io(shutil.rmtree, d, ignore_errors=True)
     return {}
 
@@ -928,9 +927,9 @@ async def book_reread(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     data = config.data_dir(ctx)
     bid = str(params.get("id") or "")
     if bid in _RUNNING:
-        raise EngineError("busy", "this book is being read; pause it first")
+        raise EngineError("busy", "This book is being read. Pause it first.")
     if bid in _REREADING:
-        raise EngineError("busy", "this book is being reread")
+        raise EngineError("busy", "This book is being read again.")
     _REREADING.add(bid)
     try:
         return await _reread_checked(data, bid, params)
@@ -1004,7 +1003,7 @@ async def book_play(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     _book, state = await aio.run_io(_load, data, bid)
     chs = state.get("chapters") or []
     if not 0 <= k < len(chs) or chs[k].get("status") != "done" or not chs[k].get("path"):
-        raise EngineError("not_found", "this chapter is not finished yet")
+        raise EngineError("not_found", "This chapter is not finished yet.")
     path = str(chs[k]["path"])
     return {"path": path, "path_play": await aio.run_io(_playable, data, bid, k, path)}
 
@@ -1012,7 +1011,7 @@ async def book_play(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
 def _playable(data: config.DataDir, bid: str, k: int, path: str | Path) -> Path:
     path = Path(path)
     if not path.is_file():
-        raise EngineError("not_found", "the chapter file is gone")
+        raise EngineError("not_found", "The audio of this chapter is not there any more.")
     if path.name.lower().endswith(".wav"):
         return path
     dst = data.tmp / media.PLAY_DIR / f"book-{bid}-{k + 1:03d}.wav"
@@ -1613,7 +1612,7 @@ async def _search(
             await aio.run_io(lambda: _cast_path(data, cast.key(texts, lang, mode)).unlink(missing_ok=True))
     whole = await aio.run_io(_cached_cast, data, texts, lang, mode)
     if whole is None:
-        raise EngineError("internal", "the speakers found could not be put together")
+        raise EngineError("internal", "The speakers found could not be put together. Try again.")
     return whole
 
 
@@ -1955,13 +1954,10 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[
             _RUNNING.pop(bid, None)
             tts.release_job(job)
             raise
-    except EngineError as exc:
-        await _failed(data, bid, state, exc.code, exc.message)
-        end("book.error", {"code": exc.code, "message": exc.message})
     except Exception as exc:
-        log.exception("book %s failed", bid)
-        await _failed(data, bid, state, "internal", f"{type(exc).__name__}: {exc}")
-        end("book.error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"})
+        error = failure(exc, "The book stopped because of an error.")
+        await _failed(data, bid, state, error)
+        end("book.error", error)
     finally:
         _RUNNING.pop(bid, None)
         _STOP.pop(bid, None)
@@ -1982,10 +1978,10 @@ def _short_of_memory(exc: BaseException | None) -> bool:
     )
 
 
-async def _failed(data: config.DataDir, bid: str, state: dict[str, Any] | None, code: str, message: str) -> None:
+async def _failed(data: config.DataDir, bid: str, state: dict[str, Any] | None, error: dict[str, str]) -> None:
     if state is None:
         return
     state["status"] = "error"
-    state["error"] = {"code": code, "message": message}
+    state["error"] = error
     with contextlib.suppress(Exception):
         await aio.run_io(_save_state, data, bid, state)

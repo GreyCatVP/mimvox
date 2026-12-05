@@ -618,10 +618,7 @@ fn scene_engine_starting(s: &mut AppState) {
 }
 
 fn scene_engine_stopped(s: &mut AppState) {
-    with_engine(
-        s,
-        EngineStatus::Stopped { code: Some(1), detail: "CUDA out of memory while loading the speech model.".into() },
-    );
+    with_engine(s, EngineStatus::Stopped { code: Some(1), detail: String::new() });
 }
 
 fn scene_engine_no_memory(s: &mut AppState) {

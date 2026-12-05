@@ -16,7 +16,7 @@ import numpy as np
 import soundfile as sf
 
 from .. import aio, components, config, media, reflang, speech
-from ..registry import Context, EngineError, method
+from ..registry import Context, EngineError, failure, method
 from . import pace, quality, store
 from ._audio import HOP_S, resample, write_wav
 
@@ -103,7 +103,8 @@ def _decode(path: Path, room_s: float) -> dict[str, Any]:
     except EngineError as exc:
         raise _Skip(exc.message.rstrip(".") if exc.message else "cannot be read") from None
     except Exception as exc:
-        raise _Skip(f"cannot be read ({type(exc).__name__})") from None
+        log.warning("cannot read %s: %s: %s", path, type(exc).__name__, exc)
+        raise _Skip("cannot be read") from None
     if len(y) < int(0.5 * sr):
         raise _Skip("no audio")
     truncated = len(y) >= int((limit - 0.5) * sr)
@@ -175,7 +176,7 @@ async def _clean(
 class _Separator:
     """Vocal separation in the speech worker; ``mode`` None is "auto". Never fails the job: ``reason`` says why."""
 
-    NOT_INSTALLED = "the music-removal model is not installed (run setup again)"
+    NOT_INSTALLED = "Music removal is not installed; install it in Settings > Modules"
 
     def __init__(self, ctx: Context, mode: bool | None, tag: str) -> None:
         from .. import tts
@@ -232,7 +233,7 @@ class _Separator:
             if exc.code == "model_missing":
                 self.installed, self.reason = False, self.NOT_INSTALLED
             else:
-                self.failed, self.reason = True, f"music removal failed ({exc.message})"
+                self.failed, self.reason = True, "music removal failed"
             log.warning("vocal separation: %s", exc.message)
             return None
         except speech.Cancelled:
@@ -455,7 +456,7 @@ def _paths(params: dict[str, Any]) -> list[Path]:
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p for p in paths):
         raise EngineError("bad_request", "'paths' must be a non-empty list of file paths")
     if len(paths) > MAX_FILES:
-        raise EngineError("bad_request", f"at most {MAX_FILES} files at once")
+        raise EngineError("bad_request", f"Add at most {MAX_FILES} files at once.")
     seen, out = set(), []
     for p in paths:
         a = Path(p).absolute()
@@ -478,7 +479,7 @@ async def reference_from_media(ctx: Context, params: dict[str, Any]) -> dict[str
     if tts.is_busy():
         raise EngineError("busy", tts.busy_message("a generation is running; add media when it has finished"))
     if vid in _RUNNING:
-        raise EngineError("busy", "media files are already being combined for this voice")
+        raise EngineError("busy", "Media files are already being combined for this voice.")
 
     async def run(job: str) -> None:
         try:
@@ -542,7 +543,8 @@ async def combine(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if not files:
         raise EngineError(
             "bad_request",
-            "None of the files has usable speech: " + "; ".join(f"{x['name']}: {x['reason']}" for x in skipped),
+            "None of the files has usable speech.",
+            "; ".join(f"{x['name']}: {x['reason']}" for x in skipped),
         )
     pool = await aio.run_io(np.concatenate, pieces)
     pieces.clear()
@@ -589,7 +591,7 @@ async def clear_media(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     vid = params.get("id", params.get("voice_id"))
     vdir = store._voice_dir(ctx, {"voice_id": vid})
     if str(vid) in _RUNNING:
-        raise EngineError("busy", "media files are being combined for this voice")
+        raise EngineError("busy", "Media files are being combined for this voice.")
 
     def clear() -> None:
         with store._LOCK:
@@ -720,16 +722,12 @@ async def _job(
         except asyncio.CancelledError:
             ref = await install  # already writing: finish, so the pool, meta and reference stay consistent
     except asyncio.CancelledError:
-        ctx.emit("voices.media.error", {"code": "cancelled", "message": "cancelled"}, job=job)
-        _remove(tmp)
-        return
-    except EngineError as exc:
-        ctx.emit("voices.media.error", {"code": exc.code, "message": exc.message}, job=job)
+        ctx.emit("voices.media.error", {"code": "cancelled", "message": "Adding the media was cancelled."}, job=job)
         _remove(tmp)
         return
     except Exception as exc:
-        log.exception("media reference job %s failed", job)
-        ctx.emit("voices.media.error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"}, job=job)
+        error = failure(exc, "The media files could not be combined because of an error.")
+        ctx.emit("voices.media.error", error, job=job)
         _remove(tmp)
         return
     finally:

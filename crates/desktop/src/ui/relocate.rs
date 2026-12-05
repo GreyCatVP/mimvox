@@ -151,7 +151,7 @@ fn run(s: &mut AppState) {
     {
         Ok(c) => c,
         Err(e) => {
-            s.relocate.phase = Phase::Failed(e);
+            s.relocate.phase = Phase::Failed(super::errors::logged("Part of Mimvox is missing. Reinstall Mimvox.", e));
             return;
         }
     };
@@ -165,7 +165,7 @@ fn run(s: &mut AppState) {
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            fail(s, format!("Could not start the move: {e}"));
+            fail(s, super::errors::logged("The move could not start. Try again.", e));
             return;
         }
     };
@@ -236,12 +236,11 @@ fn on_exit(s: &mut AppState, code: Option<i32>) {
         shell::toast(s, Tone::Success, "Your data was moved");
         return;
     }
-    let tail = shared.tail.last().cloned().unwrap_or_default();
-    let code = code.map_or("no exit code".to_owned(), |c| format!("exit code {c}"));
-    let why = if tail.is_empty() {
-        format!("The move failed ({code}).")
-    } else {
-        format!("The move failed ({code}): {tail}")
+    eprintln!("mimvox: the data move ended with {code:?}: {}", shared.tail.join(" | "));
+    let reason = shared.tail.last().and_then(|l| l.strip_prefix("[move] failed: ")).map(str::trim);
+    let why = match reason.filter(|r| !r.is_empty() && !super::errors::technical(r)) {
+        Some(r) => format!("The move failed: {}", shell::sentence(r)),
+        None => "The move stopped before it finished. Try again: it goes on where it stopped.".to_owned(),
     };
     fail(s, why);
 }
@@ -384,5 +383,5 @@ pub fn scene_running(s: &mut AppState) {
 
 pub fn scene_failed(s: &mut AppState) {
     super::settings::scene_data(s);
-    s.relocate.phase = Phase::Failed("The move failed (exit code 1): not enough free space on the target drive".into());
+    s.relocate.phase = Phase::Failed("The move failed: Not enough free space on the target drive.".into());
 }

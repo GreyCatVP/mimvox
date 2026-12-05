@@ -20,7 +20,7 @@ import numpy as np
 
 from . import aio, book, config, media, results
 from .redub import langs, subtitles, video
-from .registry import Context, EngineError, method
+from .registry import Context, EngineError, failure, method
 
 log = logging.getLogger("mimvox.videoexport")
 
@@ -170,7 +170,7 @@ def parse_images(value: Any, from_zero: bool = True) -> tuple[list[Path], list[f
                 raise EngineError("bad_request", f"image {k} must start after image {k - 1}")
     for p in paths:
         if not p.is_file():
-            raise EngineError("not_found", f"image not found: {p}")
+            raise EngineError("not_found", "A picture is not there any more. Choose it again.", f"image not found: {p}")
     return paths, (given or None)
 
 
@@ -572,7 +572,7 @@ def own_format(path: Path, is_video: bool) -> str:
     fmt = (own if own in FORMATS else "mkv") if is_video else "mp4"
     media.require_ffmpeg()
     if fmt not in containers(media._ffmpeg_lists()[2]):
-        raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
+        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
     return fmt
 
 
@@ -607,7 +607,7 @@ def _segments_file(value: Any, where: str) -> list[subtitles.Line]:
         raise EngineError("bad_request", f"{where}'segments_path' must be a file path")
     path = Path(value)
     if not path.is_file():
-        raise EngineError("not_found", f"file not found: {path}")
+        raise EngineError("not_found", "A file this needs is not there any more.", f"file not found: {path}")
     side = _read_side(path)
     if not isinstance(side.get("segments"), list):
         raise EngineError("bad_request", f"{where}{path.name} has no 'segments' list")
@@ -645,7 +645,9 @@ def parse_parts(value: Any) -> list[Part]:
         else:
             image = Path(image)
             if not image.is_file():
-                raise EngineError("not_found", f"image not found: {image}")
+                raise EngineError(
+                    "not_found", "A picture is not there any more. Choose it again.", f"image not found: {image}"
+                )
         items.append((path, image, *given_lines(item, f"part {k}: ")))
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         infos = list(pool.map(media.probe, [p for p, *_ in items]))
@@ -683,7 +685,7 @@ def _sidecar(params: dict[str, Any]) -> Path | None:
     if not isinstance(side, str):
         raise EngineError("bad_request", "'sidecar' must be a file path")
     if not Path(side).is_file():
-        raise EngineError("not_found", f"file not found: {side}")
+        raise EngineError("not_found", "A file this needs is not there any more.", f"file not found: {side}")
     return Path(side)
 
 
@@ -714,7 +716,7 @@ def request(params: dict[str, Any]) -> Request:
             raise EngineError("bad_request", "'dest' must differ from the source files")
         media.require_ffmpeg()
         if fmt not in containers(media._ffmpeg_lists()[2]):
-            raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
+            raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
         duration = sum(p.samples for p in parts) / SR
         shown, spans = merge_images(images, starts, parts, duration)
         return Request(
@@ -737,7 +739,7 @@ def request(params: dict[str, Any]) -> Request:
     sidecar = _sidecar(params)
     media.require_ffmpeg()
     if fmt not in containers(media._ffmpeg_lists()[2]):
-        raise EngineError("not_ready", f"This ffmpeg build has no encoder for {fmt.upper()} video.")
+        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
     info = media.probe(path)
     if not info["has_audio"]:
         raise EngineError("bad_request", "This file has no audio track.")
@@ -832,7 +834,7 @@ async def _write(
             log.warning(
                 "%s could not encode %s (%s); trying %s", picture[0], dest.name, media._tail(err), pictures[k + 1][0]
             )
-    raise EngineError("internal", f"Could not write the video ({media._tail(err)}).")
+    raise EngineError("internal", "The video could not be written.", media._tail(err))
 
 
 def _audio_for(fmt: str, codec: str, encoders: set[str]) -> Encoder | None:
@@ -841,7 +843,7 @@ def _audio_for(fmt: str, codec: str, encoders: set[str]) -> Encoder | None:
         return None
     choice = _pick(_AUDIO[fmt], encoders)
     if choice is None:
-        raise EngineError("not_ready", f"This ffmpeg build has no audio encoder for {fmt.upper()} video.")
+        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
     return choice
 
 
@@ -850,7 +852,7 @@ def pictures_for(fmt: str, encoders: set[str]) -> list[Encoder]:
     the hardware)."""
     soft = [c for c in _PICTURE[fmt] if c[0] in encoders]
     if not soft:
-        raise EngineError("not_ready", f"This ffmpeg build has no video encoder for {fmt.upper()}.")
+        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
     hw = media.h264_hardware() if _PICTURE[fmt] is _H264 else None
     return [(hw, media.h264_hardware_args(hw, HW_QUALITY)), *soft] if hw else soft
 
@@ -864,11 +866,13 @@ async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path
         names[None] = "black.y4m"
         res = await aio.run_io(media._run, black_command(exe, work / names[None]), 120)
         if res.returncode != 0:
-            raise EngineError("internal", f"Could not make the black picture ({media._tail(res.stderr)}).")
+            raise EngineError(
+                "internal", "The video could not be written.", f"black picture: {media._tail(res.stderr)}"
+            )
     for k, img in enumerate(unique):
         res = await aio.run_io(media._run, composite_command(exe, img, work / names[img]), 300)
         if res.returncode != 0 or not (work / names[img]).is_file():
-            raise EngineError("bad_request", f"The picture {img.name} cannot be read ({media._tail(res.stderr)}).")
+            raise EngineError("bad_request", f"The picture {img.name} cannot be read.", media._tail(res.stderr))
         progress("prepare", 30.0 + 70.0 * (k + 1) / len(unique))
     shown = [names[p] for p in req.images] or [names[None]]
     cuts = subtitles.change_times(subs.cues)
@@ -975,12 +979,9 @@ async def _run(ctx: Context, job: str, req: Request) -> None:
             done["subtitle_note"] = subs.note
         end("video.done", done)
     except asyncio.CancelledError:
-        end("video.error", {"code": "cancelled", "message": "cancelled"})
-    except EngineError as exc:
-        end("video.error", {"code": exc.code, "message": exc.message})
+        end("video.error", {"code": "cancelled", "message": "The video export was cancelled."})
     except Exception as exc:
-        log.exception("video export %s failed", job)
-        end("video.error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"})
+        end("video.error", failure(exc, "The video could not be made because of an error."))
     finally:
         _running.discard(job)
         await aio.run_io(_clean, part, work)
@@ -990,7 +991,7 @@ async def _run(ctx: Context, job: str, req: Request) -> None:
 async def video_export(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     req = await aio.run_io(request, params)
     if _running:
-        raise EngineError("busy", "a video is being exported; wait for it or cancel it")
+        raise EngineError("busy", "A video is being made. Wait for it or cancel it.")
 
     async def run(job: str) -> None:
         await _run(ctx, job, req)

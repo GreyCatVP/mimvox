@@ -18,7 +18,7 @@ import numpy as np
 import soundfile as sf
 
 from . import aio, backends, config, dubmix, reflang, tts
-from .backends import SynthParams
+from .backends import SynthParams, names
 from .backends.holos import HOLOS
 from .backends.omnivoice import OMNIVOICE
 from .registry import Context, EngineError, method
@@ -48,12 +48,14 @@ def _designer(model: Any, lang: str) -> backends.TtsBackend:
             if b.designs and b.status() != "missing" and lang in b.languages:
                 return b
         raise EngineError(
-            "not_ready", f"No model installed here makes voices that speak {lang!r}: add OmniVoice or VoxCPM2"
+            "not_ready",
+            f"No installed model makes voices that speak {names.name(lang)}. Install OmniVoice or VoxCPM2 in "
+            "Settings > Modules.",
         )
     backend = tts.named_model(model, lang)
     if not backend.designs:
-        names = ", ".join(b.name for b in backends.all_backends() if b.designs)
-        raise EngineError("bad_request", f"{backend.label} cannot make a voice from a description (use {names})")
+        labels = " or ".join(b.label for b in backends.all_backends() if b.designs)
+        raise EngineError("bad_request", f"{backend.label} cannot make a voice from a description. Choose {labels}.")
     return backend
 
 
@@ -107,7 +109,7 @@ def _save(take: Path, meta: dict[str, Any]) -> dict[str, Any]:
     _prune(take.parent)
     out = _read(take)
     if out is None:
-        raise EngineError("internal", "the take could not be kept")
+        raise EngineError("internal", "The take could not be kept. Try again.")
     return out
 
 
@@ -314,7 +316,7 @@ def voices_design_delete(ctx: Context, params: dict[str, Any]) -> dict[str, Any]
     else:
         take = params.get("id")
         if not isinstance(take, str) or not TAKE_ID.fullmatch(take) or not (root / take).is_dir():
-            raise EngineError("not_found", f"no design take {take!r}")
+            raise EngineError("not_found", "This take is not there any more.", f"no design take {take!r}")
         doomed = [root / take]
     for p in doomed:
         shutil.rmtree(p, ignore_errors=True)

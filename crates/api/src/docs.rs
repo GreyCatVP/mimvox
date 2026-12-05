@@ -246,7 +246,8 @@ pub fn spec() -> Value {
                     "examples": ["bad_request", "not_found", "busy", "not_ready", "paused", "cancelled", "no_memory",
                         "internal", "unauthorized", "forbidden", "too_large", "timeout"],
                 },
-                "message": { "type": "string" },
+                "message": { "type": "string", "description": "One plain sentence for a person" },
+                "detail": { "type": "string", "description": "Technical text: the exception, path or tool output" },
             },
         }),
     );
@@ -261,6 +262,7 @@ pub fn spec() -> Value {
                     "message": { "type": "string" },
                     "type": { "type": "string", "enum": ["invalid_request_error", "server_error"] },
                     "code": { "type": "string" },
+                    "detail": { "type": "string" },
                 },
             } },
         }),

@@ -135,8 +135,13 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     }
                     shell::refresh_voices(s);
                 }
-                (_, Err(e)) => {
-                    s.voices.error = Some(e.message.clone());
+                (tag, Err(e)) => {
+                    let fallback = match tag {
+                        Tag::Create => "The voice could not be made. Try again.",
+                        Tag::Rename => "The voice could not be renamed. Try again.",
+                        Tag::Delete(_) => "The voice could not be deleted. Try again.",
+                    };
+                    s.voices.error = Some(super::errors::say_or(e, fallback));
                     shell::refresh_voices(s);
                 }
             }

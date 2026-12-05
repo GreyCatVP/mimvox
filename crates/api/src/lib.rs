@@ -124,11 +124,12 @@ pub(crate) struct ApiError {
     status: StatusCode,
     code: String,
     message: String,
+    detail: Option<String>,
 }
 
 impl ApiError {
     fn new(status: StatusCode, code: &str, message: impl Into<String>) -> Self {
-        Self { status, code: code.to_string(), message: message.into() }
+        Self { status, code: code.to_string(), message: message.into(), detail: None }
     }
 
     fn bad_request(message: impl Into<String>) -> Self {
@@ -153,7 +154,7 @@ pub fn status_for(code: &str) -> StatusCode {
 
 impl From<EngineError> for ApiError {
     fn from(e: EngineError) -> Self {
-        Self { status: status_for(&e.code), code: e.code, message: e.message }
+        Self { status: status_for(&e.code), code: e.code, message: e.message, detail: e.detail }
     }
 }
 
@@ -166,7 +167,11 @@ impl From<JsonRejection> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        (self.status, Json(json!({ "code": self.code, "message": self.message }))).into_response()
+        let mut body = json!({ "code": self.code, "message": self.message });
+        if let Some(detail) = self.detail {
+            body["detail"] = detail.into();
+        }
+        (self.status, Json(body)).into_response()
     }
 }
 

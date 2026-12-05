@@ -17,22 +17,31 @@ const EVENTS_READ_TIMEOUT: Duration = Duration::from_secs(60);
 pub struct ApiError {
     pub code: String,
     pub message: String,
+    pub detail: Option<String>,
     pub status: Option<u16>,
 }
 
 impl ApiError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_string(), message: message.into(), status: None }
+        Self { code: code.to_string(), message: message.into(), detail: None, status: None }
     }
 
     pub fn to_json(&self) -> Value {
-        json!({ "code": self.code, "message": self.message, "http_status": self.status })
+        let mut out = json!({ "code": self.code, "message": self.message, "http_status": self.status });
+        if let Some(detail) = &self.detail {
+            out["detail"] = detail.as_str().into();
+        }
+        out
     }
 }
 
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.code, self.message)
+        write!(f, "{}: {}", self.code, self.message)?;
+        match &self.detail {
+            Some(detail) => write!(f, " ({detail})"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -129,7 +138,8 @@ impl Api {
             }
             _ => {}
         }
-        ApiError { code, message, status: Some(status.as_u16()) }
+        let detail = inner["detail"].as_str().map(str::to_string);
+        ApiError { code, message, detail, status: Some(status.as_u16()) }
     }
 
     /// `POST /rpc`: the engine's result as is.

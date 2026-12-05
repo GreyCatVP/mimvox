@@ -132,12 +132,11 @@ class HolosBackend(TtsBackend):
                 timeout=SYNTH_TIMEOUT_S,
             )
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "generation cancelled") from exc
+            raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
-            code = exc.code if exc.code in ("bad_request", "not_found", "no_memory") else "internal"
-            raise EngineError(code, f"HolosTTS: {exc.message}") from exc
+            raise exc.engine_error("Ukrainian speech could not be made.") from exc
         except WorkerDied as exc:
-            raise EngineError("internal", f"the HolosTTS worker stopped: {exc}") from exc
+            raise EngineError("internal", "Ukrainian speech stopped while making the speech.", str(exc)) from exc
         self._mark_warm(ref)
         log.info("HolosTTS: %.2fs for %.2fs of audio", time.time() - t0, float(res.get("duration_s", 0.0)))
         return str(res.get("out") or params.out_path)
@@ -159,7 +158,7 @@ class HolosBackend(TtsBackend):
         try:
             return await self._client.call("stress", {"text": text}, timeout=SYNTH_TIMEOUT_S)
         except (WorkerError, WorkerDied, WorkerCancelled) as exc:
-            raise EngineError("internal", f"HolosTTS: {exc}") from exc
+            raise EngineError("internal", "The stress marks could not be placed.", str(exc)) from exc
 
     def _mark_warm(self, ref: str | Path) -> None:
         sig = _sig(ref)

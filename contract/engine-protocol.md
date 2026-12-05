@@ -61,7 +61,7 @@ Command line helper (no running engine needed, prints the `voices.import` result
 | --- | --- |
 | app -> engine request | `{"id":"<string>","method":"<name>","params":{...}}` (`params` may be omitted) |
 | engine -> app success | `{"id":"<same>","result":{...}}` |
-| engine -> app failure | `{"id":"<same>","error":{"code":"<snake_case>","message":"<human text>"}}` |
+| engine -> app failure | `{"id":"<same>","error":{"code":"<snake_case>","message":"<human text>","detail"?:"<technical text>"}}` |
 | engine -> app event | `{"event":"<name>","job":"<job id or null>","data":{...}}` |
 
 Requests may be sent while others run. Long work (`tts.generate`, `train.start`) answers at once with a `job` id
@@ -70,7 +70,10 @@ Error codes: `bad_request`, `not_found`, `busy`, `not_ready`, `paused`, `cancell
 method is `not_found`; a malformed line is `bad_request`. `no_memory`: the computer has too little RAM free for the step,
 or too little in all for speech on the processor ([RAM on the CPU](#speech-model-and-languages-omnivoice)); the message
 says which. A client that does not know a code shows the message. As a last resort a job that crashes without reporting itself emits
-`job.error {"code":"internal","message"}`.
+`job.error {"code":"internal","message","detail"?}`.
+
+`message` is one plain sentence for a person, with no exception names, file paths or tool output. Those go in the
+optional `detail` (on errors and on every `*.error` event), which the HTTP API and MCP pass on and the app only logs.
 
 ### Events that are not tied to a request
 
@@ -582,8 +585,8 @@ events.
   `voices.media.error {"code","message","skipped"?,"music_*"?}` (`cancelled`; `bad_request` "None of the files has usable
   speech." with `skipped` and the `music_*` fields; `not_found`, `internal`). `music_reason` says why no file was
   separated: `"turned off"`, `"no background sound found under the voice"` (auto), `"no GPU for it (tick Remove
-  background music to run it on the CPU)"` (auto), `"the music-removal model is not installed (run setup again)"`,
-  `"music removal failed (<message>)"` (also set when some files were separated before the worker failed). Each
+  background music to run it on the CPU)"` (auto), `"Music removal is not installed; install it in Settings > Modules"`,
+  `"music removal failed"` (also set when some files were separated before the worker failed). Each
   `meta.json` `media.files[]` entry has `music_removed` and `media.music_removed` counts the separated files. `applied` is false (with a `message`) when a generation started meanwhile
   (pick a clip with `voices.set_reference` later) or no 8-12 s window was found.
 - Errors at start: `bad_request` (`paths` not a non-empty list of strings, more than 500 files, `language` not a speech

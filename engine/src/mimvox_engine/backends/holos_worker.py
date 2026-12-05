@@ -186,7 +186,8 @@ def op_stress(req):
 def op_warm(req):
     ref = req.get("ref")
     if not ref or not Path(ref).is_file():
-        raise kit.OpError("not_found", f"reference clip not found: {ref}")
+        _log(f"reference clip not found: {ref}")
+        raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
     op_load()
     t0 = time.time()
     _voice(ref)
@@ -198,7 +199,8 @@ def op_synth(req):
     if not isinstance(text, str) or not text.strip() or not out or not ref:
         raise kit.OpError("bad_request", "synth needs 'text', 'ref' and 'out'")
     if not Path(ref).is_file():
-        raise kit.OpError("not_found", f"reference clip not found: {ref}")
+        _log(f"reference clip not found: {ref}")
+        raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
     speed = float(req.get("speed") or 1.0)
     if not (0.25 <= speed <= 4.0):
         raise kit.OpError("bad_request", "speed must be between 0.25 and 4")

@@ -209,7 +209,7 @@ def set_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         nums.append(float(v))
     start_s, end_s = nums
     if not store._part_path(vdir, part).is_file():
-        raise EngineError("not_found", f"part {part} does not exist")
+        raise EngineError("not_found", f"Recording {part} is not there any more.")
     if tts.is_busy():
         raise EngineError(
             "busy", tts.busy_message("a generation is running; change the reference clip when it has finished")
@@ -220,7 +220,7 @@ def set_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         total = len(y) / sr
         start_s, end_s = max(0.0, start_s), min(total, end_s)
         if not SET_MIN_S <= end_s - start_s <= SET_MAX_S:
-            raise EngineError("bad_request", f"the clip must be {SET_MIN_S:g}-{SET_MAX_S:g} s long")
+            raise EngineError("bad_request", f"The clip must be {SET_MIN_S:g}-{SET_MAX_S:g} s long.")
         an = pace.PartAnalysis(y, sr)
         a, b = int(start_s / pace.HOP_S), min(int(end_s / pace.HOP_S), len(an.fdb))
         m = an.measure(a, b) if an.ok and b > a else {"rate": 0.0, "pauses": 0.0}
@@ -269,11 +269,11 @@ def _set_from_media(ctx: Any, vid: str, vdir: Path, params: dict[str, Any]) -> d
         meta = store._load_meta(vdir)
         mm = meta.get("media")
         if not isinstance(mm, dict) or not pool.is_file():
-            raise EngineError("not_found", "this voice has no combined media; add media files first")
+            raise EngineError("not_found", "This voice has no media yet. Add media files first.")
         total = float(sf.info(pool).duration)
         start_s, end_s = max(0.0, start_s), min(total, end_s)
         if not SET_MIN_S <= end_s - start_s <= SET_MAX_S:
-            raise EngineError("bad_request", f"the clip must be {SET_MIN_S:g}-{SET_MAX_S:g} s long")
+            raise EngineError("bad_request", f"The clip must be {SET_MIN_S:g}-{SET_MAX_S:g} s long.")
         code = mm.get("language") or None
         clip, sr = store.cut_media(vdir, start_s, end_s)
         an = pace.PartAnalysis(clip, sr)
@@ -308,7 +308,7 @@ def _speech_language(value: Any) -> str:
     if not code or backends.for_language(code) is None:
         raise EngineError(
             "bad_request",
-            f"'language' must be a language the voice can speak ({', '.join(sorted(backends.languages()))})",
+            "No installed voice model speaks this language. Install one in Settings > Modules.",
         )
     return code
 
@@ -370,7 +370,7 @@ def remove_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     code = _speech_language(params.get("language"))
     path = vdir / f"reference_{code}.wav"
     if not path.is_file():
-        raise EngineError("not_found", f"this voice has no reference for {code!r}")
+        raise EngineError("not_found", "This voice has no clip for this language.", f"no reference for {code!r}")
     if tts.is_busy():
         raise EngineError(
             "busy", tts.busy_message("a generation is running; remove the reference when it has finished")

@@ -41,8 +41,9 @@ class SpeechError(Exception):
         self.message = message
 
     def engine_error(self) -> EngineError:
-        code = {"model_missing": "not_ready", "bad_request": "bad_request", "no_memory": "no_memory"}
-        return EngineError(code.get(self.code, "internal"), self.message)
+        if self.code in ("model_missing", "bad_request", "no_memory"):
+            return EngineError("not_ready" if self.code == "model_missing" else self.code, self.message)
+        return EngineError("internal", "The speech in this file could not be processed.", self.message)
 
 
 Progress = Callable[[str, float], None]
@@ -94,7 +95,8 @@ class SpeechWorker:
         except WorkerError as exc:
             raise SpeechError(exc.code, exc.message) from None
         except WorkerDied as exc:
-            raise SpeechError("internal", f"the speech worker keeps crashing ({exc}); see the engine log") from None
+            log.error("the speech worker keeps crashing: %s", exc)
+            raise SpeechError("internal", "Speech recognition keeps stopping. Try again.") from None
 
     async def prepare(self) -> dict[str, Any]:
         return await self.request("load_asr", {"model": ASR_MODEL})

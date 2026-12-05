@@ -98,7 +98,11 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     Kind::Speak => super::speak::remove_take(s, item),
                     Kind::Redub => super::redub::remove_result(s, item),
                 },
-                Err(e) => shell::toast(s, Tone::Danger, format!("Could not delete the result: {}", e.message)),
+                Err(e) => shell::toast(
+                    s,
+                    Tone::Danger,
+                    super::errors::say_or(e, "The result could not be deleted. Try again."),
+                ),
             }
         }
         EngineMsg::Exited { .. } if !s.trash.pending.is_empty() => {

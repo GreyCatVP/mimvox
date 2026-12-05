@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Errors are plain sentences:** the app no longer shows exception names, HTTP codes, file paths or tool output,
+  only what failed and what to do (try again, choose another file, install a part in Settings > Modules). The details
+  go to the log, and the HTTP API and MCP send them in a new `detail` field next to the message.
 * **Setup and the installer builds try a download again after a temporary network failure** (a server error, a
   dropped connection, a timeout): up to four attempts with growing waits, and one line in the log for each. A missing
   file or a corrupt download still stops at once; a model download continues where the last attempt stopped.

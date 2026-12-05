@@ -209,7 +209,12 @@ fn load_token(s: &mut AppState) {
             s.api.token = Some(t);
             s.api.token_error = None;
         }
-        Err(e) => s.api.token_error = Some(format!("Cannot read or create the token: {e}")),
+        Err(e) => {
+            s.api.token_error = Some(super::errors::logged(
+                "The API token could not be read or made. Check that the data folder can be written to.",
+                e,
+            ))
+        }
     }
 }
 
@@ -271,7 +276,7 @@ fn host_apply(want: Option<Listen>, hub: &Hub, data_dir: &Path) {
         let rt = match rt {
             Ok(rt) => rt,
             Err(e) => {
-                let message = format!("Cannot start the API: {e}");
+                let message = super::errors::logged("The API could not start. Restart Mimvox and try again.", e);
                 super::events::post(move |s| s.api.status = Status::Failed(message));
                 return;
             }
@@ -380,7 +385,11 @@ pub fn new_token(s: &mut AppState) {
             s.api.token_error = None;
             shell::toast(s, Tone::Success, "New token made. Clients need it from now on.");
         }
-        Err(e) => shell::toast(s, Tone::Danger, format!("Cannot write the token: {e}")),
+        Err(e) => shell::toast(
+            s,
+            Tone::Danger,
+            super::errors::logged("The new token could not be saved. Check that the data folder can be written to.", e),
+        ),
     }
 }
 

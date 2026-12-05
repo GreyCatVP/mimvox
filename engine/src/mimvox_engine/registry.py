@@ -4,6 +4,7 @@ plain ``def`` handlers run on the IO pool. Only ``server.py`` may write to stdou
 from __future__ import annotations
 
 import inspect
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
@@ -11,11 +12,33 @@ Handler = Callable[["Context", dict[str, Any]], dict[str, Any] | Awaitable[dict[
 _METHODS: dict[str, Handler] = {}
 
 
+log = logging.getLogger("mimvox.engine")
+
+
 class EngineError(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    """``message`` is one plain sentence a person can read; technical text (exception, path, ffmpeg output) goes in
+    ``detail``, which the API passes on and the app only logs."""
+
+    def __init__(self, code: str, message: str, detail: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.detail = detail
+
+    def payload(self) -> dict[str, str]:
+        out = {"code": self.code, "message": self.message}
+        if self.detail:
+            out["detail"] = self.detail
+        return out
+
+
+def failure(exc: BaseException, message: str) -> dict[str, str]:
+    """The ``{"code", "message", "detail"?}`` of a ``*.error`` event; an unexpected exception becomes ``internal``
+    with ``message`` and is logged with its traceback."""
+    if isinstance(exc, EngineError):
+        return exc.payload()
+    log.error("%s", message, exc_info=exc)
+    return {"code": "internal", "message": message, "detail": f"{type(exc).__name__}: {exc}"}
 
 
 class Context(Protocol):

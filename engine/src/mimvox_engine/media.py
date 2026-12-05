@@ -144,13 +144,17 @@ def add_to_path() -> None:
             os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
 
 
+NO_FFMPEG = "Mimvox cannot work with audio and video files here: a part of it is missing. Reinstall Mimvox to add it."
+
+
 def require_ffmpeg() -> Path:
     exe = ffmpeg_path()
     if not exe:
         raise EngineError(
             "not_ready",
-            "ffmpeg was not found. On Windows it ships with the Applio runtime (re-run "
-            "setup); on Linux/macOS install it (apt install ffmpeg / brew install ffmpeg).",
+            NO_FFMPEG,
+            "ffmpeg was not found. On Windows it ships with the Applio runtime (re-run setup); on Linux/macOS "
+            "install it (apt install ffmpeg / brew install ffmpeg).",
         )
     return exe
 
@@ -163,9 +167,11 @@ def _run(
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=_FLAGS, check=False, **stdin)
     except subprocess.TimeoutExpired as exc:
-        raise EngineError("internal", "ffmpeg timed out") from exc
+        raise EngineError(
+            "internal", "Working on the audio took too long, so it was stopped.", "ffmpeg timed out"
+        ) from exc
     except OSError as exc:
-        raise EngineError("not_ready", f"ffmpeg could not be started: {exc}") from exc
+        raise EngineError("not_ready", NO_FFMPEG, f"ffmpeg could not be started: {exc}") from exc
 
 
 def _tail(err: bytes) -> str:
@@ -183,7 +189,7 @@ def _check_file(path: Any) -> Path:
         raise EngineError("bad_request", "'path' must be a file path")
     path = Path(path).absolute()
     if not path.is_file():
-        raise EngineError("not_found", f"file not found: {path}")
+        raise EngineError("not_found", "The file is not there any more.", f"file not found: {path}")
     return path
 
 
@@ -206,10 +212,10 @@ def probe(path: str | Path) -> dict[str, Any]:
             }
         except Exception:
             require_ffmpeg()
-            raise EngineError("not_ready", "ffprobe was not found next to ffmpeg") from None
+            raise EngineError("not_ready", NO_FFMPEG, "ffprobe was not found next to ffmpeg") from None
     res = _run([probe_exe, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path], 60)
     if res.returncode != 0:
-        raise EngineError("bad_request", f"This file cannot be read as audio or video ({_tail(res.stderr)}).")
+        raise EngineError("bad_request", "This file cannot be read as audio or video.", _tail(res.stderr))
     try:
         info = json.loads(res.stdout.decode("utf-8", errors="replace"))
     except ValueError as exc:
@@ -289,7 +295,7 @@ def decode_pcm(path: str | Path, sr: int, max_s: float | None = None, channels: 
         msg = _tail(res.stderr)
         if _no_audio(res.stderr):
             raise EngineError("bad_request", "This file has no audio track.")
-        raise EngineError("bad_request", f"Cannot read this audio file ({msg}).")
+        raise EngineError("bad_request", "This audio file cannot be read.", msg)
     y = np.frombuffer(res.stdout, dtype="<f4")
     if channels > 1:
         y = y[: len(y) - len(y) % channels].reshape(-1, channels).T
@@ -373,7 +379,9 @@ def play_wav(src: str | Path, dst: str | Path, sr: int, channels: int | None = N
             if res.returncode != 0 or not part.is_file():
                 if _no_audio(res.stderr):
                     raise EngineError("bad_request", "This file has no audio track.")
-                raise EngineError("internal", f"could not decode {Path(src).name} ({_tail(res.stderr)})")
+                raise EngineError(
+                    "internal", "This audio file cannot be read.", f"{Path(src).name}: {_tail(res.stderr)}"
+                )
         else:
             decode_to_wav(src, part, sr)
         part.replace(dst)
@@ -679,10 +687,10 @@ def _encode_ffmpeg(src: Path, dst: Path, fmt: str, spec: dict[str, Any], quality
     args = list(spec["args"])
     if fmt == "ogg" and "libvorbis" not in encoders:
         if "vorbis" not in encoders:
-            raise EngineError("not_ready", "this ffmpeg build has no Vorbis encoder")
+            raise EngineError("not_ready", "OGG files cannot be written on this computer.", "no Vorbis encoder")
         args = ["-c:a", "vorbis", "-strict", "-2"]  # the built-in encoder is experimental, mono/stereo only
     elif not any(e in encoders for e in spec["encoders"]):
-        raise EngineError("not_ready", f"this ffmpeg build cannot encode {fmt}")
+        raise EngineError("not_ready", f"{fmt.upper()} files cannot be written on this computer.", "no encoder")
     args += spec.get("q", {}).get(quality, [])
     cmd = [exe, "-nostdin", "-v", "error", "-y", "-i", src, "-vn", "-map", "0:a:0", "-map_metadata", "-1", *args, dst]
     res = _run(cmd)
@@ -690,13 +698,13 @@ def _encode_ffmpeg(src: Path, dst: Path, fmt: str, spec: dict[str, Any], quality
         msg = _tail(res.stderr)
         if _no_audio(res.stderr):
             raise EngineError("bad_request", "This file has no audio track.")
-        raise EngineError("bad_request", f"Could not convert to {fmt} ({msg}).")
+        raise EngineError("bad_request", f"The audio could not be saved as {fmt.upper()}.", msg)
 
 
 def _encode_soundfile(src: Path, dst: Path, fmt: str) -> None:
     kinds = {"wav": "WAV", "mp3": "MP3", "flac": "FLAC", "ogg": "OGG", "aiff": "AIFF"}
     if fmt not in kinds or kinds[fmt] not in sf.available_formats():
-        raise EngineError("not_ready", f"ffmpeg was not found and {fmt} cannot be written without it")
+        raise EngineError("not_ready", NO_FFMPEG, f"ffmpeg was not found and {fmt} cannot be written without it")
     data, sr = sf.read(src, dtype="float32", always_2d=True)
     sub = {"wav": "PCM_16", "flac": "PCM_16", "aiff": "PCM_16"}.get(fmt)
     sf.write(dst, data, sr, format=kinds[fmt], **({"subtype": sub} if sub else {}))
@@ -723,7 +731,7 @@ def output_format(params: dict[str, Any], key: str = "output_format") -> str:
         raise EngineError("bad_request", f"'{key}' must be one of {', '.join(_EXPORT)}")
     if fmt != "wav" and fmt not in formats()["export"]:
         why = "install ffmpeg" if not ffmpeg_path() else "this ffmpeg build lacks its encoder"
-        raise EngineError("not_ready", f"{fmt.upper()} cannot be written on this machine ({why})")
+        raise EngineError("not_ready", f"{fmt.upper()} files cannot be written on this computer.", why)
     return fmt
 
 
@@ -784,9 +792,7 @@ def delete_outputs(data: config.DataDir, paths: list[Any]) -> dict[str, Any]:
             raise EngineError("bad_request", "'path' must be an absolute file path")
         real = Path(p).resolve()
         if not any(_inside(real, d) for d in allowed):
-            raise EngineError(
-                "bad_request", "only results in the outputs folder (and their playback WAVs) can be deleted"
-            )
+            raise EngineError("bad_request", "Only saved results can be deleted here.", f"not a result: {real}")
         if real.is_dir():
             raise EngineError("bad_request", "'path' must be a file, not a folder")
         checked.append(real)
@@ -809,7 +815,9 @@ def delete_outputs(data: config.DataDir, paths: list[Any]) -> dict[str, Any]:
         except FileNotFoundError:
             pass
         except OSError as exc:
-            raise EngineError("internal", f"Could not delete {real.name}: {exc.strerror or exc}") from exc
+            raise EngineError(
+                "internal", "The result could not be deleted. Close any program that uses it and try again.", str(exc)
+            ) from exc
     return {"deleted": deleted}
 
 

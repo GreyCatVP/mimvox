@@ -298,7 +298,7 @@ fn start_capture(s: &mut AppState) {
                 ..Default::default()
             };
         }
-        Err(e) => a.error = Some(format!("Cannot open the microphone: {e}")),
+        Err(e) => a.error = Some(super::errors::logged(super::errors::NO_MIC, e)),
     }
 }
 
@@ -314,8 +314,8 @@ fn stop_capture(s: &mut AppState) {
             a.duration_s = info.duration_s;
             check_take(s, info.path);
         }
-        Ok(Err(e)) => fail_adding(s, format!("Could not save the recording: {e}")),
-        Err(e) => fail_adding(s, e),
+        Ok(Err(e)) => fail_adding(s, super::errors::logged(super::errors::NOT_SAVED, e)),
+        Err(e) => fail_adding(s, super::errors::logged(super::errors::NOT_SAVED, e)),
     }
 }
 
@@ -415,12 +415,11 @@ fn ref_path(s: &AppState, id: &str, code: &str) -> PathBuf {
     s.shell.data_dir.join("voices").join(id).join(format!("reference_{code}.wav"))
 }
 
-fn friendly(code: &str, message: &str) -> String {
-    match code {
+fn friendly(e: &crate::engine::protocol::EngineError) -> String {
+    match e.code.as_str() {
         "busy" => "A voice is being generated right now. Change the clip when it has finished.".into(),
         "not_found" => "That recording could not be found.".into(),
-        _ if message.is_empty() => "The reference clip could not be changed.".into(),
-        _ => message.to_owned(),
+        _ => super::errors::say_or(e, "The reference clip could not be changed. Try again."),
     }
 }
 
@@ -461,7 +460,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 (Kind::Set(..), Err(e)) => {
                     s.voices.refclip.applying = false;
-                    s.voices.refclip.error = Some(friendly(&e.code, &e.message));
+                    s.voices.refclip.error = Some(friendly(e));
                 }
                 (Kind::Sample(code), Ok(v)) => {
                     let quick = v.get("presets").and_then(Value::as_array).and_then(|a| {
@@ -494,7 +493,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                         a.duration_s = v.get("duration_s").and_then(Value::as_f64).map_or(a.duration_s, |d| d as f32);
                     }
                 }
-                (Kind::Check(_), Err(e)) => fail_adding(s, friendly(&e.code, &e.message)),
+                (Kind::Check(_), Err(e)) => fail_adding(s, friendly(e)),
                 (Kind::Add(id, code), Ok(v)) => {
                     set_refs(s, &id, v);
                     s.voices.refclip.adding = None;
@@ -506,7 +505,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     shell::refresh_voices(s);
                 }
                 (Kind::Add(..), Err(e)) => {
-                    let msg = friendly(&e.code, &e.message);
+                    let msg = friendly(e);
                     if let Some(a) = s.voices.refclip.adding.as_mut() {
                         a.phase = AddPhase::Checked;
                         a.error = Some(msg);
@@ -516,7 +515,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     set_refs(s, &id, v);
                     shell::toast(s, Tone::Neutral, format!("{} reference removed.", lang::name(&code)));
                 }
-                (Kind::Remove(..), Err(e)) => s.voices.refclip.error = Some(friendly(&e.code, &e.message)),
+                (Kind::Remove(..), Err(e)) => s.voices.refclip.error = Some(friendly(e)),
             }
         }
         EngineMsg::Exited { .. } => {
@@ -1273,7 +1272,7 @@ fn scene_choose(s: &mut AppState) {
 fn scene_choose_busy(s: &mut AppState) {
     demo(s);
     s.voices.refclip.open = true;
-    s.voices.refclip.error = Some(friendly("busy", ""));
+    s.voices.refclip.error = Some(friendly(&crate::engine::protocol::EngineError::new("busy", "")));
 }
 
 fn scene_loading(s: &mut AppState) {

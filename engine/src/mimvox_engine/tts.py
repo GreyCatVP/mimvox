@@ -19,7 +19,7 @@ from .backends import SynthParams, names
 from .backends.holos import HOLOS
 from .backends.omnivoice import OMNIVOICE
 from .backends.omnivoice import installed as omnivoice_installed
-from .registry import Context, EngineError, method
+from .registry import Context, EngineError, failure, method
 
 log = logging.getLogger("mimvox.tts")
 
@@ -425,7 +425,9 @@ def speech_language(params: dict[str, Any], key: str = "language") -> tuple[str,
     backend = backends.for_language(lang, skip=() if exact else ("holos",))
     if backend is None:
         raise EngineError(
-            "bad_request", f"no voice model speaks {lang!r} (available: {', '.join(sorted(backends.languages()))})"
+            "bad_request",
+            f"No installed voice model speaks {names.name(lang)}. Install one in Settings > Modules.",
+            f"no voice model speaks {lang!r} (available: {', '.join(sorted(backends.languages()))})",
         )
     return lang, backend
 
@@ -439,9 +441,9 @@ def named_model(model: Any, lang: str) -> backends.TtsBackend:
             f"{', '.join(b.name for b in backends.all_backends() if b.name != 'holos')}",
         )
     if backend.status() == "missing":
-        raise EngineError("not_ready", f"{backend.label} is not installed (add it in Settings or run setup)")
+        raise EngineError("not_ready", f"{backend.label} is not installed. Install it in Settings > Modules.")
     if lang not in backend.languages:
-        raise EngineError("bad_request", f"{backend.label} does not speak {names.name(lang)} ({lang!r})")
+        raise EngineError("bad_request", f"{backend.label} does not speak {names.name(lang)}. Choose another model.")
     return backend
 
 
@@ -455,15 +457,15 @@ def check_speech_ready() -> None:
 
 def _check_state(state: str, message: str | None) -> None:
     if state == "no_memory":
-        raise EngineError("no_memory", message or "not enough memory (RAM) for speech")
+        raise EngineError("no_memory", message or "There is not enough memory for speech. Close other programs.")
     if state not in ("ready", "idle"):
         raise EngineError(
             "not_ready",
-            "the speech model is still loading"
+            "The speech model is still loading. Try again in a moment."
             if state == "loading"
-            else "speech is paused while a voice trains"
+            else "Speech is paused while a voice trains."
             if state == "paused"
-            else "the speech model is not available",
+            else "The speech model is not available.",
         )
 
 
@@ -477,7 +479,7 @@ async def text_stress(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if len(text) > 200_000:
         raise EngineError("bad_request", "text.stress takes at most 200,000 characters at a time")
     if not HOLOS.available():
-        raise EngineError("not_ready", "Ukrainian speech (HolosTTS) is not installed or not loaded")
+        raise EngineError("not_ready", "Ukrainian speech is not installed. Install it in Settings > Modules.")
     res = await HOLOS.stress(text)
     return {"stressed": res.get("stressed", ""), "unsure": res.get("unsure", [])}
 
@@ -505,11 +507,11 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     pth, idx = data.rvc_model(voice_id)
     has_ref, has_pth = await aio.run_io(lambda: (ref.is_file(), pth.is_file()))
     if not has_ref:
-        raise EngineError("not_found", "this voice has no recording yet (reference.wav is missing)")
+        raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
     use_rvc = has_pth and index_rate > 0
     worker = rvc.get(ctx.runtime) if use_rvc else None
     if use_rvc and (worker is None or models_status()["rvc"] != "ready"):
-        raise EngineError("not_ready", "the voice-conversion model is not ready")
+        raise EngineError("not_ready", "The trained voice is still loading. Try again in a moment.")
     zs_worker = await aio.run_io(zsvc.get, ctx.runtime, data.root) if requested == "native-us" else None
     # native-us: RVC for a trained voice, else the zero-shot converter; without either the voice's own reference
     choice = accent.choose(requested, native_voice, lang, has_pth, index_rate, zs_worker is not None)
@@ -518,7 +520,7 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     ref_fields = await aio.run_io(reflang.fields, ref, lang, choice.accent == "native-us")
     segs = segment_text(text, backend.count_tokens)
     if not segs:
-        raise EngineError("bad_request", "nothing to say in this text")
+        raise EngineError("bad_request", "There is nothing to say in this text.")
     # (no await between the busy check in start_exclusive and taking the slot: the loop makes it atomic)
     about = {
         "kind": "speak",
@@ -756,12 +758,9 @@ async def _generate(
             first_chunk_at[0] if first_chunk_at else -1,
         )
     except asyncio.CancelledError:
-        finish("tts.error", {"code": "cancelled", "message": "generation cancelled"})
-    except EngineError as exc:
-        finish("tts.error", {"code": exc.code, "message": exc.message})
+        finish("tts.error", {"code": "cancelled", "message": "Generation was cancelled."})
     except Exception as exc:
-        log.exception("job %s failed", job)
-        finish("tts.error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"})
+        finish("tts.error", failure(exc, "Generation failed because of an error."))
     finally:
         release_job(job)
 
@@ -849,7 +848,7 @@ async def voices_warm(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     pth, idx = data.rvc_model(vid)
     has_ref, has_pth = await aio.run_io(lambda: (ref.is_file(), pth.is_file()))
     if not has_ref:
-        raise EngineError("not_found", "this voice has no recording yet (reference.wav is missing)")
+        raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
     check_speech_ready()
     if OMNIVOICE.status() == "missing":
         if (await aio.run_io(reflang.detected, ref))[0] is not None:
@@ -943,13 +942,10 @@ async def _warm(
             },
         )
     except asyncio.CancelledError:
-        ctx.emit("voice.warm", {"id": vid, "ok": False, "message": "cancelled"})
-    except EngineError as exc:
-        log.warning("warm-up of voice %s refused: %s", vid, exc.message)
-        ctx.emit("voice.warm", {"id": vid, "ok": False, "message": exc.message})
+        ctx.emit("voice.warm", {"id": vid, "ok": False, "message": "The voice was not prepared: it was cancelled."})
     except Exception as exc:
-        log.exception("warm-up of voice %s failed", vid)
-        ctx.emit("voice.warm", {"id": vid, "ok": False, "message": f"{type(exc).__name__}: {exc}"})
+        log.warning("warm-up of voice %s failed: %s", vid, exc)
+        ctx.emit("voice.warm", {"id": vid, "ok": False, **failure(exc, "The voice could not be prepared.")})
     finally:
         _WARMING.discard(vid)
         await aio.run_io(shutil.rmtree, warm_dir, ignore_errors=True)

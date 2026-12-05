@@ -188,7 +188,7 @@ def test_too_little_ram_in_all_is_not_worth_a_book_retry(tmp_path):
     b = _backend("cpu", error=WorkerError("no_memory", msg, permanent=True))
     with pytest.raises(EngineError) as info:
         _synth(b, tmp_path)
-    assert info.value.code == "no_memory" and info.value.message == f"OmniVoice: {msg}"
+    assert info.value.code == "no_memory" and info.value.message == msg
     assert not book._short_of_memory(info.value)
 
 
@@ -678,7 +678,9 @@ def _voice_warm(tmp_path, monkeypatch, device, synth_error=None):
 def test_a_refused_voice_warm_up_sends_the_plain_message(tmp_path, monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger="mimvox.tts"):
         _calls, events = _voice_warm(tmp_path, monkeypatch, "cuda", EngineError("no_memory", "not enough free memory"))
-    assert events == [("voice.warm", {"id": "v", "ok": False, "message": "not enough free memory"})]
+    assert events == [
+        ("voice.warm", {"id": "v", "ok": False, "code": "no_memory", "message": "not enough free memory"})
+    ]
     assert [(r.levelname, r.exc_info) for r in caplog.records] == [("WARNING", None)]
 
 
