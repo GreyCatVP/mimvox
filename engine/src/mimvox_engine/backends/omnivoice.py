@@ -226,7 +226,7 @@ class OmniVoiceBackend(TtsBackend):
         try:
             self.last_load = await client.call("load", timeout=LOAD_TIMEOUT_S)
         except WorkerError as exc:
-            if exc.code == "no_memory" and exc.permanent:  # no usable GPU after all, and too little RAM for the CPU
+            if exc.code in ("no_memory", "no_vram"):
                 self._refuse(exc.message)
                 await client.stop()
                 return

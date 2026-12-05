@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from .. import aio, config, paths, tts, voices
+from .. import aio, config, memguard, paths, tts, voices, workerproc
 from ..registry import Context, EngineError, failure, method
 from .plan import (
     MIN_TRAIN_MINUTES,
@@ -388,7 +388,8 @@ async def _job(
         if run.kept_epoch is not None:
             kept = f" Progress up to epoch {run.kept_epoch} was kept; you can resume from there."
         log.error("training step %s failed (exit code %s): %s", e.stage, e.code, " | ".join(e.tail[-5:]))
-        ctx.emit("train.error", {"code": "internal", "message": _explain(e) + kept}, job=job)
+        code, message = _explain(e)
+        ctx.emit("train.error", {"code": code, "message": message + kept}, job=job)
     except Exception as e:
         if run.kept_epoch is not None:
             kept = f" Progress up to epoch {run.kept_epoch} was kept; you can resume from there."
@@ -407,10 +408,12 @@ def _is_oom(tail: list[str]) -> bool:
     return any(m in low for m in ("out of memory", "ptxas fatal", "memory allocation failure", "bad allocation"))
 
 
-def _explain(e: _StepFailed) -> str:
-    if _is_oom(e.tail):
-        return "Training ran out of memory. Close other programs that use the GPU or a lot of memory and try again."
-    return "Training stopped because of an error."
+def _explain(e: _StepFailed) -> tuple[str, str]:
+    """(code, message) of a failed step."""
+    short = "no_memory" if memguard.ran_out(0, e.code) else "no_vram" if _is_oom(e.tail) else None
+    if short is not None:
+        return "no_memory", workerproc.out_of_memory("Voice training", short, pick=False)
+    return "internal", "Training stopped because of an error."
 
 
 async def _train(

@@ -5,6 +5,12 @@
 * **VoxCPM2 says it does not fit on a small NVIDIA card:** the fit rule from 0.9.3 never saw the size of an NVIDIA
   card, so on a 4 GB laptop Auto picked VoxCPM2 and it crashed while loading; now it says so and Auto picks another
   model.
+* **A model that does not fit says so instead of crashing:** when a model runs out of graphics memory or RAM, it is
+  unloaded and the app says which model could not run and what was short, with how much was free. On Linux the kernel
+  now caps Mimvox's RAM without swap, so a model that does not fit is stopped alone instead of slowing the computer
+  down or taking the app with it. Character voices and voice training say the same instead of "failed".
+* **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
+  laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 
 ## 0.9.3
 

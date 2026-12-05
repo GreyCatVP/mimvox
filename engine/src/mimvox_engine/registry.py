@@ -37,8 +37,25 @@ def failure(exc: BaseException, message: str) -> dict[str, str]:
     with ``message`` and is logged with its traceback."""
     if isinstance(exc, EngineError):
         return exc.payload()
+    short = _out_of_memory(exc)
+    if short is not None:
+        log.warning("%s: %s", message, exc)
+        return short
     log.error("%s", message, exc_info=exc)
     return {"code": "internal", "message": message, "detail": f"{type(exc).__name__}: {exc}"}
+
+
+def _out_of_memory(exc: BaseException) -> dict[str, str] | None:
+    """A worker's out-of-memory sentence anywhere in the chain of causes."""
+    seen: set[int] = set()
+    e: BaseException | None = exc
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        code, text = getattr(e, "code", None), getattr(e, "message", None)
+        if code in ("no_memory", "no_vram") and isinstance(text, str):
+            return {"code": "no_memory", "message": text}
+        e = e.__cause__ or e.__context__
+    return None
 
 
 class Context(Protocol):

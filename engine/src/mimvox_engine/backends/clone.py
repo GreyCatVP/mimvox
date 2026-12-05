@@ -165,19 +165,7 @@ class WorkerBackend(TtsBackend):
             try:
                 return await client.call(op, params, **limits)
             except WorkerError as exc:
-                if exc.code != "no_vram":
-                    raise
-                stopped = await stop_idle(client)  # the released models' processes still held too much
-                if stopped:
-                    log.warning(
-                        "%s: still no room on the GPU; stopped %s and trying again", self.label, ", ".join(stopped)
-                    )
-                    try:
-                        return await client.call(op, params, retry=False, **limits)
-                    except WorkerError as again:
-                        if again.code != "no_vram":
-                            raise
-                if self._device() != "cuda":
+                if exc.code != "no_vram" or self._device() != "cuda":
                     raise
                 return await self._on_cpu(op, params)
         except WorkerCancelled as exc:
@@ -193,10 +181,19 @@ class WorkerBackend(TtsBackend):
             await self._client.stop()
         self._client, self._cpu, self._loaded = None, True, False
         client = self._ensure_client()
-        if op != "load":
-            self.last_load = await client.call("load", {}, timeout=LOAD_TIMEOUT_S)
-            self._loaded = True
-        return await client.call(op, params, **self._limits())
+        try:
+            if op != "load":
+                self.last_load = await client.call("load", {}, timeout=LOAD_TIMEOUT_S)
+                self._loaded = True
+            return await client.call(op, params, **self._limits())
+        except WorkerError as exc:
+            if exc.code != "no_memory" or exc.permanent:
+                raise
+            raise WorkerError(
+                "no_memory",
+                f"{self.label} cannot run now: neither the graphics card nor the RAM has enough free memory for it. "
+                "Close other programs, or pick another model.",
+            ) from exc
 
     async def _ensure_loaded(self) -> None:
         if self._loaded:

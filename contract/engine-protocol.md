@@ -69,7 +69,16 @@ Requests may be sent while others run. Long work (`tts.generate`, `train.start`)
 Error codes: `bad_request`, `not_found`, `busy`, `not_ready`, `paused`, `cancelled`, `no_memory`, `internal`. An unknown
 method is `not_found`; a malformed line is `bad_request`. `no_memory`: the computer has too little RAM free for the step,
 or too little in all for speech on the processor ([RAM on the CPU](#speech-model-and-languages-omnivoice)); the message
-says which. A client that does not know a code shows the message. As a last resort a job that crashes without reporting itself emits
+says which. A model that runs out of memory while it loads or works is never left half loaded: its worker ends and the
+request fails with `no_memory` and a sentence naming the model and what was short, with the numbers of that moment
+("VoxCPM2 cannot run now: there is not enough free RAM for it (Mimvox could use 6.0 GB). Close other programs, or pick
+another model."; for the card "... the graphics card does not have enough free memory for it (1.5 of the card's 4.0 GB
+were free) ..."; "neither the graphics card nor the RAM ..." when it was moved to the processor and failed there too).
+The cap is the kernel's: on Linux the engine starts itself again in its own systemd scope (`systemd-run --user
+--scope`, no swap, `OOMPolicy=continue`), whose `memory.max` is the RAM less what other programs use and a reserve, so
+the kernel stops only the worker that outgrew it and the engine reads the kill from the scope's `memory.events`; on
+Windows a Job Object caps the commit. `MIMVOX_RAM_LIMIT_GB` sets the cap (tests). A client that does not know a code
+shows the message. As a last resort a job that crashes without reporting itself emits
 `job.error {"code":"internal","message","detail"?}`.
 
 `message` is one plain sentence for a person, with no exception names, file paths or tool output. Those go in the
@@ -978,7 +987,7 @@ environment (`backends/voxcpm_worker.py`, `backends/chatterbox_worker.py`, shari
   loaded at a time: the other's worker ends first. When the card is still short of memory after the idle workers
   released their models (`no_vram`), the idle worker processes end too and the request is tried once more; they start
   again on their next request. A model that still does not fit runs on the processor until the engine restarts (a
-  4 GB GTX 1650: Chatterbox about 90 s for a sentence). A card of 6 GB or less keeps 0.5 GB of VRAM free instead of
+  4 GB GTX 1650: Chatterbox about 90 s for a sentence); without the RAM for that either it answers `no_memory`. A card of 6 GB or less keeps 0.5 GB of VRAM free instead of
   1.5 GB (`MIMVOX_VRAM_RESERVE_GB` sets it). On a 12 GB card a switch between models costs 10-20 s.
 - **Reference.** The worker clones from the clip (`reference_<lang>.wav` when it exists). VoxCPM2 clones best from the
   clip together with what it says: it uses the stretch of the clip Whisper transcribed (its `.omnivoice.json`), and
