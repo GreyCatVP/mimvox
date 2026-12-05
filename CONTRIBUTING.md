@@ -50,6 +50,42 @@ only after Fresh setup is green on its last commit; to run it again, push an emp
 (`git commit --allow-empty -m "chore(release): run fresh setup again"`). On another branch, start it by hand with
 `gh workflow run fresh-setup.yml --ref <branch>` once the workflow is on `master`.
 
+## Release check
+
+Fresh setup downloads no models and speaks nothing. Before tagging a version, also check that a fresh install speaks
+on real machines:
+
+```
+cargo release-check --rev <commit to tag>
+```
+
+On every machine of `<config dir>/mimvox-release-check/machines.toml` (`~/.config/...` on Linux, `--machines FILE`
+for another file), over SSH with a key, and on all machines at once, it:
+
+1. copies `git archive <commit>` to `~/mimvox-release-check` (deleting one left by an earlier run);
+2. runs `tools/setup/setup.py --data-dir ~/mimvox-release-check/data --yes --skip-toolchain` with `--gpu` or `--cpu`
+   and the default components, models included, with Python 3.12 from uv inside the test folder. `XDG_CONFIG_HOME`
+   (Linux) or `LOCALAPPDATA` (Windows) points into the test folder, so the machine's own `location.toml` stays as it
+   is;
+3. for each of OmniVoice, VoxCPM2, Chatterbox and HolosTTS, starts the engine, imports a voice from
+   `docs/samples/sample_en.mp3` (`sample_uk.mp3` for HolosTTS), speaks one sentence and has Whisper
+   (`redub.transcribe`) transcribe it: the model passes when the word error rate is at most 0.25;
+4. deletes the test folder (`--keep` leaves it) and prints a Markdown table of every machine and model.
+
+It exits with 1 when anything failed. Setup and engine logs are in `target/release-check/`. A model a machine cannot
+run is listed under `skip` with the reason the table shows. `os` is `windows` or `linux`, `backend` is `gpu` or `cpu`,
+and `~` in `uv` is the home folder on that machine:
+
+```toml
+[[machine]]
+name = "windows-gtx1650"
+host = "user@192.168.0.10"
+os = "windows"
+backend = "gpu"
+uv = '~\.local\bin\uv.exe'
+skip = { voxcpm = "not enough VRAM" }
+```
+
 ## Comments
 
 Code explains itself through names, types and structure. A comment is the exception, written only when it is
