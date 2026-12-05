@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import email.utils
+import errno
 import hashlib
 import http.client
 import io
@@ -463,6 +464,39 @@ XCODE_POLL_SECONDS = 10
 class SetupError(RuntimeError):
     """A step could not complete; the message is the one line the user sees."""
 
+    def __init__(self, message: str, kind: str | None = None) -> None:
+        super().__init__(message)
+        self.kind = kind
+
+
+def failure_kind(error: BaseException, free_gb: float) -> str:
+    """What the app says about a failed step (the message itself goes to the log): ``server``, ``disk``, ``busy``,
+    ``incomplete`` or ``other``."""
+    chain: list[BaseException] = []
+    cause: BaseException | None = error
+    while cause is not None and cause not in chain:
+        chain.append(cause)
+        cause = cause.__cause__ or cause.__context__
+    if free_gb < LOW_DISK_GB or any(isinstance(e, OSError) and e.errno == errno.ENOSPC for e in chain):
+        return "disk"
+    for e in chain:
+        if isinstance(e, SetupError) and e.kind:
+            return e.kind
+        if isinstance(e, urllib.error.HTTPError):
+            return "server" if e.code >= 500 or e.code in (408, 429) else "other"
+        if isinstance(e, ssl.SSLCertVerificationError) or (
+            isinstance(e, urllib.error.URLError) and isinstance(e.reason, ssl.SSLCertVerificationError)
+        ):
+            return "other"
+        if isinstance(e, (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)):
+            return "server"
+        if isinstance(e, PermissionError) or (
+            isinstance(e, OSError)
+            and (e.errno in (errno.EACCES, errno.EBUSY, errno.ETXTBSY, errno.EROFS) or getattr(e, "winerror", 0) == 32)
+        ):
+            return "busy"
+    return "other"
+
 
 # Run by the app (--gui): progress goes out as "@@mimvox {json}" lines next to the readable ones (see event()).
 GUI = False
@@ -537,6 +571,7 @@ def expect_download(remaining_bytes: int | None) -> None:
 RETRY_WAITS = (2.0, 8.0, 30.0)
 RETRY_AFTER_MAX = 300.0
 NETWORK_ERRORS = (OSError, http.client.HTTPException)
+LOW_DISK_GB = 1.0  # less free than this after a failed step: the disk ran full
 NETWORK_FAILURE = re.compile(
     r"could not resolve host|temporary failure in name resolution|name or service not known|nodename nor servname"
     r"|getaddrinfo failed|no such host is known|network is unreachable|connection (reset|refused|aborted|closed)"
@@ -2076,7 +2111,9 @@ class Setup:
                     retry=True,
                 )
             if not self._has(nllb, NLLB_REQUIRED):
-                raise SetupError("The translation model download finished but files are missing; run this again.")
+                raise SetupError(
+                    "The translation model download finished but files are missing; run this again.", kind="incomplete"
+                )
 
     def wants_better_translation(self) -> bool:
         """By default only with a CUDA or ROCm GPU: without one the 600M is about 3x faster on a CPU."""
@@ -2122,7 +2159,10 @@ class Setup:
         if not self._has(
             target, ("config.json", "pytorch_model.bin", "sentencepiece.bpe.model", "tokenizer_config.json")
         ):
-            raise SetupError("The better translation model download finished but files are missing; run this again.")
+            raise SetupError(
+                "The better translation model download finished but files are missing; run this again.",
+                kind="incomplete",
+            )
         say("Better translation model: storing it in fp16 (about a minute)...")
         tmp = target / ".fp16"
         shutil.rmtree(tmp, ignore_errors=True)
@@ -2291,7 +2331,9 @@ class Setup:
                     retry=True,
                 )
             if not self._has(target, files):
-                raise SetupError(f"The {repo} download finished but files are missing; run this again.")
+                raise SetupError(
+                    f"The {repo} download finished but files are missing; run this again.", kind="incomplete"
+                )
         stamp.write_text(stamp_value, encoding="utf-8")
         if not self.has_zero_shot_vc():
             raise SetupError("The zero-shot voice converter is incomplete; run this again.")
@@ -2467,7 +2509,9 @@ class Setup:
             retry=True,
         )
         if not self._has(target, spec["required"]):
-            raise SetupError(f"The {spec['repo']} download finished but files are missing; run this again.")
+            raise SetupError(
+                f"The {spec['repo']} download finished but files are missing; run this again.", kind="incomplete"
+            )
         if spec.get("after"):
             self.must(
                 [py, "-I", "-c", spec["after"]],
@@ -2530,7 +2574,9 @@ class Setup:
                     retry=True,
                 )
             if not self._has(target, HOLOS_FILES):
-                raise SetupError("The HolosTTS download finished but files are missing; run this again.")
+                raise SetupError(
+                    "The HolosTTS download finished but files are missing; run this again.", kind="incomplete"
+                )
         say("Ukrainian speech: downloading Stanza's Ukrainian models (about 0.2 GB)...")
         script = (
             "import sys, stanza; stanza.download('uk', model_dir=sys.argv[1], processors=sys.argv[2], "
@@ -2577,7 +2623,9 @@ class Setup:
                     retry=True,
                 )
             if not self._has(target, OMNIVOICE_REQUIRED):
-                raise SetupError("The OmniVoice download finished but files are missing; run this again.")
+                raise SetupError(
+                    "The OmniVoice download finished but files are missing; run this again.", kind="incomplete"
+                )
 
     def applio_required(self) -> tuple[str, ...]:
         return APPLIO_REQUIRED + (APPLIO_WINDOWS_REQUIRED if self.plat == "windows" else ())
@@ -2596,7 +2644,9 @@ class Setup:
             retry=True,
         )
         if not self._has(self.applio, self.applio_required()):
-            raise SetupError("The Applio prerequisites finished but files are missing; run this again.")
+            raise SetupError(
+                "The Applio prerequisites finished but files are missing; run this again.", kind="incomplete"
+            )
 
     def write_runtime_toml(self) -> None:
         if not self.engine_python().exists():
@@ -2913,7 +2963,7 @@ def fetch_checked(url: str, target: Path, sha256: str, label: str) -> None:
             digest.update(block)
     if digest.hexdigest() != sha256:
         part.unlink()
-        raise SetupError(f"The download of {label} is corrupt (checksum mismatch); run setup again.")
+        raise SetupError(f"The download of {label} is corrupt (checksum mismatch); run setup again.", kind="incomplete")
     part.replace(target)
     say(f"Saved {target}.")
 
@@ -2964,7 +3014,9 @@ def fetch_demucs(models_dir: Path) -> Path:
             digest.update(block)
     if digest.hexdigest() != DEMUCS_SHA256:
         part.unlink()
-        raise SetupError("The music-removal model download is corrupt (checksum mismatch); run setup again.")
+        raise SetupError(
+            "The music-removal model download is corrupt (checksum mismatch); run setup again.", kind="incomplete"
+        )
     part.replace(target)
     say(f"Music-removal model: saved to {target}.")
     return target
@@ -3311,7 +3363,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # This process's own temporary files (downloaded archives) go there too.
     tempfile.tempdir = str(setup.temp_dir())
     failed: list[str] = []
-    broken: dict[str, str] = {}
+    broken: dict[str, tuple[str, str]] = {}
     models = not args.skip_models
     has = setup.components.__contains__
     better = models and has("better_translation")
@@ -3370,8 +3422,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         except (SetupError, OSError) as error:
             say(f"Failed: {error}")
             failed.append(str(error))
-            broken.setdefault(STEP_COMPONENTS.get(step_id, step_id), str(error))
-            event(event="step", id=step_id, state="fail", message=str(error))
+            try:
+                kind = failure_kind(error, setup.free_gb())
+            except OSError:
+                kind = failure_kind(error, LOW_DISK_GB)
+            broken.setdefault(STEP_COMPONENTS.get(step_id, step_id), (str(error), kind))
+            event(event="step", id=step_id, state="fail", message=str(error), kind=kind)
             return False
         finally:
             wrote = meter.stop() if meter else 0.0
@@ -3444,9 +3500,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if missing and missing == broken:
         say("Setup finished without these optional parts; the app works without them:")
-        for name, why in missing.items():
+        for name, (why, _kind) in missing.items():
             say(f"  - {name}: {why} (setup --add {name} tries it again)")
-        event(event="done", ok=True, missing=[{"id": name, "message": why} for name, why in missing.items()])
+        event(
+            event="done",
+            ok=True,
+            missing=[{"id": name, "kind": kind, "message": why} for name, (why, kind) in missing.items()],
+        )
         if not GUI:
             for line in setup.ready_lines():
                 say(line)

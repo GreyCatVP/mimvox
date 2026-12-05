@@ -29,7 +29,8 @@ pub struct Step {
     pub id: String,
     pub label: String,
     pub state: StepState,
-    pub message: Option<String>,
+    /// Setup's kind of failure, told in plain words by [`plain_reason`].
+    pub kind: Option<String>,
     /// Its share of the progress bar.
     pub gb: f32,
     pub done: f32,
@@ -63,7 +64,7 @@ pub struct SetupRunState {
     pub adding: Option<String>,
     pub removing: Option<String>,
     pub left_out: Vec<String>,
-    /// Optional components that did not install, with setup's reason; the app works without them.
+    /// Optional components that did not install, with setup's kind of failure; the app works without them.
     pub missing: Vec<(String, String)>,
 }
 
@@ -451,7 +452,7 @@ fn on_event(s: &mut AppState, v: &Value) {
                             id: st.get("id").and_then(Value::as_str).unwrap_or("").to_owned(),
                             label: st.get("label").and_then(Value::as_str).unwrap_or("").to_owned(),
                             state: StepState::Waiting,
-                            message: None,
+                            kind: None,
                             gb: st.get("gb").and_then(Value::as_f64).unwrap_or(0.2) as f32,
                             done: 0.0,
                             work: true,
@@ -471,7 +472,7 @@ fn on_event(s: &mut AppState, v: &Value) {
             };
             if let Some(step) = s.setup.steps.iter_mut().find(|st| st.id == id) {
                 step.state = state;
-                step.message = v.get("message").and_then(Value::as_str).map(str::to_owned);
+                step.kind = v.get("kind").and_then(Value::as_str).map(str::to_owned);
                 step.work = v.get("work").and_then(Value::as_bool).unwrap_or(true);
                 if let Some(gb) = v.get("gb").and_then(Value::as_f64) {
                     step.written = Some(gb as f32);
@@ -502,9 +503,9 @@ fn on_event(s: &mut AppState, v: &Value) {
             }
             for m in v.get("missing").and_then(Value::as_array).into_iter().flatten() {
                 let id = m.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-                let why = m.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
+                let kind = m.get("kind").and_then(Value::as_str).unwrap_or("other").to_owned();
                 if component(&id).is_some() && !s.setup.missing.iter().any(|(x, _)| *x == id) {
-                    s.setup.missing.push((id, why));
+                    s.setup.missing.push((id, kind));
                 }
             }
         }
@@ -646,8 +647,9 @@ pub fn panel(s: &AppState, p: Palette) -> El {
                 .child(el().w(16.0).center().child(mark))
                 .child(text(st.label.clone()).font(ty::LABEL).color(color)),
         );
-        if let Some(m) = st.message.as_ref().filter(|_| st.state == StepState::Failed) {
-            r = r.child(text(m.clone()).font(ty::CAPTION).color(p.text_dim).wrap().pl(26.0));
+        if st.state == StepState::Failed && s.setup.phase != Phase::Finished(true) {
+            let why = plain_reason(st.kind.as_deref().unwrap_or("other"));
+            r = r.child(text(format!("{}.", capitalized(why))).font(ty::CAPTION).color(p.text_dim).wrap().pl(26.0));
         }
         list = list.child(r);
     }
@@ -706,7 +708,7 @@ pub fn scene_running(s: &mut AppState) {
             label: (*label).into(),
             done: if state == StepState::Running { 0.41 } else { 0.0 },
             state,
-            message: None,
+            kind: None,
             gb: 1.0,
             work: true,
             written: None,
@@ -723,34 +725,52 @@ pub fn scene_running(s: &mut AppState) {
     s.setup.show_log = true;
 }
 
-pub const SCENE_CAST_FAILED: &str =
-    "Downloading llama.cpp failed (HTTP Error 503: Service Unavailable); run setup again to resume.";
-
+/// The full plan of a first setup with every component, as setup.py sends it; Character voices did not install.
 pub fn scene_finished_missing(s: &mut AppState) {
     let plan = [
-        ("toolchain", "System tools", StepState::Ok, None),
-        ("engine_env", "Speech engine", StepState::Ok, None),
-        ("omnivoice", "OmniVoice: model", StepState::Ok, None),
-        ("whisper", "Speech recognition (Whisper)", StepState::Ok, None),
-        ("cast_runtime", "Character voices: runtime", StepState::Failed, Some(SCENE_CAST_FAILED)),
-        ("cast_model", "Character voices: model", StepState::Skipped, None),
-        ("runtime_toml", "Finishing", StepState::Ok, None),
+        ("toolchain", "System tools"),
+        ("applio_source", "Voice training: source"),
+        ("engine_env", "Speech engine"),
+        ("omnivoice", "OmniVoice: model"),
+        ("whisper", "Speech recognition (Whisper)"),
+        ("speech_models", "Translation model"),
+        ("better_translation", "Better translation model"),
+        ("separation", "Music removal model"),
+        ("cast_runtime", "Character voices: runtime"),
+        ("cast_model", "Character voices: model"),
+        ("zero_shot_vc", "Native accent converter"),
+        ("holos_env", "Ukrainian speech: environment"),
+        ("holos_models", "Ukrainian speech: models"),
+        ("voxcpm_env", "VoxCPM2: environment"),
+        ("voxcpm_models", "VoxCPM2: model"),
+        ("chatterbox_env", "Chatterbox: environment"),
+        ("chatterbox_models", "Chatterbox: model"),
+        ("applio_env", "Voice training: environment"),
+        ("applio_models", "Voice training: models"),
+        ("runtime_toml", "Finishing"),
     ];
     s.setup.phase = Phase::Finished(true);
     s.setup.steps = plan
         .iter()
-        .map(|(id, label, state, message)| Step {
-            id: (*id).into(),
-            label: (*label).into(),
-            state: *state,
-            message: message.map(str::to_owned),
-            gb: 1.0,
-            done: 0.0,
-            work: true,
-            written: None,
+        .map(|(id, label)| {
+            let (state, kind) = match *id {
+                "cast_runtime" => (StepState::Failed, Some("server".to_owned())),
+                "cast_model" => (StepState::Skipped, None),
+                _ => (StepState::Ok, None),
+            };
+            Step {
+                id: (*id).into(),
+                label: (*label).into(),
+                state,
+                kind,
+                gb: 1.0,
+                done: 0.0,
+                work: true,
+                written: None,
+            }
         })
         .collect();
-    s.setup.missing = vec![("cast".into(), SCENE_CAST_FAILED.into())];
+    s.setup.missing = vec![("cast".into(), "server".into())];
 }
 
 pub fn chosen_gb(s: &AppState) -> f32 {
@@ -894,7 +914,7 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
         Some(Button::new("Cancel").ghost().small().key(format!("install-{id}-cancel")).on_press(cancel).build(p))
     } else {
         let stopped = this && s.setup.phase == Phase::Stopped;
-        let missing = s.setup.missing.iter().find(|(m, _)| m == id).map(|(_, why)| why.clone());
+        let missing = s.setup.missing.iter().find(|(m, _)| m == id).map(|(_, kind)| kind.clone());
         let failed = missing.is_some() || this && matches!(s.setup.phase, Phase::Error(_) | Phase::Finished(false));
         info = info.child(text(format!("{} is not installed", c.label)).font(ty::LABEL).color(p.text)).child(
             text(format!(
@@ -908,12 +928,9 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
             .wrap(),
         );
         if failed {
-            let why = match (missing, &s.setup.phase) {
-                (Some(why), _) => why,
-                (None, Phase::Error(e)) => e.clone(),
-                _ => s.setup.steps.iter().find_map(|st| st.message.clone()).unwrap_or_else(|| "A step failed.".into()),
-            };
-            info = info.child(text(format!("The last attempt stopped: {why}")).font(ty::CAPTION).color(p.bad).wrap());
+            let kind = missing.or_else(|| s.setup.steps.iter().find_map(|st| st.kind.clone()));
+            let why = plain_reason(kind.as_deref().unwrap_or("other"));
+            info = info.child(text(format!("The last attempt stopped: {why}.")).font(ty::CAPTION).color(p.bad).wrap());
         } else if stopped {
             info = info.child(text(STOPPED).font(ty::CAPTION).color(p.text_dim).wrap());
         }
@@ -1010,18 +1027,36 @@ pub fn is_missing(s: &AppState, id: &str) -> bool {
     s.setup.missing.iter().any(|(m, _)| m == id)
 }
 
-pub fn missing_line(id: &str, why: &str) -> String {
-    format!("{} did not install: {why}", component(id).map_or(id, |c| c.label))
+/// Setup's log keeps the technical message; the app says only this.
+pub fn plain_reason(kind: &str) -> &'static str {
+    match kind {
+        "server" => "the download server did not answer",
+        "disk" => "there is not enough free disk space",
+        "busy" => "a file was in use or could not be written",
+        "incomplete" => "the download was incomplete or damaged",
+        _ => "something went wrong while installing it",
+    }
 }
 
-/// One line per optional component that did not install, each with a Retry that installs just that one.
-pub fn missing_list(s: &AppState, p: Palette) -> Option<El> {
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+pub fn missing_line(id: &str, kind: &str) -> String {
+    format!("{} did not install: {}.", component(id).map_or(id, |c| c.label), plain_reason(kind))
+}
+
+/// One line per optional component that did not install, each with a Retry that installs just that one; those in
+/// `except` are left out (their own install card is on the screen).
+pub fn missing_list(s: &AppState, p: Palette, except: &[&str]) -> Option<El> {
     use super::components::Button;
-    if s.setup.missing.is_empty() {
+    let shown: Vec<_> = s.setup.missing.iter().filter(|(id, _)| !except.contains(&id.as_str())).collect();
+    if shown.is_empty() {
         return None;
     }
     let mut list = col().key("setup-missing").w_full().gap(6.0);
-    for (id, why) in &s.setup.missing {
+    for (id, why) in shown {
         let id_owned = id.clone();
         list = list.child(
             row()
@@ -1161,21 +1196,21 @@ mod tests {
     }
 
     #[test]
-    fn a_part_that_did_not_install_gets_a_line_and_a_retry_of_just_that_part() {
+    fn a_part_that_did_not_install_gets_a_plain_line_and_a_retry_of_just_that_part() {
         let mut s = AppState::default();
         s.setup.phase = Phase::Running;
         let missing = serde_json::json!([
-            {"id": "cast", "message": "llama-server is missing from llama.zip."},
-            {"id": "ukrainian", "message": "uv pip install failed (exit 1)."},
+            {"id": "cast", "kind": "server", "message": "Downloading llama.cpp failed (HTTP Error 503)."},
+            {"id": "ukrainian", "kind": "other", "message": "uv pip install failed (exit 1)."},
         ]);
         feed(&mut s, serde_json::json!({"event": "done", "ok": true, "missing": missing}));
         assert!(s.setup.phase == Phase::Finished(true));
-        let lines: Vec<String> = s.setup.missing.iter().map(|(id, why)| missing_line(id, why)).collect();
+        let lines: Vec<String> = s.setup.missing.iter().map(|(id, kind)| missing_line(id, kind)).collect();
         assert_eq!(
             lines,
             [
-                "Character voices did not install: llama-server is missing from llama.zip.",
-                "Ukrainian speech did not install: uv pip install failed (exit 1).",
+                "Character voices did not install: the download server did not answer.",
+                "Ukrainian speech did not install: something went wrong while installing it.",
             ]
         );
         assert_eq!(install_args("/data", "cast"), ["--gui", "--data-dir", "/data", "--add", "cast"]);

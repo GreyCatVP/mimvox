@@ -1,3 +1,4 @@
+import errno
 import importlib.util
 import io
 import json
@@ -6,6 +7,7 @@ import shutil
 import sys
 import tarfile
 import time
+import urllib.error
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -667,7 +669,11 @@ def test_a_failed_optional_part_leaves_it_out_of_runtime_toml(run_steps, capsys)
     s, run = run_steps
     assert run("omnivoice,cast,ukrainian", {"cast_runtime"}) == 1
     done = done_event(capsys.readouterr().out)
-    assert done == {"event": "done", "ok": True, "missing": [{"id": "cast", "message": "cast_runtime broke"}]}
+    assert done == {
+        "event": "done",
+        "ok": True,
+        "missing": [{"id": "cast", "kind": "other", "message": "cast_runtime broke"}],
+    }
     text = s.runtime_toml.read_text(encoding="utf-8")
     assert 'components = ["speech", "omnivoice", "ukrainian"]' in text
 
@@ -675,7 +681,9 @@ def test_a_failed_optional_part_leaves_it_out_of_runtime_toml(run_steps, capsys)
 def test_a_failed_speech_model_is_optional_while_another_installs(run_steps, capsys):
     s, run = run_steps
     run("omnivoice,voxcpm", {"omnivoice_models"})
-    assert done_event(capsys.readouterr().out)["missing"] == [{"id": "omnivoice", "message": "omnivoice_models broke"}]
+    assert done_event(capsys.readouterr().out)["missing"] == [
+        {"id": "omnivoice", "kind": "other", "message": "omnivoice_models broke"}
+    ]
     text = s.runtime_toml.read_text(encoding="utf-8")
     assert 'components = ["speech", "voxcpm"]' in text
     assert "omnivoice_model" not in text
@@ -696,3 +704,31 @@ def test_a_failed_core_part_fails_setup_without_runtime_toml(run_steps, capsys, 
     assert done["ok"] is False
     assert "missing" not in done
     assert not s.runtime_toml.exists()
+
+
+def _wrapped(cause):
+    try:
+        raise setup.SetupError("Downloading x failed; run setup again to resume.") from cause
+    except setup.SetupError as error:
+        return error
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        (_wrapped(urllib.error.HTTPError("u", 503, "Service Unavailable", None, None)), "server"),
+        (_wrapped(urllib.error.HTTPError("u", 404, "Not Found", None, None)), "other"),
+        (_wrapped(urllib.error.URLError(TimeoutError("timed out"))), "server"),
+        (_wrapped(ConnectionResetError()), "server"),
+        (OSError(errno.ENOSPC, "No space left on device"), "disk"),
+        (PermissionError(errno.EACCES, "Permission denied"), "busy"),
+        (setup.SetupError("The OmniVoice download finished but files are missing.", kind="incomplete"), "incomplete"),
+        (setup.SetupError("uv pip install failed (exit 1)."), "other"),
+    ],
+)
+def test_a_failed_step_is_told_in_plain_words(error, kind):
+    assert setup.failure_kind(error, free_gb=100.0) == kind
+
+
+def test_a_full_disk_is_told_whatever_failed():
+    assert setup.failure_kind(setup.SetupError("uv pip install failed (exit 1)."), free_gb=0.2) == "disk"
