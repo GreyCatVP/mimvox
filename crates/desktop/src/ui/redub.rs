@@ -13,8 +13,8 @@ use super::trash;
 use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{
-    self, EngineEvent, JobStarted, RedubDone, RedubDubParams, RedubMode, RedubOutput, RedubProbe, RedubReview,
-    RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage, VideoImage,
+    self, EngineError, EngineEvent, JobStarted, RedubDone, RedubDubParams, RedubMode, RedubOutput, RedubProbe,
+    RedubReview, RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage, VideoImage,
 };
 use crate::state::{AppState, Screen};
 use rune::{Cx, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
@@ -1449,18 +1449,18 @@ pub fn remove_result(s: &mut AppState, id: u64) {
     }
 }
 
-fn friendly_error(code: &str, message: &str) -> String {
-    match code {
-        "not_ready" if !message.is_empty() && !message.contains("loading") => shell::sentence(message),
-        "not_ready" => "The engine is still loading its models. Try again in a moment.".into(),
+fn friendly_error(e: &EngineError) -> String {
+    match e.code.as_str() {
+        "not_ready" if e.message.is_empty() || e.message.contains("loading") => {
+            "The engine is still loading its models. Try again in a moment.".into()
+        }
         "busy" => "The engine is busy with another job. Try again when it finishes.".into(),
-        "not_found" => "That file or voice could not be found.".into(),
+        "not_found" => super::errors::say_or(e, "That file or voice could not be found."),
         "not_trained" => {
             "This voice is not trained yet. Train it, or use Translate & dub, which works with any voice.".into()
         }
         "no_audio" => "That file has no audio track.".into(),
-        _ if message.is_empty() => "Something went wrong.".into(),
-        _ => message.to_owned(),
+        _ => super::errors::say_or(e, "Redub stopped because of an error. Try again."),
     }
 }
 
@@ -1497,7 +1497,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
             }
             Err(e) => {
-                let text = friendly_error(&e.code, &e.message);
+                let text = friendly_error(e);
                 fail(s, text);
             }
         },
@@ -1520,7 +1520,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 if error.code == "cancelled" {
                     s.redub.job = Job::Idle;
                 } else {
-                    let text = friendly_error(&error.code, &error.message);
+                    let text = friendly_error(&error);
                     fail(s, text);
                 }
             }
@@ -1549,9 +1549,9 @@ fn on_probe(s: &mut AppState, msg: &EngineMsg) {
                 Ok(v) => match protocol::parse_result::<RedubProbe>(v.clone()) {
                     Ok(p) if !p.has_audio => Probe::Failed("This file has no audio track.".into()),
                     Ok(p) => Probe::Ready(p),
-                    Err(e) => Probe::Failed(e.message),
+                    Err(e) => Probe::Failed(friendly_error(&e)),
                 },
-                Err(e) => Probe::Failed(friendly_error(&e.code, &e.message)),
+                Err(e) => Probe::Failed(friendly_error(e)),
             };
         }
         // The engine went away before it answered: ask again once it is back.

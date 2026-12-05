@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from . import __version__, aio, config, media, memguard, paths, textlang
-from .registry import EngineError, handlers, method, methods
+from .registry import EngineError, failure, handlers, method, methods
 
 log = logging.getLogger("mimvox.server")
 
@@ -88,8 +88,10 @@ class Server:
     def _result(self, rid: Any, result: dict[str, Any]) -> None:
         self._put({"id": rid, "result": result})
 
-    def _error(self, rid: Any, code: str, message: str) -> None:
-        self._put({"id": rid, "error": {"code": code, "message": message}})
+    def _error(self, rid: Any, error: EngineError) -> None:
+        if error.detail:
+            log.warning("request failed: %s (%s)", error.message, error.detail)
+        self._put({"id": rid, "error": error.payload()})
 
     def start_job(self, fn: Callable[[str], Any]) -> str:
         job = f"job-{next(self._job_ids)}"
@@ -107,8 +109,7 @@ class Server:
             if not self._closing:
                 log.info("job %s cancelled", job)
         except Exception as exc:
-            log.exception("job %s crashed", job)
-            self.emit("job.error", {"code": "internal", "message": f"{type(exc).__name__}: {exc}"}, job=job)
+            self.emit("job.error", failure(exc, "The task stopped because of an error."), job=job)
         finally:
             self._jobs.pop(job, None)
             self._cancelled.discard(job)
@@ -153,22 +154,24 @@ class Server:
                 return
             handler = handlers().get(name)
             if handler is None:
-                raise EngineError("not_found", f"unknown method {name!r}")
+                raise EngineError(
+                    "not_found", "The voice engine does not know this request.", f"unknown method {name!r}"
+                )
             if inspect.iscoroutinefunction(handler):
                 result = await handler(self, params)
             else:
                 result = await self.loop.run_in_executor(aio.IO, handler, self, params)
             self._result(rid, result if isinstance(result, dict) else {})
         except EngineError as exc:
-            self._error(rid, exc.code, exc.message)
+            self._error(rid, exc)
         except ValueError as exc:
-            self._error(rid, "bad_request", f"invalid request: {exc}")
+            self._error(rid, EngineError("bad_request", "The request is not valid.", f"invalid request: {exc}"))
         except asyncio.CancelledError:
-            self._error(rid, "cancelled", "the engine is shutting down")
+            self._error(rid, EngineError("cancelled", "The voice engine is shutting down."))
             raise
         except Exception as exc:
             log.error("request failed: %s", traceback.format_exc())
-            self._error(rid, "internal", f"{type(exc).__name__}: {exc}")
+            self._error(rid, EngineError("internal", "Something went wrong.", f"{type(exc).__name__}: {exc}"))
 
     def request_shutdown(self) -> None:
         if not self.stopped.done():
@@ -430,7 +433,7 @@ def _import_cli(args: argparse.Namespace) -> int:
     try:
         result = methods()["voices.import"](_CliContext(data.root), params)  # type: ignore[arg-type]
     except EngineError as exc:
-        sys.stderr.write(json.dumps({"error": {"code": exc.code, "message": exc.message}}) + "\n")
+        sys.stderr.write(json.dumps({"error": exc.payload()}) + "\n")
         return 1
     sys.stdout.write(json.dumps(result, ensure_ascii=False, default=paths.json_default) + "\n")
     return 0

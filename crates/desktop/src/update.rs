@@ -125,7 +125,7 @@ pub fn releases() -> Result<Vec<Release>, String> {
         return Err("GitHub is limiting requests from this network for now. Try again in an hour.".into());
     }
     if !status.is_success() {
-        return Err(format!("GitHub answered {status}."));
+        return Err(format!("GitHub answered HTTP {status}."));
     }
     let list: Vec<ApiRelease> = response.json().map_err(|e| e.to_string())?;
     Ok(listed(list))

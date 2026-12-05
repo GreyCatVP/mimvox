@@ -546,7 +546,7 @@ async def analyze(
     if mode not in MODES:
         raise EngineError("bad_request", f"'cast' must be one of {', '.join(MODES)}")
     if not installed(data_root):
-        raise EngineError("not_ready", "Character voices are not installed: add them in Settings > Components")
+        raise EngineError("not_ready", "Character voices are not installed. Install them in Settings > Modules.")
     pars = [paragraphs(t) for t in chapters]
     passes = [(PROMPTS[0], 0)] + ([(PROMPTS[1], 1)] if mode == "careful" else [])
     plan = [[windows(p, offset) for p in pars] for _, offset in passes]
@@ -595,7 +595,8 @@ async def analyze(
         voices = await _voices(server, pars, cast, narrator, language)
         tick()
     except LlmError as exc:
-        raise EngineError("internal", f"Finding the speakers failed: {exc}") from None
+        log.warning("finding the speakers failed: %s", exc)
+        raise EngineError("internal", "Finding the speakers failed. Try again.", str(exc)) from None
     finally:
         await server.stop()
     counts = Counter(r for ch in chapter_roles for r in ch.values())

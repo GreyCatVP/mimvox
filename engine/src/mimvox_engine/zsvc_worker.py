@@ -98,7 +98,8 @@ def _vram_gb():
 def _need(*parts):
     path = MODELS.joinpath(*parts)
     if not path.is_file():
-        raise kit.OpError("model_missing", f"{path} is missing; run setup")
+        print(f"[zsvc] {path} is missing", file=sys.stderr, flush=True)
+        raise kit.OpError("model_missing", "Native accent is missing a file. Install it again in Settings > Modules.")
     return path
 
 
@@ -136,7 +137,8 @@ def op_load(_req=None):
 
     camp_path = SEED_VC / "campplus_cn_common.bin"
     if not camp_path.is_file():
-        raise kit.OpError("model_missing", f"{camp_path} is missing; run setup")
+        print(f"[zsvc] {camp_path} is missing", file=sys.stderr, flush=True)
+        raise kit.OpError("model_missing", "Native accent is missing a file. Install it again in Settings > Modules.")
     camp = CAMPPlus(feat_dim=80, embedding_size=192)
     camp.load_state_dict(torch.load(camp_path, map_location="cpu"))
     camp.eval().to(dev)
@@ -208,7 +210,7 @@ def _load(path, max_s=None):
 
     x, _ = librosa.load(path, sr=SR, mono=True, duration=max_s)
     if len(x) < SR // 4:
-        raise kit.OpError("bad_request", f"{path} is too short to convert")
+        raise kit.OpError("bad_request", "The recording is too short to convert.")
     return x
 
 

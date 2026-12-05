@@ -213,13 +213,13 @@ def test_plain_text_without_headings_is_one_chapter(tmp_path, import_book):
 def test_bad_requests(tmp_path, import_book):
     with pytest.raises(EngineError, match="absolute"):
         import_book("relative.txt")
-    with pytest.raises(EngineError, match="not found"):
+    with pytest.raises(EngineError, match="not there any more"):
         import_book(tmp_path / "missing.txt")
     (tmp_path / "x.xyz").write_text("text")
-    with pytest.raises(EngineError, match="Unsupported"):
+    with pytest.raises(EngineError, match=r"cannot read \.xyz files"):
         import_book(tmp_path / "x.xyz")
     (tmp_path / "broken.epub").write_bytes(b"not a zip")
-    with pytest.raises(EngineError, match="not a valid ZIP"):
+    with pytest.raises(EngineError, match="damaged or not really this format"):
         import_book(tmp_path / "broken.epub")
     (tmp_path / "empty.txt").write_text("   \n\n  ")
     with pytest.raises(EngineError, match="No readable text"):

@@ -15,6 +15,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import aio, memguard, paths
+from .registry import EngineError
 
 log = logging.getLogger("mimvox.worker")
 
@@ -31,6 +32,12 @@ class WorkerError(Exception):
         self.code = code
         self.message = message
         self.permanent = permanent
+
+    def engine_error(self, message: str) -> EngineError:
+        """Keeps the worker's own sentence where a person can act on it (memory, an unusable clip or text)."""
+        if self.code in ("no_memory", "bad_request"):
+            return EngineError(self.code, self.message)
+        return EngineError("not_found" if self.code == "not_found" else "internal", message, self.message)
 
 
 class WorkerCancelled(Exception):

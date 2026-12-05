@@ -454,7 +454,8 @@ impl EngineClient {
                 self.id,
                 EngineMsg::Response {
                     id,
-                    result: Err(protocol::EngineError::new("internal", format!("engine is not running: {e}"))),
+                    result: Err(protocol::EngineError::new("internal", "The voice engine is not running.")
+                        .with_detail(format!("engine is not running: {e}"))),
                 },
             );
         }
@@ -582,8 +583,10 @@ fn parse_line(line: &str) -> Result<Option<EngineMsg>, ()> {
         return Ok(None);
     }
     let result = if let Some(err) = obj.get("error").filter(|e| !e.is_null()) {
-        Err(serde_json::from_value(err.clone())
-            .unwrap_or_else(|_| protocol::EngineError::new("internal", format!("malformed error from engine: {err}"))))
+        Err(serde_json::from_value(err.clone()).unwrap_or_else(|_| {
+            protocol::EngineError::new("internal", "The voice engine gave an answer Mimvox cannot read.")
+                .with_detail(format!("malformed error from engine: {err}"))
+        }))
     } else {
         Ok(obj.get("result").cloned().unwrap_or(Value::Null))
     };

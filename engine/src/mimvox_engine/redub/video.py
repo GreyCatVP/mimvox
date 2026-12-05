@@ -537,7 +537,7 @@ def mux(
     _, _, encoders, _ = media._ffmpeg_lists()
     choices = [c for c in _CONTAINERS.get(container, _CONTAINERS[FALLBACK_CONTAINER]) if c[0] in encoders]
     if not choices:
-        raise EngineError("not_ready", f"this ffmpeg build has no audio encoder for {container.upper()} video")
+        raise EngineError("not_ready", f"{container.upper()} videos cannot be written on this computer.")
     start = _audio_start(source)
     files, fields = None, {}
     if subs is not None:
@@ -563,4 +563,4 @@ def mux(
         last = media._tail(res.stderr)
         log.warning("mux %s failed (%s): %s", dest.name, last, attempt)
         part.unlink(missing_ok=True)
-    raise EngineError("internal", f"Could not write the video ({last}).")
+    raise EngineError("internal", "The video could not be written.", last)

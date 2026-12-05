@@ -1,0 +1,353 @@
+use crate::engine::protocol::EngineError;
+use serde_json::Value;
+
+pub const NO_MIC: &str = "The microphone could not be opened. Check that it is connected and that Mimvox may use it.";
+pub const NOT_SAVED: &str = "The recording could not be saved. Check that the disk has free space.";
+
+/// The sentence for a code when the engine's own message cannot be shown.
+pub fn for_code(code: &str) -> &'static str {
+    match code {
+        "busy" => "Mimvox is busy with another job. Try again when it has finished.",
+        "not_ready" => "The voice engine is not ready yet. Try again in a moment.",
+        "not_found" => "What you chose is not there any more. Choose it again.",
+        "bad_request" => "This cannot be done with what was chosen. Check it and try again.",
+        "no_memory" => "There is not enough memory for this. Close other programs and try again.",
+        "cancelled" => "It was cancelled.",
+        "paused" => "A training of this voice is paused. Resume it, or discard it to start over.",
+        "bad_response" => "The voice engine gave an answer Mimvox cannot read. Restart Mimvox and try again.",
+        _ => "Something went wrong. Try again.",
+    }
+}
+
+/// What the screen says for an engine error.
+pub fn say(e: &EngineError) -> String {
+    say_or(e, for_code(&e.code))
+}
+
+/// The engine's sentence when it is a plain one, else `fallback` (the screen's own words), except for the codes whose
+/// sentence says what to do.
+pub fn say_or(e: &EngineError, fallback: &str) -> String {
+    plain(&e.code, &e.message, e.detail.as_deref(), fallback)
+}
+
+/// [`say`] for the `{"code","message","detail"?}` of a `*.error` event.
+pub fn say_event(data: &Value, fallback: &str) -> String {
+    let get = |k: &str| data.get(k).and_then(Value::as_str);
+    plain(get("code").unwrap_or("internal"), get("message").unwrap_or(""), get("detail"), fallback)
+}
+
+fn plain(code: &str, message: &str, detail: Option<&str>, fallback: &str) -> String {
+    let message = message.trim();
+    let shown = !message.is_empty() && !technical(message);
+    if detail.is_some() || (!shown && !message.is_empty()) {
+        eprintln!("mimvox: engine error {code}: {message} ({})", detail.unwrap_or(""));
+    }
+    if shown {
+        return super::shell::sentence(message);
+    }
+    match code {
+        "busy" | "not_ready" | "no_memory" | "cancelled" | "paused" | "bad_response" => for_code(code).to_owned(),
+        _ => fallback.to_owned(),
+    }
+}
+
+/// Logs a technical error and returns the sentence for the screen.
+pub fn logged(sentence: &str, error: impl std::fmt::Display) -> String {
+    eprintln!("mimvox: {sentence} {error}");
+    sentence.to_owned()
+}
+
+/// Text a person should not be shown: exception names, stack text, HTTP codes, file paths, code identifiers.
+pub fn technical(text: &str) -> bool {
+    const MARKS: [&str; 10] =
+        ["Error:", "Exception", "Traceback", "errno", "Errno", "HTTP", "urlopen", "exit code", "stderr", "::"];
+    if MARKS.iter().any(|m| text.contains(m)) || text.contains(['_', '{', '}', '<', '\\', '|']) {
+        return true;
+    }
+    let words: Vec<&str> =
+        text.split_whitespace().map(|w| w.trim_matches(|c: char| "()[],;:.!?\"".contains(c))).collect();
+    words.windows(2).any(|p| p[0] == "Error" && status_code(p[1]))
+        || words.iter().any(|w| exception_name(w) || path_like(w) || quoted_name(w))
+}
+
+fn exception_name(w: &str) -> bool {
+    let w = w.trim_matches('\'');
+    w.chars().next().is_some_and(char::is_uppercase)
+        && ["Error", "Exception", "Warning"].iter().any(|end| w.len() > end.len() && w.ends_with(end))
+}
+
+fn path_like(w: &str) -> bool {
+    let w = w.trim_matches('\'');
+    let slashes = w.matches('/').count();
+    let drive = w.len() > 2 && w.as_bytes()[1] == b':' && w.as_bytes()[0].is_ascii_alphabetic();
+    let file_after_slash = w.rsplit_once('/').is_some_and(|(_, name)| name.contains('.'));
+    w.starts_with('/') || w.starts_with("~/") || drive || slashes >= 2 || (slashes == 1 && file_after_slash)
+}
+
+/// `'en'`, `'voice_id'`: a value or parameter as code prints it.
+fn quoted_name(w: &str) -> bool {
+    w.len() > 2
+        && w.starts_with('\'')
+        && w.ends_with('\'')
+        && w[1..w.len() - 1].chars().all(|c| c.is_ascii_alphanumeric() || "-.".contains(c))
+}
+
+fn status_code(w: &str) -> bool {
+    w.len() == 3 && w.starts_with(['4', '5']) && w.chars().all(|c| c.is_ascii_digit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    const CODES: [&str; 11] = [
+        "busy",
+        "not_ready",
+        "not_found",
+        "bad_request",
+        "no_memory",
+        "cancelled",
+        "paused",
+        "bad_response",
+        "internal",
+        "model_missing",
+        "",
+    ];
+
+    #[test]
+    fn technical_text_is_caught() {
+        for text in [
+            "HTTP Error 503: Service Unavailable",
+            "<urlopen error timed out>",
+            "ValueError: bad value",
+            "Training failed: OSError",
+            "no voice model speaks 'en' (available: )",
+            "cannot read /home/someone/.local/share/mimvox/voices/a/voice.json",
+            r"cannot read C:\Users\someone\voice.json",
+            "Traceback (most recent call last)",
+            "[Errno 28] No space left on device",
+            "'voice_id' must be a voice id",
+            "segments must be a list of {start, end, text}",
+            "Training failed in the train step (exit code 1)",
+            "dataset_dir has no part<N> audio files",
+            "Error 404 Not Found",
+        ] {
+            assert!(technical(text), "not caught: {text}");
+        }
+    }
+
+    #[test]
+    fn plain_sentences_pass() {
+        for text in [
+            "This voice has no recording yet. Record or add one first.",
+            "Install it in Settings > Modules.",
+            "Chapter 1/3 is ready.",
+            "The voice's clip and/or its text is missing.",
+            "Mimvox cannot read .xyz files. It reads .txt, .epub, .docx.",
+            "The picture photo.jpg cannot be read.",
+            "The description is longer than 500 characters: make it shorter.",
+            "The book is too long: it has 2,500,000 characters, and at most 2,000,000 can be read.",
+        ] {
+            assert!(!technical(text), "flagged: {text}");
+        }
+    }
+
+    /// What the app shows for each engine error message (as sent, with every `{...}` filled with the worst value it
+    /// could hold), and the app's own error sentences.
+    #[test]
+    fn no_technical_text_reaches_the_screen() {
+        let mut shown: Vec<String> = CODES.iter().map(|c| for_code(c).to_owned()).collect();
+        let messages = engine_messages(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/src/mimvox_engine"));
+        assert!(messages.len() > 300, "found only {} engine messages", messages.len());
+        for (code, message) in &messages {
+            let e = EngineError::new(code, message.clone()).with_detail("ValueError: /tmp/x.wav");
+            shown.push(say(&e));
+            shown.push(say_or(&e, "The result could not be deleted."));
+        }
+        let own = app_sentences(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui"));
+        assert!(own.len() > 50, "found only {} app sentences", own.len());
+        shown.extend(own);
+        for text in shown {
+            assert!(!technical(&text), "the app would show: {text}");
+        }
+    }
+
+    /// Only `bad_request` may carry a program's wording (a parameter name): the app sends valid requests, and the API
+    /// is what reads those.
+    #[test]
+    fn engine_messages_are_plain_where_people_meet_them() {
+        let messages = engine_messages(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/src/mimvox_engine"));
+        let bad: Vec<_> = messages.iter().filter(|(code, m)| code != "bad_request" && technical(m)).collect();
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The text of every danger toast and every fallback given to [`say_or`], [`say_event`] and [`logged`].
+    fn app_sentences(ui: &Path) -> Vec<String> {
+        let mut out = Vec::new();
+        for path in rs_files(ui) {
+            let src = std::fs::read_to_string(&path).unwrap();
+            for (call, arg) in [("toast(", 2), ("say_or(", 1), ("say_event(", 1), ("logged(", 0)] {
+                for args in calls(&src, call) {
+                    let parts = split_args(&args);
+                    if call == "toast(" && parts.get(1).is_none_or(|t| !t.contains("Danger")) {
+                        continue;
+                    }
+                    if let Some(a) = parts.get(arg).filter(|a| a.contains('"')) {
+                        out.push(render(a));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn rs_files(dir: &Path) -> Vec<std::path::PathBuf> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                out.extend(rs_files(&path));
+            } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("errors.rs") {
+                out.push(path);
+            }
+        }
+        out
+    }
+
+    /// `(code, message)` of every `EngineError(...)`, `OpError(...)` and `"message": ...` in the engine, with each
+    /// `{...}` filled in as the worst value it could hold.
+    fn engine_messages(root: &Path) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "py") {
+                    let src = std::fs::read_to_string(&path).unwrap();
+                    for call in ["EngineError(", "OpError(", "SpeechError(", "WorkerError("] {
+                        for args in calls(&src, call) {
+                            let parts = split_args(&args);
+                            if parts.len() >= 2 {
+                                let code = literal(&parts[0]).unwrap_or_else(|| "internal".into());
+                                out.push((code, render(&parts[1])));
+                            }
+                        }
+                    }
+                    for (at, _) in src.match_indices("\"message\": ") {
+                        let rest = &src[at + "\"message\": ".len()..];
+                        let value = split_args(&format!("{})", rest.split(['}', '\n']).next().unwrap_or("")));
+                        if let Some(v) = value.first().filter(|v| v.contains('"')) {
+                            out.push(("internal".into(), render(v)));
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn calls(src: &str, name: &str) -> Vec<String> {
+        src.match_indices(name)
+            .filter(|(at, _)| !src[..*at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+            .filter(|(at, _)| !src[..*at].trim_end().ends_with("class"))
+            .map(|(at, _)| {
+                let rest = &src[at + name.len()..];
+                let (mut depth, mut quote) = (1, None::<char>);
+                let mut end = rest.len();
+                for (i, c) in rest.char_indices() {
+                    match (quote, c) {
+                        (Some(q), _) if c == q && !rest[..i].ends_with('\\') => quote = None,
+                        (Some(_), _) => {}
+                        (None, '"' | '\'') => quote = Some(c),
+                        (None, '(' | '[' | '{') => depth += 1,
+                        (None, ')' | ']' | '}') => {
+                            depth -= 1;
+                            if depth == 0 {
+                                end = i;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                rest[..end].to_owned()
+            })
+            .collect()
+    }
+
+    fn split_args(args: &str) -> Vec<String> {
+        let (mut out, mut cur, mut depth, mut quote) = (Vec::new(), String::new(), 0, None::<char>);
+        for c in args.chars() {
+            match (quote, c) {
+                (Some(q), _) if c == q && !cur.ends_with('\\') => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '(' | '[' | '{') => depth += 1,
+                (None, ')' | ']' | '}') if depth == 0 => break,
+                (None, ')' | ']' | '}') => depth -= 1,
+                (None, ',') if depth == 0 => {
+                    out.push(std::mem::take(&mut cur).trim().to_owned());
+                    continue;
+                }
+                _ => {}
+            }
+            cur.push(c);
+        }
+        if !cur.trim().is_empty() {
+            out.push(cur.trim().to_owned());
+        }
+        out
+    }
+
+    fn literal(arg: &str) -> Option<String> {
+        let a = arg.trim();
+        let q = a.chars().next().filter(|c| *c == '"' || *c == '\'')?;
+        a.strip_prefix(q)?.strip_suffix(q).map(str::to_owned)
+    }
+
+    /// Joins the string literals of an argument; `{name}` becomes a path, an exception or a code value.
+    fn render(arg: &str) -> String {
+        let mut text = String::new();
+        let mut chars = arg.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c != '"' && c != '\'' {
+                continue;
+            }
+            let mut piece = String::new();
+            while let Some(d) = chars.next() {
+                if d == '\\' {
+                    piece.extend(chars.next());
+                } else if d == c {
+                    break;
+                } else {
+                    piece.push(d);
+                }
+            }
+            text.push_str(&piece);
+        }
+        let mut out = String::new();
+        let mut rest = text.as_str();
+        while let Some(open) = rest.find('{') {
+            out.push_str(&rest[..open]);
+            let Some(close) = rest[open..].find('}') else { break };
+            let expr = &rest[open + 1..open + close];
+            out.push_str(match expr {
+                e if e.contains("exc") || e == "e" || e.contains("__name__") || e.contains("tail") => "ValueError: bad",
+                e if ["path", "dest", "folder", "root", "ref", "side", "image", "ds_dir"]
+                    .iter()
+                    .any(|n| e.contains(n)) =>
+                {
+                    "/home/someone/file.wav"
+                }
+                e if e.ends_with("!r") => "'xx'",
+                _ => "3",
+            });
+            rest = &rest[open + close + 1..];
+        }
+        out.push_str(rest);
+        out
+    }
+}

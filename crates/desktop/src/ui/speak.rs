@@ -11,7 +11,7 @@ use super::shell::{self, EngineStatus, VoiceInfo};
 use super::theme::{self, Palette, motion, ty};
 use super::trash;
 use crate::engine::EngineMsg;
-use crate::engine::protocol::{self, EngineEvent, NativeVoice, Quality, TtsChunk, TtsStarted};
+use crate::engine::protocol::{self, EngineError, EngineEvent, NativeVoice, Quality, TtsChunk, TtsStarted};
 use crate::state::{AppState, Screen};
 use rune::{Align, Color, Cx, El, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx, col, el, row, text};
 use serde_json::{Value, json};
@@ -427,15 +427,17 @@ fn estimate_segments(text: &str) -> usize {
     segments
 }
 
-fn friendly_error(code: &str, message: &str) -> String {
-    match code {
-        "not_ready" if !message.is_empty() && !message.contains("loading") => shell::sentence(message),
-        "not_ready" => "The engine is still loading its models. Try again in a moment.".into(),
-        "busy" if message.contains("book") => "A book is being read. Pause it in Book mode to speak other text.".into(),
+fn friendly_error(e: &EngineError) -> String {
+    match e.code.as_str() {
+        "not_ready" if e.message.is_empty() || e.message.contains("loading") => {
+            "The engine is still loading its models. Try again in a moment.".into()
+        }
+        "busy" if e.message.contains("book") => {
+            "A book is being read. Pause it in Book mode to speak other text.".into()
+        }
         "busy" => "The engine is busy with another job. Try again when it finishes.".into(),
-        "not_found" => "That voice could not be found. Pick another one.".into(),
-        _ if message.is_empty() => "Generation failed.".into(),
-        _ => message.to_owned(),
+        "not_found" => super::errors::say_or(e, "That voice could not be found. Pick another one."),
+        _ => super::errors::say_or(e, "Generation failed. Try again."),
     }
 }
 
@@ -464,7 +466,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
             }
             Err(e) => {
-                let text = friendly_error(&e.code, &e.message);
+                let text = friendly_error(e);
                 s.speak.gen_ = Gen::Idle;
                 shell::toast(s, Tone::Danger, text);
             }
@@ -501,7 +503,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             }
             EngineEvent::TtsError { error, .. } => {
                 if error.code != "cancelled" {
-                    let text = friendly_error(&error.code, &error.message);
+                    let text = friendly_error(&error);
                     shell::toast(s, Tone::Danger, text);
                 }
                 s.speak.gen_ = Gen::Idle;
@@ -660,7 +662,7 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
 }
 
 fn spawn(mut cmd: std::process::Command) -> Result<(), String> {
-    cmd.spawn().map(|_| ()).map_err(|e| format!("Could not open it: {e}"))
+    cmd.spawn().map(|_| ()).map_err(|e| super::errors::logged("It could not be opened.", e))
 }
 
 pub fn open_file(path: &Path) -> Result<(), String> {
@@ -1360,10 +1362,7 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
                 "Copies the accent of your own recordings",
             ]
         } else {
-            &[
-                "Needs the zero-shot voice converter (run setup) or a trained voice",
-                "Copies the accent of your own recordings",
-            ]
+            &["Needs Native accent (Settings > Modules) or a trained voice", "Copies the accent of your own recordings"]
         },
         usize::from(!native),
         possible,
@@ -1878,10 +1877,16 @@ pub fn scene_engine_starting(s: &mut AppState) {
 pub fn scene_engine_stopped(s: &mut AppState) {
     s.screen = Screen::Speak;
     s.speak.text = TextEdit::new("Hello there.");
-    s.shell.set_engine(EngineStatus::Stopped {
-        code: Some(1),
-        detail: "CUDA out of memory while loading the speech model.".into(),
-    });
+    s.shell.set_engine(EngineStatus::Stopped { code: Some(1), detail: String::new() });
+}
+
+pub fn scene_error(s: &mut AppState) {
+    scene_typed(s);
+    let e =
+        EngineError::new("bad_request", "No installed voice model speaks Polish. Install one in Settings > Modules.")
+            .with_detail("no voice model speaks 'pl' (available: en, uk)");
+    let text = friendly_error(&e);
+    shell::toast(s, Tone::Danger, text);
 }
 
 pub fn models_missing() -> EngineStatus {
@@ -1920,8 +1925,8 @@ mod text_tests {
 
     #[test]
     fn a_code_without_its_own_text_shows_the_engine_message() {
-        let msg = "not enough memory (RAM) for speech on the processor: it needs a computer with at least 11 GB";
-        assert_eq!(friendly_error("no_memory", msg), msg);
+        let msg = "Not enough memory (RAM) for speech on the processor: it needs a computer with at least 11 GB.";
+        assert_eq!(friendly_error(&EngineError::new("no_memory", msg)), msg);
     }
 
     #[test]

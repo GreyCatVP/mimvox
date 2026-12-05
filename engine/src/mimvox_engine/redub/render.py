@@ -18,7 +18,7 @@ import numpy as np
 
 from .. import aio, backends, media, rvc, tts, zsvc
 from .. import audio_util as au
-from ..backends import SynthParams
+from ..backends import SynthParams, names
 from ..registry import EngineError
 
 log = logging.getLogger("mimvox.redub.render")
@@ -260,7 +260,11 @@ async def respeak(
     the track grows past ``total_s`` when it must. ``stats["lines"]``: each clip's (start, end, text) as placed."""
     backend = backend or backends.for_language(lang)
     if backend is None:
-        raise EngineError("bad_request", f"no voice model speaks {lang!r}")
+        raise EngineError(
+            "bad_request",
+            f"No installed voice model speaks {names.name(lang)}. Install one in Settings > Modules.",
+            f"no voice model speaks {lang!r}",
+        )
     if timing not in TIMINGS:
         raise EngineError("bad_request", f"'timing' must be one of {', '.join(TIMINGS)}")
     keep = timing == "keep"

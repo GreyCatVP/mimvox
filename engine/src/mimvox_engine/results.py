@@ -262,7 +262,7 @@ def playable(data: config.DataDir, path: Any) -> dict[str, str]:
     if not media._inside(real, data.outputs):
         raise EngineError("bad_request", "only results in the outputs folder can be played this way")
     if not real.is_file():
-        raise EngineError("not_found", "the result file is gone")
+        raise EngineError("not_found", "This result is not there any more.")
     cached = _play_cached(data, real)
     if cached:
         return {"path": path, "path_play": cached if cached != real else path}

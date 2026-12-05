@@ -4,8 +4,10 @@ use rune::{El, col, el, row, text};
 use serde_json::{Value, json};
 
 use crate::engine::EngineMsg;
+use crate::engine::protocol::EngineError;
 use crate::state::{AppState, Screen};
 use crate::ui::components::{Button, Tone, icon_el, icons, progress_bar, status_dot};
+use crate::ui::errors;
 use crate::ui::lang;
 use crate::ui::shell::{self, VoiceInfo};
 use crate::ui::theme::{Palette, motion, radius, ty};
@@ -236,14 +238,13 @@ fn outcome(v: &Value) -> Outcome {
     }
 }
 
-fn friendly(code: &str, message: &str) -> String {
-    match code {
-        "busy" if message.contains("generation") => {
+fn friendly(e: &EngineError) -> String {
+    match e.code.as_str() {
+        "busy" if e.message.contains("generation") => {
             "A voice is being generated right now. Add media when it has finished.".into()
         }
         "not_found" => "That voice could not be found.".into(),
-        _ if message.is_empty() => "The media files could not be combined.".into(),
-        _ => message.to_owned(),
+        _ => errors::say_or(e, "The media files could not be combined. Try again."),
     }
 }
 
@@ -259,7 +260,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 Err(e) => {
                     st.phase = Phase::Idle;
-                    st.error = Some(friendly(&e.code, &e.message));
+                    st.error = Some(friendly(e));
                 }
             }
         }
@@ -271,7 +272,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     s.voices.refclip.mark_stale();
                     shell::toast(s, Tone::Neutral, "Combined media removed. The reference clip in use stays.");
                 }
-                Err(e) => shell::toast(s, Tone::Danger, friendly(&e.code, &e.message)),
+                Err(e) => shell::toast(s, Tone::Danger, errors::say_or(e, "The combined media could not be removed.")),
             }
         }
         EngineMsg::Event(ev) if ev.job.is_some() && ev.job == m(s).job => match ev.event.as_str() {
@@ -308,7 +309,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             }
             "voices.media.error" => {
                 let code = ev.data.get("code").and_then(Value::as_str).unwrap_or("internal").to_owned();
-                let message = ev.data.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
+                let text = errors::say_event(&ev.data, "The media files could not be combined. Try again.");
                 let skipped = skipped_list(&ev.data);
                 let st = m(s);
                 st.phase = Phase::Idle;
@@ -318,7 +319,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 if code == "cancelled" {
                     shell::toast(s, Tone::Neutral, "Cancelled. Nothing was changed.");
                 } else {
-                    m(s).error = Some(friendly(&code, &message));
+                    m(s).error = Some(text);
                 }
             }
             _ => {}
@@ -772,7 +773,7 @@ fn scene_done_nomodel(s: &mut AppState) {
     scene_done(s);
     s.voices.refclip.media.remove_music = Some(true);
     if let Some(o) = s.voices.refclip.media.outcome.as_mut() {
-        o.music_reason = Some("the music-removal model is not installed (run setup again)".into());
+        o.music_reason = Some("Music removal is not installed; install it in Settings > Modules".into());
         o.skipped.clear();
     }
 }

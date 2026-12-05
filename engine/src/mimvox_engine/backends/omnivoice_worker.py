@@ -444,7 +444,8 @@ def op_warm(req):
 def op_inspect(req):
     ref = req.get("ref")
     if not ref or not Path(ref).is_file():
-        raise kit.OpError("not_found", f"reference clip not found: {ref}")
+        _log(f"reference clip not found: {ref}")
+        raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
     _check_ram()
     t0 = time.time()
     _reference(ref)
@@ -453,7 +454,8 @@ def op_inspect(req):
         with side.open(encoding="utf-8") as fh:
             cached = json.load(fh)
     except (OSError, ValueError) as exc:
-        raise kit.OpError("internal", f"no sidecar for {ref}: {exc}") from None
+        _log(f"no sidecar for {ref}: {exc}")
+        raise kit.OpError("internal", "The recording of this voice could not be read.") from None
     if not cached.get("language") and req.get("detect", True):
         x, sr = _load_mono(ref)
         cached["language"] = _detect_language(x, sr)
@@ -467,7 +469,8 @@ def op_synth(req):
     if not isinstance(text, str) or not text.strip() or not out or not ref:
         raise kit.OpError("bad_request", "synth needs 'text', 'ref' and 'out'")
     if not Path(ref).is_file():
-        raise kit.OpError("not_found", f"reference clip not found: {ref}")
+        _log(f"reference clip not found: {ref}")
+        raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
     lang = str(req.get("lang") or "").lower() or None
     _check_ram()
     op_load()
@@ -513,7 +516,11 @@ def op_design(req):
         try:
             instruct = _resolve_instruct(instruct)
         except ValueError as exc:
-            raise kit.OpError("bad_request", str(exc)) from None
+            _log(f"description refused: {exc}")
+            raise kit.OpError(
+                "bad_request",
+                "The voice model does not understand this description. Describe the voice in other words.",
+            ) from None
     _check_ram()
     op_load()
     if lang:

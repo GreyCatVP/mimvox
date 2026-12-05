@@ -104,7 +104,10 @@ pub fn bind_error(addr: SocketAddr, e: &io::Error) -> String {
         io::ErrorKind::AddrInUse => format!("Port {port} is already in use by another program."),
         io::ErrorKind::PermissionDenied => format!("No permission to use port {port}."),
         io::ErrorKind::AddrNotAvailable => format!("The address {} is not available on this computer.", addr.ip()),
-        _ => format!("Cannot listen on {addr}: {e}."),
+        _ => {
+            eprintln!("mimvox: cannot listen on {addr}: {e}");
+            format!("Port {port} cannot be used on this computer. Choose another port.")
+        }
     }
 }
 

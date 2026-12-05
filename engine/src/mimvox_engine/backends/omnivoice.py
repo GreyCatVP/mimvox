@@ -282,13 +282,12 @@ class OmniVoiceBackend(TtsBackend):
         try:
             return await self._client.call(op, params, **self.limits())
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "generation cancelled") from exc
+            raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
             self._forget_on_refusal(exc)
-            code = exc.code if exc.code in ("bad_request", "not_found", "no_memory") else "internal"
-            raise EngineError(code, f"OmniVoice: {exc.message}") from exc
+            raise exc.engine_error("OmniVoice could not make the speech.") from exc
         except WorkerDied as exc:
-            raise EngineError("internal", f"the OmniVoice worker stopped: {exc}") from exc
+            raise EngineError("internal", "OmniVoice stopped while making the speech.", str(exc)) from exc
 
     async def design(self, text: str, lang: str, description: str, out_path: str | Path) -> str:
         lang = (lang or "").lower()
@@ -350,12 +349,14 @@ class OmniVoiceBackend(TtsBackend):
                 "warm", {"ref": ref, **({"ref_text": reference_text} if reference_text else {})}, **self.limits()
             )
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "warm-up cancelled") from exc
+            raise EngineError("cancelled", "Preparing the voice was cancelled.") from exc
         except WorkerError as exc:
             self._forget_on_refusal(exc)
-            raise EngineError("no_memory" if exc.code == "no_memory" else "internal", f"OmniVoice: {exc}") from exc
+            if exc.code == "no_memory":
+                raise EngineError("no_memory", exc.message) from exc
+            raise EngineError("internal", "OmniVoice could not prepare the voice.", exc.message) from exc
         except WorkerDied as exc:
-            raise EngineError("internal", f"OmniVoice: {exc}") from exc
+            raise EngineError("internal", "OmniVoice stopped while preparing the voice.", str(exc)) from exc
         self._mark_warm(ref)
 
     async def inspect(self, reference: str, detect: bool = True) -> str | None:

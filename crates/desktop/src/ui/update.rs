@@ -128,7 +128,7 @@ fn start_install(s: &mut AppState, version: String) {
                 s.update.found = Some(found);
                 s.update.phase = Phase::Ready;
             }
-            Err(e) => s.update.phase = Phase::Failed(e),
+            Err(e) => s.update.phase = Phase::Failed(plain(e)),
         });
     });
 }
@@ -164,6 +164,15 @@ fn close_dialog(s: &mut AppState) {
     s.update.dialog = false;
 }
 
+/// Update errors come from the network and the installer; only their own plain sentences reach the screen.
+fn plain(e: String) -> String {
+    if super::errors::technical(&e) || !e.ends_with('.') {
+        super::errors::logged("Check the internet connection and try again.", e)
+    } else {
+        e
+    }
+}
+
 fn load_list(s: &mut AppState) {
     if s.shell.scripted() || matches!(s.update.list, List::Loading) {
         return;
@@ -174,7 +183,7 @@ fn load_list(s: &mut AppState) {
         events::post(move |s| {
             s.update.list = match result {
                 Ok(list) => List::Loaded(list),
-                Err(e) => List::Failed(e),
+                Err(e) => List::Failed(plain(e)),
             }
         });
     });
@@ -205,7 +214,7 @@ fn check_now(s: &mut AppState) {
                     s.update.checked =
                         Some((Tone::Success, format!("You have the newest version, {}.", env!("CARGO_PKG_VERSION"))));
                 }
-                Err(e) => s.update.checked = Some((Tone::Danger, format!("Could not check for updates: {e}"))),
+                Err(e) => s.update.checked = Some((Tone::Danger, format!("Could not check for updates. {}", plain(e)))),
             }
         });
     });
@@ -653,7 +662,7 @@ fn version_list(s: &AppState, p: Palette, chosen: Option<&str>) -> El {
         List::Failed(e) => {
             list = list
                 .child(
-                    text(format!("The versions could not be loaded: {e}"))
+                    text(format!("The versions could not be loaded. {e}"))
                         .font(ty::CAPTION)
                         .color(p.text_dim)
                         .wrap()
@@ -812,7 +821,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
         }
         (Phase::Failed(e), true) => {
             return foot
-                .child(kit::notice(&p, Tone::Danger, &format!("Mimvox {v} could not be downloaded: {e}")))
+                .child(kit::notice(&p, Tone::Danger, &format!("Mimvox {v} could not be downloaded. {e}")))
                 .child(
                     row().w_full().justify_end().child(
                         Button::new("Try again")

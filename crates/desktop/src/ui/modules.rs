@@ -84,7 +84,11 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             );
             shell::restart_engine(s);
         }
-        Err(e) => shell::toast(s, Tone::Danger, e.message.clone()),
+        Err(e) => shell::toast(
+            s,
+            Tone::Danger,
+            super::errors::say_or(e, &format!("{label} could not be changed. Try again.")),
+        ),
     }
 }
 

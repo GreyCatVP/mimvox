@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from .. import aio, media, speech
+from ..backends import names
 from ..registry import EngineError
 from . import langs
 
@@ -112,12 +113,11 @@ async def translate(
     if src is None:
         raise EngineError(
             "bad_request",
-            f"Translation from the language {source_language!r} is not supported "
-            "(the translation model does not know it).",
+            f"Translation from {names.name(source_language)} is not supported.",
         )
     tgt = langs.nllb_code(target_language)
     if tgt is None:
-        raise EngineError("bad_request", f"Translation to the language {target_language!r} is not supported.")
+        raise EngineError("bad_request", f"Translation to {names.name(target_language)} is not supported.")
     t0 = time.time()
     gaps = [max(0.0, float(b["start"]) - float(a["end"])) for a, b in itertools.pairwise(segments)]
     try:
@@ -126,7 +126,11 @@ async def translate(
         raise exc.engine_error() from exc
     out = [str(t) for t in res["texts"]]
     if len(out) != len(segments):
-        raise EngineError("internal", "the translation returned a different number of segments")
+        raise EngineError(
+            "internal",
+            "The translation came back incomplete. Try again.",
+            "the translation returned a different number of segments",
+        )
     if res.get("untranslated"):
         log.warning(
             "segment(s) %s came back empty from the translation model: the source text is kept", res["untranslated"]

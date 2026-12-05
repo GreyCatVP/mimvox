@@ -272,7 +272,7 @@ pub fn request(s: &mut AppState, method: &str, params: Value) -> Option<u64> {
         Ok(id) => Some(id),
         Err(_) => {
             s.engine = None;
-            s.shell.engine = EngineStatus::Stopped { code: None, detail: "The engine connection failed.".into() };
+            s.shell.engine = EngineStatus::Stopped { code: None, detail: "The connection to it broke.".into() };
             None
         }
     }
@@ -309,6 +309,7 @@ pub fn audio_unavailable(s: &AppState) -> String {
 }
 
 pub const NOT_INSTALLED: &str = "The speech engine is not installed yet.";
+const RETRY: &str = "Press Retry to start it again.";
 
 pub fn restart_engine(s: &mut AppState) {
     if let Some(old) = super::api::detach(s) {
@@ -322,7 +323,8 @@ pub fn restart_engine(s: &mut AppState) {
     let cfg = match guard(EngineConfig::discover) {
         Ok(Ok(cfg)) => cfg,
         Ok(Err(e)) => {
-            s.shell.engine = EngineStatus::Unavailable { reason: format!("{e:#}") };
+            let reason = super::errors::logged("Part of Mimvox is missing, so the voice engine cannot start.", e);
+            s.shell.engine = EngineStatus::Unavailable { reason };
             return;
         }
         Err(_) => {
@@ -335,7 +337,15 @@ pub fn restart_engine(s: &mut AppState) {
     let sink = super::api::engine_sink(s);
     match guard(|| EngineClient::spawn(&cfg, sink)) {
         Ok(Ok(c)) => super::api::attach(s, c),
-        Ok(Err(e)) => s.shell.engine = EngineStatus::Stopped { code: None, detail: format!("{e:#}") },
+        Ok(Err(e)) => {
+            let detail = if format!("{e:#}").contains("already running") {
+                "Another Mimvox is using the same data folder. Close it first."
+            } else {
+                "It could not start."
+            };
+            s.shell.engine =
+                EngineStatus::Stopped { code: None, detail: super::errors::logged(detail, format!("{e:#}")) };
+        }
         Err(_) => s.shell.engine = EngineStatus::Unavailable { reason: "This build has no engine client yet.".into() },
     }
 }
@@ -353,7 +363,12 @@ fn start_audio(s: &mut AppState) {
     }
     match guard(|| Player::new(Some(super::playbar::sink()))) {
         Ok(Ok(p)) => s.player = Some(p),
-        Ok(Err(e)) => s.shell.audio_error = Some(format!("No audio output: {e}")),
+        Ok(Err(e)) => {
+            s.shell.audio_error = Some(super::errors::logged(
+                "No audio output is available. Check the sound device in the system settings.",
+                e,
+            ))
+        }
         Err(_) => s.shell.audio_error = Some("Audio is not available in this build.".into()),
     }
 }
@@ -562,8 +577,11 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             s.engine = None;
             reset_warm(s);
             let tail: Vec<&str> = stderr_tail.lines().rev().take(3).collect();
-            let detail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-            s.shell.engine = EngineStatus::Stopped { code: *code, detail };
+            eprintln!(
+                "mimvox: the engine stopped ({code:?}): {}",
+                tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
+            );
+            s.shell.engine = EngineStatus::Stopped { code: *code, detail: String::new() };
             toast(s, Tone::Danger, "The voice engine stopped");
         }
         _ => {}
@@ -1096,7 +1114,7 @@ fn engine_help(
             let summary = if no_memory {
                 "Speech cannot run on this computer: it has too little memory (RAM) for the speech model on the processor."
             } else if missing {
-                "Some models are not installed: run setup again."
+                "Some models are not installed. Install them in Settings > Modules."
             } else if any("paused") && finding {
                 "Book is finding who speaks: the speech models are paused so it has the GPU. They come back when it ends."
             } else if any("paused") {
@@ -1123,21 +1141,17 @@ fn engine_help(
             facts.push(format!("Voice conversion: {conversion}"));
             (t, facts)
         }
-        EngineStatus::Stopped { code, detail } => {
-            let mut t = match code {
-                Some(c) => format!("The engine stopped (exit code {c})."),
-                None => "The engine stopped.".to_owned(),
-            };
-            let last = detail.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
-            if !last.is_empty() {
-                t.push_str(&format!("\n{last}"));
+        EngineStatus::Stopped { detail, .. } => {
+            let mut t = "The voice engine stopped.".to_owned();
+            if !detail.is_empty() {
+                t.push_str(&format!(" {detail}"));
             }
-            (t, vec!["Details are in logs/engine.log in the data folder.".to_owned()])
+            (t, vec![RETRY.to_owned()])
         }
         EngineStatus::Unavailable { reason } if reason == NOT_INSTALLED => {
             (format!("{NOT_INSTALLED} Run setup on the start screen."), Vec::new())
         }
-        EngineStatus::Unavailable { reason } => (format!("The engine cannot run: {reason}"), Vec::new()),
+        EngineStatus::Unavailable { reason } => (reason.clone(), Vec::new()),
     }
 }
 
@@ -1275,13 +1289,9 @@ fn voice_menu(s: &AppState, p: Palette) -> El {
 fn engine_banner(s: &AppState, p: Palette) -> Option<El> {
     let (title, detail) = match &s.shell.engine {
         EngineStatus::Stopped { .. } if super::setuprun::running(s) => return None,
-        EngineStatus::Stopped { code, detail } => (
+        EngineStatus::Stopped { detail, .. } => (
             "The voice engine stopped".to_owned(),
-            if detail.is_empty() {
-                code.map(|c| format!("Exit code {c}.")).unwrap_or_default()
-            } else {
-                detail.clone()
-            },
+            if detail.is_empty() { RETRY.to_owned() } else { format!("{detail} {RETRY}") },
         ),
         EngineStatus::Unavailable { reason }
             if reason == NOT_INSTALLED || s.screen == Screen::Onboarding || super::setuprun::running(s) =>

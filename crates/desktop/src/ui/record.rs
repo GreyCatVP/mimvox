@@ -7,6 +7,7 @@ mod widgets;
 
 pub use pick::over_dialog;
 
+use super::errors;
 use super::events::{self, Latest};
 use super::shell;
 use super::theme;
@@ -582,7 +583,7 @@ impl RecordState {
                     clipped: false,
                 });
             }
-            Err(e) => self.notice = Some((format!("Cannot open the microphone: {e}"), widgets::Tone::Danger)),
+            Err(e) => self.notice = Some((errors::logged(errors::NO_MIC, e), widgets::Tone::Danger)),
         }
     }
 
@@ -612,7 +613,7 @@ impl RecordState {
                     self.set_take_failed(part, "The engine is not running");
                 }
             }
-            Err(e) => self.set_take_failed(part, &format!("Could not save the recording: {e}")),
+            Err(e) => self.set_take_failed(part, &errors::logged(errors::NOT_SAVED, e)),
         }
     }
 
@@ -788,7 +789,9 @@ impl RecordState {
                 self.presets = Load::Ready(list);
                 self.presets_lang.clone_from(&self.presets_asked);
             }
-            (Pending::Presets, Err(e)) => self.presets = Load::Failed(e.message.clone()),
+            (Pending::Presets, Err(e)) => {
+                self.presets = Load::Failed(errors::say_or(e, "The texts to read aloud could not be loaded."))
+            }
             (Pending::FilesCreate { paths, name }, r) => {
                 self.creating_voice = false;
                 match r.as_ref().ok().and_then(|v| v.pointer("/voice/id")).and_then(Value::as_str) {
@@ -800,9 +803,11 @@ impl RecordState {
                         self.files_combine(id.to_owned(), name, &paths);
                     }
                     None => {
-                        let why =
-                            r.as_ref().err().map_or_else(|| "no voice came back".to_owned(), |e| e.message.clone());
-                        self.files.stage = FilesStage::Failed { message: format!("Could not create the voice: {why}") };
+                        let message = r.as_ref().err().map_or_else(
+                            || "The voice could not be made. Try again.".to_owned(),
+                            |e| errors::say_or(e, "The voice could not be made. Try again."),
+                        );
+                        self.files.stage = FilesStage::Failed { message };
                     }
                 }
             }
@@ -839,8 +844,9 @@ impl RecordState {
                 }
             }
             (Pending::FilesCombine { .. }, Err(e)) => {
-                self.files.stage =
-                    FilesStage::Failed { message: format!("These files could not be used: {}", e.message) };
+                self.files.stage = FilesStage::Failed {
+                    message: errors::say_or(e, "These files could not be used. Try other files."),
+                };
             }
             (Pending::FilesAdd { name, mut notes }, Ok(v)) => {
                 let sum = parse_summary(v.get("summary").unwrap_or(v));
@@ -853,8 +859,7 @@ impl RecordState {
                 }
             }
             (Pending::FilesAdd { .. }, Err(e)) => {
-                self.files.stage =
-                    FilesStage::Failed { message: format!("The recording could not be saved: {}", e.message) };
+                self.files.stage = FilesStage::Failed { message: errors::say_or(e, errors::NOT_SAVED) };
             }
             (Pending::Analyze, Ok(v)) => {
                 self.analyzing = false;
@@ -873,7 +878,7 @@ impl RecordState {
             }
             (Pending::Analyze, Err(e)) => {
                 self.analyzing = false;
-                self.analyze_error = Some(e.message.clone());
+                self.analyze_error = Some(errors::say_or(e, "The text could not be checked. Try again."));
             }
             (Pending::CreateVoice, r) => {
                 self.creating_voice = false;
@@ -885,19 +890,25 @@ impl RecordState {
                         self.refresh_summary();
                     }
                     Err(e) => {
-                        self.notice = Some((format!("Cannot create a voice: {}", e.message), widgets::Tone::Danger))
+                        let text = errors::say_or(e, "The voice could not be made. Try again.");
+                        self.notice = Some((text, widgets::Tone::Danger))
                     }
                 }
             }
             (Pending::Check { part, path }, Ok(v)) => self.on_check(part, path, v),
-            (Pending::Check { part, .. }, Err(e)) => self.set_take_failed(part, &e.message),
+            (Pending::Check { part, .. }, Err(e)) => {
+                self.set_take_failed(part, &errors::say_or(e, "The recording could not be checked. Record it again."))
+            }
             (Pending::Add { part, dest }, Ok(v)) => self.on_added(part, dest, v),
-            (Pending::Add { part, .. }, Err(e)) => self.set_take_failed(part, &e.message),
+            (Pending::Add { part, .. }, Err(e)) => self.set_take_failed(part, &errors::say_or(e, errors::NOT_SAVED)),
             (Pending::Combine { part }, r) => {
                 self.importing = false;
                 match r {
                     Ok(v) => self.on_combined(part, v),
-                    Err(e) => self.notice = Some((format!("Could not combine the files: {}", e.message), Tone::Danger)),
+                    Err(e) => {
+                        let text = errors::say_or(e, "The files could not be combined. Try other files.");
+                        self.notice = Some((text, Tone::Danger))
+                    }
                 }
             }
             (Pending::Summary, Ok(v)) => {

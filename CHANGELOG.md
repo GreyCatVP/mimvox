@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Errors are plain sentences:** the app no longer shows exception names, HTTP codes, file paths or tool output,
+  only what failed and what to do (try again, choose another file, install a part in Settings > Modules). The details
+  go to the log, and the HTTP API and MCP send them in a new `detail` field next to the message.
 * **An optional part that fails to install no longer costs the whole app:** setup finishes without it and the app
   opens and speaks. The app names each part that did not install, with the reason, and Retry installs just that part.
   Setup still stops when the speech engine, Whisper or every chosen voice-cloning model fails.

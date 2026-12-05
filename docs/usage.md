@@ -646,7 +646,7 @@ memos. One noisy source makes a metallic clone, so the app combines many files a
 5. When done it reports, for example, *"12 files combined · 7:32 · reference set: 11.4 s from file 3"* and
    *"Background music removed from 9 of 12 files."*, with a play button for the new reference and a list of skipped
    files with the reason. If the music could not be removed it says why, for example *"Background music not removed:
-   the music-removal model is not installed (run setup again)."*: the files are then used as they are.
+   Music removal is not installed; install it in Settings > Modules."*: the files are then used as they are.
 
 ![A reference made from media files](screenshots/usage-voices-media.png)
 

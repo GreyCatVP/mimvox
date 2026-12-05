@@ -36,7 +36,7 @@ def _voice_dir(ctx: Any, params: dict[str, Any]) -> Path:
         raise EngineError("bad_request", "Missing or invalid 'voice_id'.")
     vdir = Path(ctx.data_dir) / "voices" / vid
     if not vdir.is_dir():
-        raise EngineError("not_found", f"Voice not found: {vid}")
+        raise EngineError("not_found", "This voice is not there any more.", f"Voice not found: {vid}")
     return vdir
 
 
@@ -221,7 +221,7 @@ def cut_media(vdir: str | Path, start_s: float, end_s: float) -> tuple[np.ndarra
         sr = int(sf.info(path).samplerate)
         y, _ = sf.read(path, start=int(start_s * sr), stop=int(end_s * sr), dtype="float32", always_2d=False)
     except (OSError, RuntimeError):
-        raise EngineError("not_found", "this voice has no combined media (reference_media.wav)") from None
+        raise EngineError("not_found", "This voice has no media yet. Add media files first.") from None
     if y.ndim > 1:
         y = y.mean(axis=1)
     return _fade(np.ascontiguousarray(y, dtype=np.float32), sr), sr

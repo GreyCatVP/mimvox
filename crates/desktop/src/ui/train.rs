@@ -8,12 +8,12 @@ use crate::engine::EngineMsg;
 use crate::engine::protocol::PausedTraining;
 use crate::state::{AppState, Screen};
 use crate::ui::components::{Tone, icon_el, icons};
-use crate::ui::shell;
 use crate::ui::theme::{self, Palette, radius, ty};
 use crate::ui::voices::{
     self,
     kit::{self, BtnKind},
 };
+use crate::ui::{errors, shell};
 
 const EPOCH_MIN: u32 = 25;
 const EPOCH_MAX: u32 = 1000;
@@ -396,7 +396,10 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                         s.train.summary = Some((voice, sum));
                     }
                 }
-                (Tag::Summary(_), Err(e)) => s.train.summary_error = Some(e.message.clone()),
+                (Tag::Summary(_), Err(e)) => {
+                    s.train.summary_error =
+                        Some(errors::say_or(e, "The recordings of this voice could not be checked."))
+                }
                 (Tag::Start | Tag::Resume, Ok(v)) => {
                     s.train.job = v.get("job").and_then(Value::as_str).map(str::to_string);
                     if s.train.phase == Phase::Starting {
@@ -413,7 +416,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     let text = match e.code.as_str() {
                         "busy" => "The engine is busy with another job. Try again in a moment.".to_string(),
                         "not_ready" => "The speech models are still loading. Try again in a moment.".to_string(),
-                        _ => e.message.clone(),
+                        _ => errors::say_or(e, "Training could not start. Try again."),
                     };
                     finish_run(&mut s.train, Phase::Failed(text));
                     shell::refresh_voices(s);
@@ -423,9 +426,9 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     s.train.pausing = false;
                     if s.train.close == CloseDialog::Pausing {
                         s.train.close = CloseDialog::Ask;
-                        s.train.close_note = Some(e.message.clone());
+                        s.train.close_note = Some(errors::say_or(e, "Training could not be paused. Try again."));
                     } else {
-                        s.train.note = Some(e.message.clone());
+                        s.train.note = Some(errors::say_or(e, "Training could not be paused. Try again."));
                     }
                 }
                 (Tag::Discard, Ok(_)) => {
@@ -433,9 +436,13 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     shell::refresh_voices(s);
                     refresh_summary(s);
                 }
-                (Tag::Discard, Err(e)) => s.train.note = Some(format!("Could not discard it: {}", e.message)),
+                (Tag::Discard, Err(e)) => {
+                    s.train.note = Some(errors::say_or(e, "The paused training could not be discarded. Try again."))
+                }
                 (Tag::Cancel, Ok(_)) => {}
-                (Tag::Cancel, Err(e)) => s.train.note = Some(format!("Could not cancel: {}", e.message)),
+                (Tag::Cancel, Err(e)) => {
+                    s.train.note = Some(errors::say_or(e, "Training could not be cancelled. Try again."))
+                }
             }
         }
         EngineMsg::Event(ev) if ev.event.starts_with("train.") => {
@@ -504,8 +511,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 "train.error" => {
                     let code = ev.data.get("code").and_then(Value::as_str).unwrap_or("");
-                    let message =
-                        ev.data.get("message").and_then(Value::as_str).unwrap_or("Training failed.").to_string();
+                    let message = errors::say_event(&ev.data, "Training stopped because of an error.");
                     t.close = CloseDialog::Hidden;
                     if code == "cancelled" {
                         finish_run(t, Phase::Idle);
@@ -1219,7 +1225,7 @@ fn scene_done(s: &mut AppState) {
 fn scene_error(s: &mut AppState) {
     base(s);
     s.train.phase =
-        Phase::Failed("CUDA out of memory while training. Close other programs that use the GPU and try again.".into());
+        Phase::Failed("Training ran out of memory. Close other programs that use the GPU and try again.".into());
 }
 
 fn paused_at(s: &mut AppState, epoch: u32, interrupted: bool) {

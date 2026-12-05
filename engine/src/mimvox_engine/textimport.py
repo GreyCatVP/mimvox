@@ -1133,7 +1133,7 @@ def _read_member(zf: zipfile.ZipFile, name: str) -> bytes:
     info = zf.getinfo(name)
     if info.file_size > MAX_MEMBER:
         raise EngineError(
-            "bad_request", f"The file is too large to read ({name} unpacks to {info.file_size // (1024 * 1024)} MB)."
+            "bad_request", f"The file is too large to read (it unpacks to {info.file_size // (1024 * 1024)} MB).", name
         )
     return zf.read(info)
 
@@ -1400,7 +1400,7 @@ def _epub_book(path: str) -> _Book:
             rootfile = next((n for n in zf.namelist() if n.lower().endswith(".opf")), "")
         opf_data = get(rootfile) if rootfile else None
         if not opf_data:
-            raise EngineError("bad_request", "This EPUB is damaged: its package file (OPF) is missing.")
+            raise EngineError("bad_request", "This EPUB is damaged.")
         opf = _xml(opf_data)
         base = posixpath.dirname(rootfile)
         book.title = _text_of(_find(opf, "metadata", "title"))
@@ -1509,7 +1509,7 @@ def _docx_book(path: str) -> _Book:
     with zipfile.ZipFile(path) as zf:
         names = _zip_names(zf)
         if "word/document.xml" not in names:
-            raise EngineError("bad_request", "This is not a Word document (word/document.xml is missing).")
+            raise EngineError("bad_request", "This is not a Word document.")
         doc = _xml(_read_member(zf, names["word/document.xml"]))
         styles: dict[str, tuple[str, int | None, str]] = {}
         if "word/styles.xml" in names:
@@ -1640,7 +1640,7 @@ def _odt_book(path: str) -> _Book:
     with zipfile.ZipFile(path) as zf:
         names = _zip_names(zf)
         if "content.xml" not in names:
-            raise EngineError("bad_request", "This is not an OpenDocument text file (content.xml is missing).")
+            raise EngineError("bad_request", "This is not an OpenDocument text file.")
         content = _xml(_read_member(zf, names["content.xml"]))
         if "meta.xml" in names:
             meta_xml = _xml(_read_member(zf, names["meta.xml"]))
@@ -1919,7 +1919,7 @@ class _RtfState:
 
 def _rtf_book(data: bytes) -> _Book:
     if not data.lstrip().startswith(b"{\\rtf"):
-        raise EngineError("bad_request", "This is not an RTF file (it does not start with {\\rtf).")
+        raise EngineError("bad_request", "This is not an RTF file.")
     src = data.decode("latin-1")
     book = _Book()
     default_cp = "cp1252"
@@ -2156,8 +2156,8 @@ def _pdf_book(path: str) -> _Book:
     except ImportError as e:
         raise EngineError(
             "not_ready",
-            "Reading PDF files needs the pypdf package, which is not installed in the "
-            "engine environment. Run setup again to install it.",
+            "PDF files cannot be read here: a part of Mimvox is missing. Reinstall Mimvox to add it.",
+            "the pypdf package is not installed in the engine environment",
         ) from e
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     book = _Book()
@@ -2390,15 +2390,15 @@ def _format_of(path: str) -> str:
     return Path(low).suffix
 
 
-def _bad_file(label: str, what: str) -> EngineError:
-    return EngineError("bad_request", f"This {label} file could not be read: {what}.")
+def _bad_file(label: str, what: str, detail: str | None = None) -> EngineError:
+    return EngineError("bad_request", f"This {label} file could not be read: {what}.", detail)
 
 
 def extract(path: str) -> dict[str, Any]:
     ext = _format_of(path)
     if ext not in SUPPORTED:
-        kind = f"'{ext}'" if ext else "(a file without an extension)"
-        raise EngineError("bad_request", f"Unsupported file type {kind}. Supported: {', '.join(SUPPORTED)}.")
+        kind = f"{ext} files" if ext else "files without an extension"
+        raise EngineError("bad_request", f"Mimvox cannot read {kind}. It reads {', '.join(SUPPORTED)}.")
     fmt, label = _FORMAT[ext], SUPPORTED[ext]
     file = Path(path)
     stem = file.name[: -len(ext)] if ext else file.name
@@ -2433,16 +2433,19 @@ def extract(path: str) -> dict[str, Any]:
     except EngineError:
         raise
     except zipfile.BadZipFile as e:
-        raise _bad_file(label, "it is damaged or not really this format (not a valid ZIP archive)") from e
+        raise _bad_file(label, "it is damaged or not really this format") from e
     except ET.ParseError as e:
-        raise _bad_file(label, f"its XML is damaged ({e})") from e
+        raise _bad_file(label, "it is damaged", str(e)) from e
     except (MemoryError, RecursionError) as e:
         raise _bad_file(label, "it is too large or too deeply nested") from e
     except OSError as e:
-        raise EngineError("bad_request", f"The file could not be opened: {e.strerror or e}.") from e
+        log.warning("text.import cannot open %s: %s", path, e)
+        raise EngineError(
+            "bad_request", "The file could not be opened. Check that it is still there and try again.", str(e)
+        ) from e
     except Exception as e:
         log.warning("text.import failed for %s", path, exc_info=True)
-        raise _bad_file(label, f"{type(e).__name__}: {e}") from e
+        raise _bad_file(label, "it is damaged or in a form Mimvox does not know", f"{type(e).__name__}: {e}") from e
     title, chapters = _finish(book, fallback)
     if not chapters:
         raise EngineError("bad_request", "No readable text was found in this file.")
@@ -2495,7 +2498,7 @@ def text_import(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not given.is_absolute():
         raise EngineError("bad_request", "'path' must be an absolute path")
     if not given.exists():
-        raise EngineError("bad_request", f"File not found: {path}")
+        raise EngineError("bad_request", "The file is not there any more. Choose it again.", f"not found: {path}")
     if given.is_dir():
         raise EngineError("bad_request", "This is a folder; choose a text file.")
     raw = params.get("language")

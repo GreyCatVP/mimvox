@@ -81,6 +81,6 @@ async def components_set(ctx, params):  # noqa: ANN001, ANN201 - registry handle
 
         left = {b.name for b in backends.selectable()} & set(SPEECH_MODELS) - names
         if not left:
-            raise EngineError("bad_request", "at least one voice-cloning model has to stay on")
+            raise EngineError("bad_request", "At least one voice-cloning model has to stay on.")
     await aio.run_io(_save, ctx.data_dir, names)
     return {"off": [c for c in OPTIONAL if c in names], "restart": True}

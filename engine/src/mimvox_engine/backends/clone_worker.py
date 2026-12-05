@@ -109,7 +109,8 @@ def run(name, inp, out, args, load, speak, release=None, design=None):
         if not isinstance(text, str) or not text.strip() or not out_path or not ref:
             raise kit.OpError("bad_request", "synth needs 'text', 'ref' and 'out'")
         if not Path(ref).is_file():
-            raise kit.OpError("not_found", f"reference clip not found: {ref}")
+            log(f"reference clip not found: {ref}")
+            raise kit.OpError("not_found", "The recording of this voice is missing. Record or add it again.")
         op_load()
         lang = str(req.get("lang") or "en").lower()
         Path(out_path).absolute().parent.mkdir(parents=True, exist_ok=True)

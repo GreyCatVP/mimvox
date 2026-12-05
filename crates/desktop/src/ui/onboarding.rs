@@ -621,15 +621,9 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
         ShellEngine::Idle | ShellEngine::Starting { .. } if o.runtime_present => {
             card = card.child(text("Starting the engine...").font(ty::CAPTION).color(p.text_faint));
         }
-        ShellEngine::Stopped { code, detail } => {
-            let last = detail.lines().last().unwrap_or("").trim();
-            let why = match code {
-                Some(c) if !last.is_empty() => format!("exit code {c}: {last}"),
-                Some(c) => format!("exit code {c}"),
-                None if !last.is_empty() => last.to_string(),
-                None => "no details".to_string(),
-            };
-            card = card.child(kit::notice(p, Tone::Danger, &format!("The engine stopped: {why}")));
+        ShellEngine::Stopped { detail, .. } => {
+            let text = format!("The voice engine stopped. {detail}");
+            card = card.child(kit::notice(p, Tone::Danger, text.trim_end()));
         }
         ShellEngine::Unavailable { reason } if reason != super::shell::NOT_INSTALLED => {
             card = card.child(kit::notice(p, Tone::Warning, reason));
@@ -768,10 +762,7 @@ fn scene_cpu_warning(s: &mut AppState) {
 fn scene_engine_stopped(s: &mut AppState) {
     scene_ready_gpu(s);
     s.onboarding.device = None;
-    s.shell.set_engine(ShellEngine::Stopped {
-        code: Some(1),
-        detail: "ModuleNotFoundError: No module named 'torch'".into(),
-    });
+    s.shell.set_engine(ShellEngine::Stopped { code: Some(1), detail: "It could not start.".into() });
 }
 
 pub fn scenes() -> &'static [super::Scene] {

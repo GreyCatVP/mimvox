@@ -30,7 +30,8 @@ from .. import (
     zsvc,
 )
 from .. import audio_util as au
-from ..registry import Context, EngineError, method
+from ..backends import names
+from ..registry import Context, EngineError, failure, method
 from . import langs, render, subtitles, transcribe, video
 
 log = logging.getLogger("mimvox.redub")
@@ -45,7 +46,7 @@ def _path(params: dict[str, Any]) -> Path:
         raise EngineError("bad_request", "'path' must be a file path")
     path = Path(p).absolute()
     if not path.is_file():
-        raise EngineError("not_found", f"file not found: {path}")
+        raise EngineError("not_found", "The file is not there any more. Choose it again.", f"file not found: {path}")
     return path
 
 
@@ -61,7 +62,9 @@ def _num(params: dict[str, Any], key: str, default: float, lo: float, hi: float)
 def _models_not_loading() -> None:
     st = tts.models_status()
     if "loading" in st.values() or "paused" in st.values():
-        raise EngineError("not_ready", "the models are loading, or the GPU is in use by a training; try again soon")
+        raise EngineError(
+            "not_ready", "The models are loading, or a training is using the graphics card. Try again soon."
+        )
 
 
 def _reg_job(
@@ -80,15 +83,11 @@ def _reg_job(
                 await speech.yield_gpu()
             await fn(job, finish)
         except (asyncio.CancelledError, transcribe.Cancelled):
-            finish(error_event, {"code": "cancelled", "message": "cancelled"})
-        except EngineError as exc:
-            finish(error_event, {"code": exc.code, "message": exc.message})
+            finish(error_event, {"code": "cancelled", "message": "Redub was cancelled."})
         except speech.SpeechError as exc:
-            err = exc.engine_error()
-            finish(error_event, {"code": err.code, "message": err.message})
+            finish(error_event, exc.engine_error().payload())
         except Exception as exc:
-            log.exception("redub job %s failed", job)
-            finish(error_event, {"code": "internal", "message": f"{type(exc).__name__}: {exc}"})
+            finish(error_event, failure(exc, "Redub stopped because of an error."))
         finally:
             tts.release_job(job)
 
@@ -171,15 +170,21 @@ def _translator(params: dict[str, Any]) -> str | None:
 def _check_speech_ready(data: config.DataDir, translate: bool) -> None:
     _models_not_loading()
     if importlib.util.find_spec("whisper") is None:
-        raise EngineError("not_ready", "openai-whisper is not installed in the engine environment")
+        raise EngineError(
+            "not_ready", "Speech recognition is missing. Reinstall Mimvox to add it.", "openai-whisper is not installed"
+        )
     if translate:
         models = data.root / "runtime" / "models"
         if not langs.installed_translators(models):
             folder = models / langs.NLLB_DIR_NAME
-            raise EngineError("not_ready", f"The translation model is not installed ({folder}). {_MODE_NOTE}")
+            raise EngineError("not_ready", f"The translation model is not installed. {_MODE_NOTE}", str(folder))
         for mod in ("transformers", "sentencepiece"):
             if importlib.util.find_spec(mod) is None:
-                raise EngineError("not_ready", f"'{mod}' is not installed in the engine environment (translation)")
+                raise EngineError(
+                    "not_ready",
+                    "Translation is missing a part. Install Translation again in Settings > Modules.",
+                    f"'{mod}' is not installed in the engine environment (translation)",
+                )
 
 
 @method("redub.prepare")
@@ -213,27 +218,27 @@ async def _prepare(ctx: Context, data: config.DataDir, path: Path, separate: boo
         # The speech model may still be loading at engine start: do not compete with it.
         await tts.wait_settled(180.0)
         if "paused" in tts.models_status().values():
-            ctx.emit("redub.prepared", {"ok": False, "message": "the GPU is in use by a training"})
+            ctx.emit("redub.prepared", {"ok": False, "message": "The graphics card is in use by a training."})
             return
         if separate:
             try:
                 stems = await video.separate(ctx, data, path, background=True)
                 out.update(separated=True, separation_s=stems.total_s, separation_device=stems.device)
             except speech.Cancelled:
-                out.update(separated=False, separation_note="the separation gave way to a GPU job")
+                out.update(separated=False, separation_note="The separation gave way to another job.")
             except speech.SpeechError as exc:
                 log.warning("preload separation failed: %s", exc.message)
-                out.update(separated=False, separation_note=exc.message)
+                out.update(separated=False, separation_note=exc.engine_error().message)
         if warm:
             res = await speech.get(ctx.runtime, data.root).prepare()
             out.update(device=res.get("device"), model=res.get("model"))
         out["elapsed_s"] = round(time.time() - t0, 2)
         ctx.emit("redub.prepared", out)
     except speech.Cancelled:
-        ctx.emit("redub.prepared", {**out, "ok": False, "message": "the preload gave way to a GPU job"})
+        ctx.emit("redub.prepared", {**out, "ok": False, "message": "Preparing gave way to another job."})
     except Exception as exc:
         log.warning("prepare failed: %s", exc)
-        ctx.emit("redub.prepared", {**out, "ok": False, "message": f"{type(exc).__name__}: {exc}"})
+        ctx.emit("redub.prepared", {**out, "ok": False, **failure(exc, "Redub could not prepare its models.")})
     finally:
         if warm:
             _PREPARING[0] = False
@@ -299,7 +304,7 @@ def _segments(params: dict[str, Any], mode: str = "respeak") -> list[dict[str, A
         heard = [w for w in s.get("words") or [] if isinstance(w, list | tuple) and len(w) == 3]
         out.append({"start": start, "end": end, "text": text, "words": heard})
     if not out:
-        raise EngineError("bad_request", "all segments are empty")
+        raise EngineError("bad_request", "Every line is empty.")
     out.sort(key=lambda s: s["start"])
     return out
 
@@ -333,9 +338,7 @@ def _speak_language(params: dict[str, Any], segs: list[dict[str, Any]]) -> str:
         spoken = ", ".join(sorted(backends.languages()))
         raise EngineError(
             "bad_request",
-            f"The voice cannot speak {name} yet (it speaks {spoken}). Translate the "
-            "text first: transcribe with translate_to (or use redub.dub), then render "
-            "with translated: true and target_language.",
+            f"The voice cannot speak {name} yet (it speaks {spoken}). Translate the text first with Translate & dub.",
         )
     return code
 
@@ -344,8 +347,8 @@ _STATS = ("timing", "stretched", "overrun", "pushed", "drift_s", "max_push_s")
 
 
 _NO_SEPARATOR = (
-    "The music-removal model is not installed (run setup again), so the background could not be kept: "
-    "the result has the new voice only."
+    "The background could not be kept, so the result has the new voice only. To keep it, install Music removal in "
+    "Settings > Modules."
 )
 
 
@@ -380,7 +383,7 @@ async def _stems(
         )
     except speech.SpeechError as exc:
         log.warning("separation failed: %s", exc.message)
-        return None, f"The background could not be separated ({exc.message}): the result has the new voice only."
+        return None, "The background could not be separated, so the result has the new voice only."
     emit.stage("separate", 100)
     return stems, None
 
@@ -542,13 +545,17 @@ class _Voice:
             return tts.named_model(self.model, lang)
         backend = backends.for_language(lang)
         if backend is None:
-            raise EngineError("bad_request", f"no voice model speaks {lang!r}")
+            raise EngineError(
+                "bad_request",
+                f"No installed voice model speaks {names.name(lang)}. Install one in Settings > Modules.",
+                f"no voice model speaks {lang!r}",
+            )
         return backend
 
     def respeak_worker(self, lang: str = "en") -> rvc.RvcWorker | None:
         st = tts.models_status()
         if not self.ref.is_file():
-            raise EngineError("not_found", "this voice has no recording yet (reference.wav is missing)")
+            raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
         backend = self.backend(lang)
         try:
             tts.check_backend_ready(backend)
@@ -556,12 +563,12 @@ class _Voice:
             if exc.code == "no_memory":
                 raise
             raise EngineError(
-                "not_ready", "the speech model is not ready (loading, or the GPU is in use by a training)"
+                "not_ready", "The speech model is loading, or a training is using the graphics card. Try again soon."
             ) from None
         if self.trained and self.index_rate > 0:
             worker = rvc.get(self.ctx.runtime)
             if worker is None or st["rvc"] != "ready":
-                raise EngineError("not_ready", "the voice-conversion model is not ready")
+                raise EngineError("not_ready", "The trained voice is still loading. Try again in a moment.")
             return worker
         return None
 
@@ -740,13 +747,13 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
         if not trained:
             raise EngineError(
                 "bad_request",
-                "This voice has no trained voice-conversion model, so a file cannot be "
-                'converted to it. Train the voice first, or use mode "respeak".',
+                "This voice is not trained, so a file cannot be converted to it. Train the voice first, or use "
+                "Translate & dub.",
             )
         worker = rvc.get(ctx.runtime)
         if worker is None or st["rvc"] != "ready":
             raise EngineError(
-                "not_ready", "the voice-conversion model is not ready (loading, or the GPU is in use by a training)"
+                "not_ready", "The trained voice is loading, or a training is using the graphics card. Try again soon."
             )
     else:
         worker = voice.respeak_worker(lang)

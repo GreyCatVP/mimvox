@@ -196,7 +196,9 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     shell::toast(s, Tone::Success, "Voice imported.");
                 }
                 Ok(None) => s.voiceimport.error = Some("The engine did not return the new voice.".into()),
-                Err(e) => s.voiceimport.error = Some(e.message.clone()),
+                Err(e) => {
+                    s.voiceimport.error = Some(super::errors::say_or(e, "The voice could not be imported. Try again."))
+                }
             }
         }
         _ => {}

@@ -454,9 +454,9 @@ def mt_candidates(want):
         order.insert(0, want)
     have = [n for n in order if mt_installed(n)]
     if not have:
+        log(f"no translation model in {mt_folder('nllb-600m')}")
         raise OpError(
-            "model_missing",
-            f"the translation model is not installed (nothing in {mt_folder('nllb-600m')}); run setup to download it",
+            "model_missing", "The translation model is not installed. Install Translation in Settings > Modules."
         )
     return have
 
@@ -748,9 +748,9 @@ def ensure_sep(allow_cuda, force_cpu=False):
         return slot
     unload(SEP)
     if not SEP_PATH.is_file():
+        log(f"{SEP_PATH} is missing")
         raise OpError(
-            "model_missing",
-            f"the music-removal model is not installed ({SEP_PATH} is missing); run setup again to download it",
+            "model_missing", "The music-removal model is not installed. Install Music removal in Settings > Modules."
         )
     torch = _torch()
     from torchaudio.models import hdemucs_high

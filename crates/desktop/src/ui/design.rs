@@ -548,7 +548,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             if s.design.deleting.take().is_some()
                 && let Err(e) = result
             {
-                s.design.error = Some(e.message.clone());
+                s.design.error = Some(super::errors::say_or(e, "The take could not be deleted."));
             }
             if let Ok(v) = result {
                 let takes = v.get("takes").and_then(Value::as_array);
@@ -571,7 +571,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 Ok(None) => s.design.error = Some("The engine did not return the take.".into()),
                 Err(e) if e.code == "cancelled" => {}
-                Err(e) => s.design.error = Some(e.message.clone()),
+                Err(e) => s.design.error = Some(super::errors::say_or(e, "The voice could not be made. Try again.")),
             }
         }
         EngineMsg::Response { id, result } if s.design.saving == Some(*id) => {
@@ -588,7 +588,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     shell::toast(s, Tone::Success, "Voice saved. Pick it in Speak or Redub.");
                 }
                 Ok(None) => s.design.error = Some("The engine did not return the new voice.".into()),
-                Err(e) => s.design.error = Some(e.message.clone()),
+                Err(e) => s.design.error = Some(super::errors::say_or(e, "The voice could not be saved. Try again.")),
             }
         }
         _ => {}
@@ -1183,7 +1183,7 @@ fn scene_wrong_text(s: &mut AppState) {
 
 fn scene_error(s: &mut AppState) {
     scene_voxcpm(s);
-    s.design.error = Some("VoxCPM2 does not speak Ukrainian ('uk')".into());
+    s.design.error = Some("VoxCPM2 does not speak Ukrainian. Choose another model.".into());
 }
 
 fn scene_not_installed(s: &mut AppState) {

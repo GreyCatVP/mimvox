@@ -53,7 +53,7 @@ def sound(tmp_path):
     [
         ({}, "subtitles needs 'segments'"),
         ({"segments": []}, "subtitles needs 'segments'"),
-        ({"segments": [{"start": 0, "end": 1, "text": "  "}]}, "all segments are empty"),
+        ({"segments": [{"start": 0, "end": 1, "text": "  "}]}, "Every line is empty"),
         ({"segments": [{"start": 1, "end": 0.5, "text": "Back."}]}, "start <= end"),
         ({"segments": LINES, "subtitle_position": "middle"}, "'subtitle_position'"),
         ({"segments": LINES, "language": "not a code"}, "'language'"),
@@ -85,7 +85,7 @@ def photos(tmp_path):
         ([{"path": "a.png", "start": 0}, {"path": "b.png"}], "bad_request", "give every image a start, or none"),
         ([{"path": "a.png", "start": 1}, {"path": "b.png", "start": 2}], "bad_request", "the first image must start"),
         ([{"path": "a.png", "start": 0}, {"path": "b.png", "start": 0}], "bad_request", "image 2 must start after"),
-        ([{"path": "a.png"}, {"path": "gone.png"}], "not_found", "image not found"),
+        ([{"path": "a.png"}, {"path": "gone.png"}], "not_found", "A picture is not there any more"),
     ],
 )
 def test_bad_images(tmp_path, sound, photos, images, code, message):

@@ -1625,12 +1625,7 @@ fn chapter_playing(s: &AppState, index: u32) -> bool {
 }
 
 fn friendly(e: &protocol::EngineError) -> String {
-    match e.code.as_str() {
-        "not_ready" => format!("The engine is not ready: {}.", e.message),
-        "busy" => format!("The engine is busy: {}.", e.message),
-        _ if e.message.is_empty() => "Something went wrong.".into(),
-        _ => e.message.clone(),
-    }
+    super::errors::say(e)
 }
 
 pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
@@ -1960,15 +1955,14 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
                     c.found = Some(found);
                     searched(c);
                 }
-                Err(e) => c.error = Some(e.to_string()),
+                Err(e) => c.error = Some(super::errors::logged("The speakers found could not be read. Try again.", e)),
             }
         }
         "book.cast_error" if cast_event(s, data) => {
             let c = &mut s.book.cast;
             (c.req, c.job, c.cancelling) = (None, None, false);
             if data.get("code").and_then(Value::as_str) != Some("cancelled") {
-                c.error =
-                    Some(data.get("message").and_then(Value::as_str).unwrap_or("Something went wrong.").to_owned());
+                c.error = Some(super::errors::say_event(data, "Finding the speakers failed. Try again."));
             }
         }
         "book.chapter" if shown => {
@@ -2023,7 +2017,8 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
         "book.error" => {
             if shown {
                 let code = data.get("code").and_then(Value::as_str).unwrap_or("internal").to_owned();
-                let message = data.get("message").and_then(Value::as_str).unwrap_or("").to_owned();
+                let text =
+                    super::errors::say_event(data, "The book stopped because of an error. Resume it to try again.");
                 let p = s.book.project.as_mut().expect("shown");
                 p.job = None;
                 if code == "cancelled" {
@@ -2031,8 +2026,8 @@ fn on_event(s: &mut AppState, name: &str, data: &Value) {
                     reset_partial(p);
                 } else {
                     p.status = "error".into();
-                    p.error = Some(protocol::EngineError::new(&code, message.clone()));
-                    shell::toast(s, Tone::Danger, format!("The book stopped: {message}"));
+                    p.error = Some(protocol::EngineError::new(&code, text.clone()));
+                    shell::toast(s, Tone::Danger, text);
                 }
             }
             s.book.stopping = None;

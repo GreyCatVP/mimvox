@@ -36,9 +36,9 @@ def _voice_files(vdir: Path, voice_json: bytes) -> list[str]:
         size = vdir.joinpath(*name.split("/")).stat().st_size
         total += size
         if size > (MAX_JSON if name.endswith(".json") else MAX_MEMBER) or total > MAX_TOTAL:
-            raise EngineError("bad_request", f"{name} is too large for a voice bundle ({size} bytes)")
+            raise EngineError("bad_request", _TOO_LARGE, f"{name} is too large for a voice bundle ({size} bytes)")
     if len(voice_json) > MAX_JSON:
-        raise EngineError("bad_request", "voice.json is too large for a voice bundle")
+        raise EngineError("bad_request", _TOO_LARGE, "voice.json is too large for a voice bundle")
     return sorted(names)
 
 
@@ -65,6 +65,9 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+_TOO_LARGE = "This voice is too large to save as one file."
+
+
 def export_voice(data: config.DataDir, voice_id: str, dest: Any) -> dict[str, Any]:
     if dest not in (None, "") and (not isinstance(dest, str) or not Path(dest).is_absolute()):
         raise EngineError("bad_request", "'dest' must be an absolute file path")
@@ -75,7 +78,7 @@ def export_voice(data: config.DataDir, voice_id: str, dest: Any) -> dict[str, An
     vdir = data.voice(voice_id)
     names = _voice_files(vdir, voice_json)
     if "reference.wav" not in names:
-        raise EngineError("bad_request", f"voice {voice_id!r} has no reference clip yet")
+        raise EngineError("bad_request", "This voice has no recording yet, so there is nothing to save.")
     out_dir = Path(dest).parent if dest else data.tmp / "export"
     out_dir.mkdir(parents=True, exist_ok=True)
     part = out_dir / f".{uuid.uuid4().hex}.part"
@@ -116,8 +119,8 @@ def export_voice(data: config.DataDir, voice_id: str, dest: Any) -> dict[str, An
     return {"path": path, "sha256": digest, "bytes": path.stat().st_size, "files": files, "engine": __version__}
 
 
-def _bad(message: str) -> EngineError:
-    return EngineError("bad_request", f"not a usable voice bundle: {message}")
+def _bad(detail: str, message: str = "This file is not a Mimvox voice, or it is damaged.") -> EngineError:
+    return EngineError("bad_request", message, f"not a usable voice bundle: {detail}")
 
 
 def _safe_name(name: str) -> bool:
@@ -155,7 +158,10 @@ def _read_manifest(zf: zipfile.ZipFile, members: dict[str, zipfile.ZipInfo]) -> 
         raise _bad("manifest.json is not a Mimvox voice manifest")
     version = manifest.get("version")
     if not isinstance(version, int) or version > VERSION:
-        raise _bad(f"bundle format version {version!r} is newer than this engine reads ({VERSION})")
+        raise _bad(
+            f"bundle format version {version!r} is newer than this engine reads ({VERSION})",
+            "This voice was saved by a newer Mimvox. Update Mimvox to open it.",
+        )
     files = manifest.get("files")
     if not isinstance(files, list) or not all(
         isinstance(f, dict)
