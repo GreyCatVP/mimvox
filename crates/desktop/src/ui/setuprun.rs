@@ -620,20 +620,12 @@ fn size(gb: f32) -> String {
     if gb < 1.0 { format!("{:.0} MB", gb * 1000.0) } else { format!("{gb:.1} GB") }
 }
 
-/// The running step's bytes against its size, then the last log line unless it is a download counter.
+/// The running step's bytes against its size, as setup measures them; the tools' own output stays in the log.
 pub fn status_line(s: &AppState) -> String {
-    let line = last_line(s).unwrap_or("");
-    let counter = line.contains("% ·") || line.trim_end().ends_with('%');
-    let written = current(s).and_then(|st| st.written.filter(|w| *w >= 0.001).map(|w| (w, st.gb.max(w))));
-    match written {
-        Some((w, of)) if counter || line.is_empty() => format!("Downloaded {} of about {}", size(w), size(of)),
-        Some((w, of)) => format!("{} of about {} · {line}", size(w), size(of)),
-        None => line.to_owned(),
-    }
-}
-
-pub fn last_line(s: &AppState) -> Option<&str> {
-    s.setup.log.iter().rev().map(String::as_str).find(|l| !l.trim().is_empty())
+    current(s)
+        .and_then(|st| st.written.filter(|w| *w >= 0.001).map(|w| (w, st.gb.max(w))))
+        .map(|(w, of)| format!("Downloaded {} of about {}", size(w), size(of)))
+        .unwrap_or_default()
 }
 
 pub fn panel(s: &AppState, p: Palette) -> El {
@@ -719,11 +711,11 @@ pub fn scene_running(s: &mut AppState) {
             id: (*id).into(),
             label: (*label).into(),
             done: if state == StepState::Running { 0.41 } else { 0.0 },
-            state,
             kind: None,
-            gb: 1.0,
+            gb: if state == StepState::Running { 3.3 } else { 1.0 },
             work: true,
-            written: None,
+            written: (state == StepState::Running).then_some(1.35),
+            state,
         })
         .collect();
     s.setup.log = [
@@ -1146,13 +1138,29 @@ mod tests {
         );
         feed(&mut s, serde_json::json!({"event": "step", "id": "holos_models", "state": "run"}));
         on_line(&mut s, "Fetching 3 files:   0%|          | 0/3 [00:00<?, ?it/s]".into());
-        assert_eq!(status_line(&s), "Fetching 3 files: 0% · 0/3");
+        assert_eq!(status_line(&s), "");
         feed(&mut s, serde_json::json!({"event": "progress", "id": "holos_models", "done": 0.46, "gb": 0.412}));
         assert_eq!(status_line(&s), "Downloaded 412 MB of about 900 MB");
-        on_line(&mut s, "Ukrainian speech: downloading Stanza's Ukrainian models (about 0.2 GB)...".into());
+    }
+
+    #[test]
+    fn a_line_from_the_tools_output_never_reaches_the_status_line() {
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        feed(
+            &mut s,
+            serde_json::json!({"event": "plan", "steps": [{"id": "omnivoice", "label": "OmniVoice: model", "gb": 3.3}]}),
+        );
+        feed(&mut s, serde_json::json!({"event": "step", "id": "omnivoice", "state": "run"}));
+        feed(&mut s, serde_json::json!({"event": "progress", "id": "omnivoice", "done": 0.36, "gb": 1.2}));
+        on_line(
+            &mut s,
+            "Hint: A new version of huggingface_hub (2.6.0) is available! You are using version 2.5.0.".into(),
+        );
+        assert_eq!(status_line(&s), "Downloaded 1.2 GB of about 3.3 GB");
         assert_eq!(
-            status_line(&s),
-            "412 MB of about 900 MB · Ukrainian speech: downloading Stanza's Ukrainian models (about 0.2 GB)..."
+            s.setup.log.back().map(String::as_str),
+            Some("Hint: A new version of huggingface_hub (2.6.0) is available! You are using version 2.5.0.")
         );
     }
 

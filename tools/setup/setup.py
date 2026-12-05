@@ -1091,6 +1091,7 @@ class Setup:
         env.setdefault("GIT_TERMINAL_PROMPT", "0")
         env.setdefault("GCM_INTERACTIVE", "never")
         env.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        env.setdefault("HF_HUB_DISABLE_UPDATE_CHECK", "1")
         env.setdefault("PYTHONUTF8", "1")
         env.setdefault("PYTHONIOENCODING", "utf-8")
         # Temporary files on the install drive, not /tmp: /tmp is often a small RAM disk with a per-user quota (Arch,
