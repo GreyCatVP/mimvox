@@ -1,0 +1,2 @@
+[alias]
+release-check = "run --quiet --package mimvox-release-check --"

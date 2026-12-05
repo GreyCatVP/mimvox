@@ -2527,6 +2527,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mimvox-release-check"
+version = "0.9.2"
+dependencies = [
+ "anyhow",
+ "clap",
+ "dirs 6.0.0",
+ "serde",
+ "serde_json",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "mimvox-server"
 version = "0.9.2"
 dependencies = [
