@@ -11,7 +11,7 @@ set UV_VERSION=0.12.18
 cd /d "%~dp0"
 where uv >nul 2>&1 && goto run
 echo [setup] Installing uv %UV_VERSION%...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://astral.sh/uv/%UV_VERSION%/install.ps1 | iex" || exit /b 1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$u = 'https://astral.sh/uv/%UV_VERSION%/install.ps1'; foreach ($w in 2, 8, 30, 0) { try { $s = Invoke-RestMethod $u; break } catch { $c = [int]$_.Exception.Response.StatusCode; if (-not $w -or $c -in 401, 403, 404) { throw }; Write-Host ('[setup] ' + $_ + '; trying again in ' + $w + ' s...'); Start-Sleep $w } }; Invoke-Expression $s" || exit /b 1
 rem Where the installer put it: the first of its candidates, in its own order, that holds uv.exe.
 set "UV_BIN="
 if defined UV_INSTALL_DIR if exist "%UV_INSTALL_DIR%\uv.exe" set "UV_BIN=%UV_INSTALL_DIR%"

@@ -5,15 +5,21 @@ looks for at runtime, see crates/desktop/Packager.toml)."""
 from __future__ import annotations
 
 import argparse
+import email.utils
 import hashlib
+import http.client
 import io
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -39,9 +45,50 @@ IGNORE = shutil.ignore_patterns(
 )
 
 
+# Seconds to wait before the second, third and fourth attempt of a download.
+RETRY_WAITS = (2.0, 8.0, 30.0)
+RETRY_AFTER_MAX = 300.0
+
+
+def retry_wait(error: Exception, attempt: int) -> float | None:
+    """How long to wait before trying again after ``error``; ``None`` when trying again cannot help."""
+    if isinstance(error, urllib.error.HTTPError):
+        if error.code not in (408, 429) and error.code < 500:
+            return None
+        after = (error.headers.get("Retry-After") or "").strip() if error.headers else ""
+        if after.isdigit():
+            return min(float(after), RETRY_AFTER_MAX)
+        try:
+            when = email.utils.parsedate_to_datetime(after)
+        except (TypeError, ValueError):
+            return RETRY_WAITS[attempt]
+        when = when if when.tzinfo else when.replace(tzinfo=UTC)
+        return min(max((when - datetime.now(UTC)).total_seconds(), 0.0), RETRY_AFTER_MAX)
+    if isinstance(error, urllib.error.URLError) and isinstance(error.reason, ssl.SSLCertVerificationError):
+        return None
+    if isinstance(error, (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError)):
+        return RETRY_WAITS[attempt]
+    return None
+
+
 def fetch(url: str) -> bytes:
-    with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310 - a fixed https URL
-        return response.read()
+    """Tried again after a temporary network failure (HTTP 5xx or 429, a dropped connection, a timeout)."""
+    attempt = 0
+    while True:
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310 - a fixed https URL
+                return response.read()
+        except (OSError, http.client.HTTPException) as error:
+            wait = retry_wait(error, attempt) if attempt < len(RETRY_WAITS) else None
+            if wait is None:
+                raise
+            attempt += 1
+            print(
+                f"[stage] {url}: {error}; trying again in {wait:.0f} s "
+                f"(attempt {attempt + 1} of {len(RETRY_WAITS) + 1})",
+                flush=True,
+            )
+            time.sleep(wait)
 
 
 def uv_binary(target: str) -> bytes:
