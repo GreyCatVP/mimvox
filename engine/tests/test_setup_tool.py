@@ -623,6 +623,7 @@ def run_steps(tmp_path, monkeypatch):
     monkeypatch.setattr(setup, "location_file", lambda plat: tmp_path / "config" / "location.toml")
     monkeypatch.setattr(setup, "GUI", True)
     s = make(tmp_path / "data")
+    s.gpu = setup.Gpu("cuda", "GeForce RTX 4070", 12.0, "nvidia")  # runs every part: these tests are about failures
     monkeypatch.setattr(setup, "build_setup", lambda args: s)
     monkeypatch.setattr(setup.Setup, "detect", lambda self: None)
     monkeypatch.setattr(setup.Setup, "confirm", lambda self: None)
@@ -737,6 +738,7 @@ def test_a_full_disk_is_told_whatever_failed():
 def test_too_little_space_before_the_steps_tells_the_app_why(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(setup, "GUI", True)
     s = make(tmp_path / "data")
+    s.gpu = setup.Gpu("cuda", "GeForce RTX 4070", 12.0, "nvidia")  # runs every part: these tests are about failures
     monkeypatch.setattr(setup, "build_setup", lambda args: s)
     monkeypatch.setattr(setup.Setup, "detect", lambda self: None)
     monkeypatch.setattr(setup.Setup, "free_gb", lambda self: 3.0)
@@ -769,3 +771,14 @@ def test_a_first_install_from_the_app_leaves_out_what_this_computer_cannot_run(t
     s.detect()
     s.resolve_components(setup.parse_args(["--components", "speech,omnivoice,cast"]))
     assert {"omnivoice", "cast"} <= s.components and s.left_out == {}
+
+
+def test_parts_left_out_for_this_computer_are_reported_and_setup_succeeds(run_steps, capsys, monkeypatch):
+    s, run = run_steps
+    s.gpu = setup.Gpu("cuda", "GeForce GTX 1650", 4.0, "nvidia")
+    monkeypatch.setattr(setup.Setup, "ram_gb", lambda self: 8.0)
+    assert run("omnivoice,chatterbox,cast", set()) == 0
+    done = done_event(capsys.readouterr().out)
+    assert done["ok"] is True
+    assert sorted((m["id"], m["kind"]) for m in done["missing"]) == [("cast", "hardware"), ("omnivoice", "hardware")]
+    assert 'components = ["speech", "chatterbox"]' in s.runtime_toml.read_text(encoding="utf-8")
