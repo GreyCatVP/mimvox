@@ -131,6 +131,22 @@ jobs:
         run: |
           awk -v v="## $VERSION" '$0 == v {on = 1; next} on && /^## / {exit} on {print}' CHANGELOG.md > notes.md
           if [ ! -s notes.md ]; then echo "See CHANGELOG.md." > notes.md; fi
+          link() {
+            f="$(cd out && ls $2 2>/dev/null | head -n1)"
+            if [ -n "$f" ]; then echo "[$1](https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/$f)"; else echo "-"; fi
+          }
+          {
+            echo "## Downloads"
+            echo
+            echo "| Windows | Linux | macOS |"
+            echo "| :---: | :---: | :---: |"
+            echo "| $(link setup.exe '*_x64-setup.exe') | $(link .AppImage '*_x86_64.AppImage') · $(link .deb '*_amd64.deb') | $(link .dmg '*_aarch64.dmg') |"
+            echo "| x64 | x64; .deb for Debian and Ubuntu | Apple Silicon |"
+            echo
+            echo "## What's new"
+            echo
+            cat notes.md
+          } > release.md
           cd out
           if [ -f Mimvox.app.tar.gz ]; then
             mv Mimvox.app.tar.gz "Mimvox_${VERSION}_aarch64.app.tar.gz"
@@ -169,5 +185,5 @@ jobs:
             gh release upload "$GITHUB_REF_NAME" out/* --clobber
           else
             # A full release, not a pre-release: the updater reads releases/latest, which skips pre-releases.
-            gh release create "$GITHUB_REF_NAME" out/* --latest --title "$GITHUB_REF_NAME" --notes-file notes.md
+            gh release create "$GITHUB_REF_NAME" out/* --latest --title "$GITHUB_REF_NAME" --notes-file release.md
           fi
