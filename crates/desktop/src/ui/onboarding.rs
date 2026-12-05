@@ -748,6 +748,12 @@ fn scene_missing_retry_failed(s: &mut AppState) {
     s.setup.missing = vec![("training".into(), "server".into()), ("cast".into(), "disk".into())];
 }
 
+fn scene_setup_stopped(s: &mut AppState) {
+    base(s);
+    s.onboarding.setup_started = true;
+    s.setup.phase = super::setuprun::Phase::Error(super::setuprun::stopped_message(None));
+}
+
 fn scene_ready_gpu(s: &mut AppState) {
     base(s);
     s.onboarding.runtime_present = true;
@@ -777,6 +783,7 @@ pub fn scenes() -> &'static [super::Scene] {
         ("onboarding-setup-missing", scene_setup_missing_part),
         ("setup-missing-banner", scene_missing_banner),
         ("setup-missing-retry-failed", scene_missing_retry_failed),
+        ("setup-stopped", scene_setup_stopped),
         ("onboarding-ready", scene_ready_gpu),
         ("onboarding-cpu", scene_cpu_warning),
         ("onboarding-stopped", scene_engine_stopped),

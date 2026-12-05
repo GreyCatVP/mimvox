@@ -732,3 +732,16 @@ def test_a_failed_step_is_told_in_plain_words(error, kind):
 
 def test_a_full_disk_is_told_whatever_failed():
     assert setup.failure_kind(setup.SetupError("uv pip install failed (exit 1)."), free_gb=0.2) == "disk"
+
+
+def test_too_little_space_before_the_steps_tells_the_app_why(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(setup, "GUI", True)
+    s = make(tmp_path / "data")
+    monkeypatch.setattr(setup, "build_setup", lambda args: s)
+    monkeypatch.setattr(setup.Setup, "detect", lambda self: None)
+    monkeypatch.setattr(setup.Setup, "free_gb", lambda self: 3.0)
+    with pytest.raises(SystemExit):
+        setup.main(["--gui", "--components", "omnivoice"])
+    out = capsys.readouterr().out
+    assert '@@mimvox {"event": "stopped", "kind": "disk"}' in out
+    assert not s.runtime_toml.exists()

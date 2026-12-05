@@ -1455,7 +1455,8 @@ class Setup:
             else:
                 raise SetupError(
                     f"Only {free:.0f} GB free in {self.data_dir}; at least {needed} GB are needed. "
-                    f"Free up space, choose another place with --data-dir, or pass --force."
+                    f"Free up space, choose another place with --data-dir, or pass --force.",
+                    kind="disk",
                 )
         return not existing
 
@@ -1468,7 +1469,7 @@ class Setup:
                 self.announce()
             except SetupError as error:
                 if not interactive:
-                    raise SystemExit(f"[setup] {error}") from None
+                    raise SystemExit(f"[setup] {error}") from error
                 say(f"{error}")
                 answer = "n"
             else:
@@ -3325,17 +3326,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     if args.move_to:
         return run_move(args)
+
+    def stopped(error: BaseException) -> int:
+        say(f"Failed: {error}")
+        event(event="stopped", kind=failure_kind(error, float("inf")))
+        return 1
+
     try:
         setup = build_setup(args)
     except SetupError as error:
-        say(f"Failed: {error}")
-        return 1
+        return stopped(error)
     setup.detect()
     try:
         setup.resolve_components(args)
     except SetupError as error:
-        say(f"Failed: {error}")
-        return 1
+        return stopped(error)
 
     if args.quick_check:
         problems = setup.quick_check()
@@ -3359,7 +3364,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         return 0
 
-    setup.confirm()
+    try:
+        setup.confirm()
+    except SystemExit as stop:
+        event(event="stopped", kind=failure_kind(stop.__cause__ or stop, float("inf")))
+        raise
     # This process's own temporary files (downloaded archives) go there too.
     tempfile.tempdir = str(setup.temp_dir())
     failed: list[str] = []

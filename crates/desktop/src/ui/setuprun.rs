@@ -53,6 +53,15 @@ pub enum Phase {
 }
 
 pub const STOPPED: &str = "Setup was stopped. Run it again to continue where it stopped.";
+const COULD_NOT_START: &str = "Setup could not start. Reinstall Mimvox if this keeps happening.";
+
+/// What the app says when setup ended without its final report; the log keeps the details.
+pub fn stopped_message(kind: Option<&str>) -> String {
+    match kind {
+        Some(kind) => format!("Setup stopped: {}. Run it again; nothing installed so far is lost.", plain_reason(kind)),
+        None => "Setup stopped before it finished. Run it again; nothing installed so far is lost.".into(),
+    }
+}
 
 #[derive(Default)]
 pub struct SetupRunState {
@@ -66,6 +75,8 @@ pub struct SetupRunState {
     pub left_out: Vec<String>,
     /// Optional components that did not install, with setup's kind of failure; the app works without them.
     pub missing: Vec<(String, String)>,
+    /// Setup's kind of failure when it stopped before its steps.
+    pub stopped_kind: Option<String>,
 }
 
 /// Must match setup.py's COMPONENTS, sizes included.
@@ -324,7 +335,8 @@ fn start_with(s: &mut AppState, args: Vec<OsString>, adding: Option<String>, dat
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
-            s.setup.phase = Phase::Error(e);
+            s.setup.log.push_back(e);
+            s.setup.phase = Phase::Error(COULD_NOT_START.into());
             return;
         }
     };
@@ -494,6 +506,7 @@ fn on_event(s: &mut AppState, v: &Value) {
                 step.written = v.get("gb").and_then(Value::as_f64).map(|g| g as f32);
             }
         }
+        Some("stopped") => s.setup.stopped_kind = v.get("kind").and_then(Value::as_str).map(str::to_owned),
         Some("done") => {
             s.setup.phase = Phase::Finished(v.get("ok").and_then(Value::as_bool).unwrap_or(false));
             match (&s.setup.adding, &s.setup.removing) {
@@ -516,19 +529,18 @@ fn on_event(s: &mut AppState, v: &Value) {
 fn on_exit(s: &mut AppState, code: Option<i32>, signal: Option<i32>) {
     if s.setup.phase == Phase::Running {
         // Ended without its final report: stopped, or failed before the steps (the log says why).
-        let last = s.setup.log.iter().rev().find(|l| !l.trim().is_empty()).cloned().unwrap_or_default();
         let cancelled = std::mem::take(&mut *CANCELLED.lock().unwrap_or_else(|e| e.into_inner()));
         s.setup.phase = match code {
             Some(0) => Phase::Finished(true),
             _ if cancelled => Phase::Stopped,
-            None => Phase::Error(match signal {
-                Some(sig) => format!(
-                    "Setup crashed (signal {sig}). Run it again; if it keeps crashing, report it on the project's GitHub page."
-                ),
-                None => "Setup ended unexpectedly. Run it again to continue where it stopped.".into(),
-            }),
-            Some(c) if last.is_empty() => Phase::Error(format!("Setup stopped (exit code {c}).")),
-            Some(_) => Phase::Error(last),
+            _ => {
+                s.setup.log.push_back(match (code, signal) {
+                    (Some(c), _) => format!("Setup ended with exit code {c}."),
+                    (None, Some(sig)) => format!("Setup ended on signal {sig}."),
+                    (None, None) => "Setup ended without an exit code.".into(),
+                });
+                Phase::Error(stopped_message(s.setup.stopped_kind.as_deref()))
+            }
         };
     }
     let stopped = s.setup.phase == Phase::Stopped;
@@ -1219,5 +1231,33 @@ mod tests {
         s.setup.adding = Some("cast".into());
         feed(&mut s, serde_json::json!({"event": "done", "ok": true}));
         assert_eq!(s.setup.missing.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["ukrainian"]);
+    }
+
+    #[test]
+    fn a_setup_that_stops_early_is_told_in_plain_words_and_the_details_go_to_the_log() {
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        on_line(&mut s, "[setup] Failed: Only 3 GB free in /data; at least 14 GB are needed.".into());
+        feed(&mut s, serde_json::json!({"event": "stopped", "kind": "disk"}));
+        on_exit(&mut s, Some(1), None);
+        assert!(
+            s.setup.phase
+                == Phase::Error(
+                    "Setup stopped: there is not enough free disk space. Run it again; nothing installed so far is lost."
+                        .into()
+                )
+        );
+        assert_eq!(s.setup.log.back().map(String::as_str), Some("Setup ended with exit code 1."));
+
+        let mut s = AppState::default();
+        s.setup.phase = Phase::Running;
+        on_line(&mut s, "Traceback (most recent call last):".into());
+        on_exit(&mut s, None, Some(9));
+        assert!(
+            s.setup.phase
+                == Phase::Error(
+                    "Setup stopped before it finished. Run it again; nothing installed so far is lost.".into()
+                )
+        );
     }
 }
