@@ -10,9 +10,10 @@ cd "$(dirname "$0")"
 if ! command -v uv >/dev/null 2>&1; then
     echo "[setup] Installing uv $UV_VERSION..."
     if command -v curl >/dev/null 2>&1; then
-        curl -LsSf "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
+        curl -LsSf --retry 3 --retry-connrefused "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
     else
-        wget -qO- "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
+        wget -qO- --tries=4 --waitretry=30 --retry-connrefused --retry-on-http-error=429,500,502,503,504 \
+            "https://astral.sh/uv/$UV_VERSION/install.sh" | sh
     fi
     # Where the installer put it: the first of its candidates, in its own order, that holds uv.
     UV_BIN=""

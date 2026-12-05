@@ -165,7 +165,7 @@ class FakeUv:
 def fake_uv(tmp_path, monkeypatch):
     s = make(tmp_path / "data")
     uv = FakeUv(s)
-    monkeypatch.setattr(setup.Setup, "run", lambda self, command, cwd=None, extra_env=None: uv.run(command))
+    monkeypatch.setattr(setup.Setup, "run", lambda self, command, cwd=None, extra_env=None, retry="": uv.run(command))
     monkeypatch.setattr(setup.Setup, "quiet", lambda self, command, cwd=None: uv.run(command))
     monkeypatch.setattr(setup.Setup, "read", lambda self, command, cwd=None: uv.read(command))
     s.engine_env()

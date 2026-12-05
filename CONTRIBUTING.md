@@ -100,3 +100,9 @@ chore(release): 0.1.6
 ```
 
 Direct commits to `master` (maintainers only) follow the same convention.
+
+## Branch names
+
+`type/what`, with the commit types above and a few lowercase words joined by `-`: `feat/setup-locks`,
+`fix/llama-unpack-rmtree`, `ci/fresh-setup`, `chore/release-0.9.2`. No tool prefix and no random suffix: a branch
+made with one (`claude/name-0c5889`) is renamed before its pull request is opened.

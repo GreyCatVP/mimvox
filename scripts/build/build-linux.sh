@@ -65,8 +65,9 @@ if [[ ",$FORMATS," == *",appimage,"* ]]; then
     apprun="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage/AppRun-$(uname -m)"
     if [ ! -f "$apprun" ]; then
         mkdir -p "$(dirname "$apprun")"
-        curl -fsSL -o "$apprun" \
+        curl -fsSL --retry 3 --retry-connrefused -o "$apprun.part" \
             "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$(uname -m)"
+        mv "$apprun.part" "$apprun"
     fi
     chmod 755 "$apprun"
 fi
