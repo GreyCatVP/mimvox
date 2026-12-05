@@ -90,8 +90,13 @@ flowchart LR
   that does not fit fails with `no_vram`; the engine asks the idle workers to drop their models and retries it once
   (`workerproc.make_room`). On Windows the engine and its workers share one Job Object whose memory cap is the system's
   commit limit minus what other programs use and a reserve, recomputed before every worker op (GPU memory counts
-  against commit under WDDM, so a share of the RAM would be wrong); the job also ends them with the engine; on Linux the engine raises its OOM score, so the kernel stops Mimvox first
-  (`memguard.py`). The commit counts the page file, so it misses a model on the CPU being paged out: before every model
+  against commit under WDDM, so a share of the RAM would be wrong); the job also ends them with the engine. On Linux
+  the engine starts itself again in its own systemd scope (`memguard.enter_scope`) with no swap and `OOMPolicy=continue`,
+  and sets the scope's `memory.max` to the RAM less what other programs use and a reserve before every worker op: the
+  kernel stops only the worker that outgrew it, and the engine reads that kill from the scope's `memory.events`
+  (`memguard.ran_out`). A worker that still does not fit after the others made room is stopped, so nothing stays half
+  loaded, and the request fails with `no_memory` and a sentence naming the model and what was short
+  (`workerproc.out_of_memory`). The commit counts the page file, so it misses a model on the CPU being paged out: before every model
   pass on the CPU the speech worker refuses a computer with too little RAM in all (`worker_kit.ram_too_small`) and
   checks how much of its weights is still in RAM (`worker_kit.ram_short`) and, before the first voice-clone prompt, that
   the RAM has room for it (`worker_kit.ram_no_room`); each is reported as `no_memory` and releases the model.
@@ -234,7 +239,7 @@ about four times faster and needs less than half the memory ([performance.md](pe
 - It runs as a persistent worker with the engine's interpreter (`backends/omnivoice_worker.py`, model in
   `<data>/runtime/models/omnivoice`), driven like the RVC and speech workers (`workerproc.WorkerClient` on the engine
   loop; `worker_kit.py` in the worker: a reader thread hands stdin lines to the loop, ops run on one op thread, idle
-  timers via `call_later`). About 4-5 GB of VRAM and 2-6 GB of host RAM; 1-2 s per segment (RTF 0.10-0.12 on an
+  timers via `call_later`). 4.5 GB of VRAM at peak ([README](../README.md#platforms-and-hardware)) and 2-6 GB of host RAM; 1-2 s per segment (RTF 0.10-0.12 on an
   RTX 4070, with the decoding loop of `omnivoice_fast.py`).
 - The voice comes from `reference.wav` (used whole up to 12 s, else cut to 7-12 s of whole sentences; Whisper finds them
   once and `reference.omnivoice.json` caches the cut and its transcript) or from `reference_<lang>.wav` when the voice
