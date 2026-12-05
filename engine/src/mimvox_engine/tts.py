@@ -335,7 +335,11 @@ async def load_models(ctx: Context) -> None:
         await _warm_up(data)
     if aio.closing():
         return
-    _set_status(ctx, tts=tts_state, rvc="ready" if "rvc" not in errors and worker is not None else "missing")
+    rvc_state = "ready" if "rvc" not in errors and worker is not None else "missing"
+    if OMNIVOICE.status() == "no_memory" and tts_state == "ready":  # keep its refusal: Auto picks the model that speaks
+        _set_status(ctx, rvc=rvc_state)
+    else:
+        _set_status(ctx, tts=tts_state, rvc=rvc_state)
     log.info("models ready in %.1fs: %s", time.time() - t0, models_status())
     if errors:
         log.warning("model start-up problems: %s", errors)

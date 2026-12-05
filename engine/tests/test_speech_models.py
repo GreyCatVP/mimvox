@@ -390,3 +390,32 @@ def test_an_omnivoice_that_does_not_fit_leaves_the_speech_to_another_model(tmp_p
     with pytest.raises(EngineError) as e:
         OMNIVOICE._ready_for("en")
     assert e.value.code == "no_memory" and "does not fit" in e.value.message
+
+
+def test_a_refused_omnivoice_stays_refused_after_start_up_and_auto_picks_another_model(tmp_path, monkeypatch):
+    import asyncio
+
+    from mimvox_engine import config
+    from mimvox_engine.backends.omnivoice import OMNIVOICE
+
+    class Ctx:
+        def __init__(self):
+            self.data_dir, self.runtime, self.events = str(tmp_path / "data"), install(tmp_path, "chatterbox"), []
+
+        def emit(self, event, data, job=None):
+            self.events.append((event, dict(data)))
+
+    async def refuse(runtime):
+        OMNIVOICE._refuse("OmniVoice does not fit on this computer.")
+
+    ctx = Ctx()
+    config.data_dir(ctx).ensure()
+    probe(ctx.runtime)
+    monkeypatch.setattr(OMNIVOICE, "_absent", False)
+    monkeypatch.setattr(OMNIVOICE, "load", refuse)
+    monkeypatch.setattr(tts, "_prewarm_redub", lambda: None)
+    monkeypatch.setattr(tts, "_SETTLED", None)
+    asyncio.run(tts.load_models(ctx))
+    assert OMNIVOICE.status() == "no_memory"
+    assert [d for e, d in ctx.events if e == "models"][-1]["tts"] == "ready"
+    assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
