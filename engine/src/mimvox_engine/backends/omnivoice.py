@@ -285,6 +285,7 @@ class OmniVoiceBackend(TtsBackend):
             raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
             self._forget_on_refusal(exc)
+            self.ran_short = exc.code in ("no_memory", "no_vram")
             raise exc.engine_error("OmniVoice could not make the speech.") from exc
         except WorkerDied as exc:
             raise EngineError("internal", "OmniVoice stopped while making the speech.", str(exc)) from exc

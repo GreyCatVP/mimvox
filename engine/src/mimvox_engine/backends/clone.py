@@ -171,6 +171,7 @@ class WorkerBackend(TtsBackend):
         except WorkerCancelled as exc:
             raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
+            self.ran_short = exc.code in ("no_memory", "no_vram")
             raise exc.engine_error(f"{self.label} could not make the speech.") from exc
         except WorkerDied as exc:
             raise EngineError("internal", f"{self.label} stopped while making the speech.", str(exc)) from exc

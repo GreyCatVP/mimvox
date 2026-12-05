@@ -128,3 +128,19 @@ def test_training_short_of_graphics_memory_says_so(monkeypatch):
     code, message = handlers._explain(failed)
     assert code == "no_memory"
     assert message.startswith("Voice training cannot run now: the graphics card does not have enough free memory")
+
+
+def test_auto_tries_the_other_models_after_one_ran_out_of_memory(monkeypatch):
+    from mimvox_engine import backends, tts
+    from mimvox_engine.backends import clone
+
+    for b in (clone.VOXCPM, clone.CHATTERBOX):
+        monkeypatch.setattr(b, "available", lambda: True)
+        monkeypatch.setattr(b, "status", lambda: "idle")
+    monkeypatch.setattr(backends, "all_backends", lambda: [clone.VOXCPM, clone.CHATTERBOX])
+    monkeypatch.setattr(clone.VOXCPM, "ran_short", True)
+    assert backends.for_language("en") is clone.CHATTERBOX
+    monkeypatch.setattr(clone.CHATTERBOX, "ran_short", True)
+    assert backends.for_language("en") is clone.VOXCPM
+    assert tts.named_model("voxcpm", "en") is clone.VOXCPM and not clone.VOXCPM.ran_short
+    assert backends.for_language("en") is clone.VOXCPM
