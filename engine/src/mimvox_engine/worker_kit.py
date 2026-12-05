@@ -34,6 +34,9 @@ class OpError(Exception):
 VRAM_RESERVE_GB = float(os.environ.get("MIMVOX_VRAM_RESERVE_GB", "1.5"))
 # Measured on a 4 GB GTX 1650: the 1.5 GB reserve left Chatterbox 2.6 GB, too little to speak a sentence.
 SMALL_CARD_GB, SMALL_CARD_RESERVE_GB = 6.0, 0.5
+# Measured on the same card: OmniVoice alone was capped at 2.72 GB and stopped 44 MB short with 0.5 GB still free.
+LAST_RESORT_RESERVE_GB = 0.15
+_LAST_RESORT = [False]
 # Measured: an idle Mimvox that kept its workers held 19 GB of commit and 6.6 GB of RAM. 0 keeps workers forever.
 IDLE_EXIT_S = float(os.environ.get("MIMVOX_IDLE_EXIT_S", "600"))
 NO_VRAM = "not enough free GPU memory: close programs that use the graphics card (games, video, browsers) and try again"
@@ -89,6 +92,8 @@ def gpu_free_gb():
 def vram_reserve_gb(total=None):
     if "MIMVOX_VRAM_RESERVE_GB" in os.environ:
         return VRAM_RESERVE_GB
+    if _LAST_RESORT[0]:
+        return LAST_RESORT_RESERVE_GB
     if total is None:
         torch = _cuda_torch()
         total = torch.cuda.mem_get_info()[1] if torch is not None else None
@@ -476,7 +481,17 @@ class Worker:
             if fn is None:
                 raise OpError("bad_request", f"unknown op {req.get('op')!r}")
             gpu_fence()
-            result = fn(req)
+            try:
+                result = fn(req)
+            except BaseException as exc:
+                if not is_vram_error(exc) or _LAST_RESORT[0] or "MIMVOX_VRAM_RESERVE_GB" in os.environ:
+                    raise
+                _LAST_RESORT[0] = True
+                gpu_cleanup()
+                cap = gpu_fence()
+                self.log(f"op {req.get('op')} ran out of GPU memory; trying once more with the card's last free memory")
+                self.log(f"VRAM cap now {cap:.2f} GB" if cap is not None else "VRAM cap unknown")
+                result = fn(req)
             self.send({"id": rid, "ok": True, "result": result if isinstance(result, dict) else {}})
         except Cancelled:
             self.send({"id": rid, "ok": False, "code": "cancelled", "error": "cancelled"})

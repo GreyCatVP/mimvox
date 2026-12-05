@@ -54,6 +54,8 @@ class HolosBackend(TtsBackend):
 
     def __init__(self) -> None:
         self._client: WorkerClient | None = None
+        self._runtime: dict[str, Any] = {}
+        self._cpu = False
         self._status = "missing"
         self._loaded_once = False
         self._warm: OrderedDict[tuple, None] = OrderedDict()
@@ -63,7 +65,7 @@ class HolosBackend(TtsBackend):
         return self._status
 
     def available(self) -> bool:
-        return self._status == "ready"
+        return self._status in ("ready", "idle")
 
     def probe(self, runtime: dict[str, Any]) -> None:
         if not self._loaded_once and installed(runtime):
@@ -71,7 +73,7 @@ class HolosBackend(TtsBackend):
 
     def _ensure_client(self, runtime: dict[str, Any]) -> WorkerClient:
         if self._client is None:
-            device = config.backend(runtime)
+            device = "cpu" if self._cpu else config.backend(runtime)
             argv = [
                 holos_python(runtime),
                 *isolated(),
@@ -90,24 +92,61 @@ class HolosBackend(TtsBackend):
         return self._client
 
     async def load(self, runtime: dict[str, Any]) -> None:
+        """Loads nothing yet: the model goes onto the GPU with the first Ukrainian request, so it does not take 2.8 GB
+        beside OmniVoice on a card that has room for one of them."""
         self._loaded_once = True
+        self._runtime = runtime
         if not installed(runtime):
             self._status = "missing"
             log.info("Ukrainian speech (HolosTTS) is not installed: OmniVoice speaks Ukrainian when installed")
             return
-        self._status = "loading"
-        client = self._ensure_client(runtime)
-        try:
-            self.last_load = await client.call("load", timeout=LOAD_TIMEOUT_S)
-        except (WorkerError, WorkerDied, WorkerCancelled) as exc:
-            self._status = "missing"
-            log.error("HolosTTS failed to load (OmniVoice speaks Ukrainian when installed): %s", exc)
+        self._status = "idle"
+
+    async def _ensure_loaded(self) -> None:
+        if self._status == "ready" and self._client is not None and self._client.alive():
             return
+        if not installed(self._runtime):
+            self._status = "missing"
+            raise EngineError("not_ready", "Ukrainian speech is not installed. Install it in Settings > Modules.")
+        self._status = "loading"
+        try:
+            self.last_load = await self._call("load", {}, timeout=LOAD_TIMEOUT_S)
+        except EngineError:
+            self._status = "idle"
+            raise
         self._status = "ready"
         log.info("HolosTTS ready: %s", self.last_load)
 
+    async def _call(self, op: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+        """A request to the worker; with no room on the GPU after the other workers made room, it runs on the CPU."""
+        client = self._ensure_client(self._runtime)
+        try:
+            try:
+                return await client.call(op, params, timeout=timeout)
+            except WorkerError as exc:
+                if exc.code != "no_vram" or self._cpu:
+                    raise
+                return await self._on_cpu(op, params, timeout)
+        except WorkerCancelled as exc:
+            raise EngineError("cancelled", "Generation was cancelled.") from exc
+        except WorkerError as exc:
+            raise exc.engine_error("Ukrainian speech could not be made.") from exc
+        except WorkerDied as exc:
+            raise EngineError("internal", "Ukrainian speech stopped while making the speech.", str(exc)) from exc
+
+    async def _on_cpu(self, op: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
+        log.warning("HolosTTS does not fit on the GPU: running it on the processor (slower)")
+        if self._client is not None:
+            await self._client.stop()
+        self._client, self._cpu = None, True
+        self._warm.clear()
+        client = self._ensure_client(self._runtime)
+        if op != "load":
+            self.last_load = await client.call("load", {}, timeout=LOAD_TIMEOUT_S)
+        return await client.call(op, params, timeout=None)
+
     async def release(self) -> None:
-        if self._status in {"ready", "loading"}:
+        if self._status in {"ready", "loading", "idle"}:
             self._status = "paused"
         self._warm.clear()
         if self._client is not None:
@@ -120,23 +159,13 @@ class HolosBackend(TtsBackend):
     async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
         if (lang or "").lower() != "uk":
             raise EngineError("bad_request", f"HolosTTS speaks Ukrainian only, not {lang!r}")
-        if self._client is None or self._status != "ready":
-            raise EngineError("not_ready", "the Ukrainian speech model is not loaded")
+        await self._ensure_loaded()
         ref = _reference_for(reference)
         speed = 1.0 / max(0.5, min(2.0, float(params.duration_factor or 1.0)))
         t0 = time.time()
-        try:
-            res = await self._client.call(
-                "synth",
-                {"text": text, "ref": ref, "out": params.out_path, "speed": round(speed, 4)},
-                timeout=SYNTH_TIMEOUT_S,
-            )
-        except WorkerCancelled as exc:
-            raise EngineError("cancelled", "Generation was cancelled.") from exc
-        except WorkerError as exc:
-            raise exc.engine_error("Ukrainian speech could not be made.") from exc
-        except WorkerDied as exc:
-            raise EngineError("internal", "Ukrainian speech stopped while making the speech.", str(exc)) from exc
+        res = await self._call(
+            "synth", {"text": text, "ref": ref, "out": params.out_path, "speed": round(speed, 4)}, SYNTH_TIMEOUT_S
+        )
         self._mark_warm(ref)
         log.info("HolosTTS: %.2fs for %.2fs of audio", time.time() - t0, float(res.get("duration_s", 0.0)))
         return str(res.get("out") or params.out_path)
@@ -153,12 +182,13 @@ class HolosBackend(TtsBackend):
         self._mark_warm(ref)
 
     async def stress(self, text: str) -> dict[str, Any]:
-        if self._client is None or self._status != "ready":
-            raise EngineError("not_ready", "the Ukrainian speech model is not loaded")
+        await self._ensure_loaded()
         try:
-            return await self._client.call("stress", {"text": text}, timeout=SYNTH_TIMEOUT_S)
-        except (WorkerError, WorkerDied, WorkerCancelled) as exc:
-            raise EngineError("internal", "The stress marks could not be placed.", str(exc)) from exc
+            return await self._call("stress", {"text": text}, SYNTH_TIMEOUT_S)
+        except EngineError as exc:
+            if exc.code == "cancelled":
+                raise
+            raise EngineError("internal", "The stress marks could not be placed.", exc.message) from exc
 
     def _mark_warm(self, ref: str | Path) -> None:
         sig = _sig(ref)

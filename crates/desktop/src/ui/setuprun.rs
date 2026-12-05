@@ -1048,7 +1048,11 @@ fn capitalized(text: &str) -> String {
 }
 
 pub fn missing_line(id: &str, kind: &str) -> String {
-    format!("{} did not install: {}.", component(id).map_or(id, |c| c.label), plain_reason(kind))
+    let label = component(id).map_or(id, |c| c.label);
+    if kind == "hardware" {
+        return format!("{label} was left out: this computer's graphics card or memory is too small for it.");
+    }
+    format!("{label} did not install: {}.", plain_reason(kind))
 }
 
 /// One line per optional component that did not install, each with a Retry that installs just that one; those in
@@ -1232,6 +1236,10 @@ mod tests {
                 "Character voices did not install: the download server did not answer.",
                 "Ukrainian speech did not install: something went wrong while installing it.",
             ]
+        );
+        assert_eq!(
+            missing_line("omnivoice", "hardware"),
+            "OmniVoice was left out: this computer's graphics card or memory is too small for it."
         );
         assert_eq!(install_args("/data", "cast"), ["--gui", "--data-dir", "/data", "--add", "cast"]);
 

@@ -246,3 +246,194 @@ def test_every_environment_has_a_lock_that_agrees_with_setup():
         for pin in (p for p in packages if "==" in p):
             name, version = pin.split("==", 1)
             assert locked.get(name.lower().replace("_", "-")) == version, (env, pin)
+
+
+def test_holos_loads_with_the_first_request_and_moves_to_the_processor_without_room(tmp_path, monkeypatch):
+    import asyncio
+
+    from mimvox_engine.backends import SynthParams, holos
+    from mimvox_engine.workerproc import WorkerError
+
+    b = holos.HolosBackend()
+    monkeypatch.setattr(holos, "installed", lambda runtime, honour_off=True: True)
+    made = []
+
+    class Client:
+        def __init__(self, device):
+            self.device, self.calls = device, []
+
+        async def call(self, op, params=None, **kw):
+            self.calls.append(op)
+            if self.device == "cuda":
+                raise WorkerError("no_vram", "no room")
+            return {"op": op, "out": "x.wav"}
+
+        def alive(self):
+            return True
+
+        async def stop(self):
+            pass
+
+    def ensure(self, runtime):
+        if self._client is None:
+            self._client = Client("cpu" if self._cpu else "cuda")
+            made.append(self._client)
+        return self._client
+
+    monkeypatch.setattr(holos.HolosBackend, "_ensure_client", ensure)
+    asyncio.run(b.load({"device": {"backend": "cuda"}}))
+    assert b.status() == "idle" and b.available() and made == []
+    out = asyncio.run(b.synthesize("Привіт", "uk", str(tmp_path / "ref.wav"), SynthParams(out_path="x.wav")))
+    assert out == "x.wav" and b.status() == "ready"
+    assert [c.device for c in made] == ["cuda", "cpu"]
+    assert made[0].calls == ["load"] and made[1].calls == ["load", "synth"]
+
+
+@pytest.mark.parametrize("code", ["no_memory", "no_vram"])
+def test_a_worker_short_of_memory_makes_room_then_stops_idle_workers(monkeypatch, code):
+    import asyncio
+
+    from mimvox_engine import workerproc
+    from mimvox_engine.workerproc import WorkerClient, WorkerError
+
+    client = WorkerClient.__new__(WorkerClient)
+    client.name, client.last_error = "speech", None
+    answers = [WorkerError(code, "short"), WorkerError(code, "short"), {"text": "ok"}]
+    steps = []
+
+    async def once(op, *a):
+        reply = answers.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    async def released(asking):
+        steps.append("release")
+        return ["chatterbox"]
+
+    async def stopped(asking):
+        steps.append("stop")
+        return ["chatterbox"]
+
+    monkeypatch.setattr(client, "_call_once", once)
+    monkeypatch.setattr(workerproc, "make_room", released)
+    monkeypatch.setattr(workerproc, "stop_idle", stopped)
+    assert asyncio.run(client.call("transcribe", {})) == {"text": "ok"}
+    assert steps == ["release", "stop"]
+
+    answers[:] = [WorkerError(code, "too small", permanent=True)]
+    with pytest.raises(WorkerError):
+        asyncio.run(client.call("transcribe", {}))
+    answers[:] = [WorkerError(code, "short")]
+    with pytest.raises(WorkerError):
+        asyncio.run(client.call("transcribe", {}, retry=False))
+    assert steps == ["release", "stop"]
+
+
+def test_a_worker_short_of_vram_tries_once_more_with_the_last_free_memory(monkeypatch):
+    import io
+    import json
+
+    from mimvox_engine import worker_kit
+
+    monkeypatch.delenv("MIMVOX_VRAM_RESERVE_GB", raising=False)
+    monkeypatch.setattr(worker_kit, "_LAST_RESORT", [False])
+    monkeypatch.setattr(worker_kit, "gpu_cleanup", lambda: None)
+    monkeypatch.setattr(worker_kit, "gpu_release_cache", lambda: None)
+    fences = []
+    monkeypatch.setattr(
+        worker_kit, "gpu_fence", lambda start=False: fences.append(worker_kit.vram_reserve_gb(4 * 2**30))
+    )
+    tries = []
+
+    def synth(req):
+        tries.append(worker_kit.vram_reserve_gb(4 * 2**30))
+        if len(tries) == 1:
+            raise RuntimeError("CUDA out of memory. Tried to allocate 44.00 MiB.")
+        return {"out": "x.wav"}
+
+    out = io.StringIO()
+    w = worker_kit.Worker("omnivoice", io.StringIO(), out, {"synth": synth})
+    w.trim = False
+    w._run_op({"id": 1, "op": "synth"})
+    assert json.loads(out.getvalue()) == {"id": 1, "ok": True, "result": {"out": "x.wav"}}
+    assert tries == [worker_kit.SMALL_CARD_RESERVE_GB, worker_kit.LAST_RESORT_RESERVE_GB]
+
+    out.truncate(0)
+    out.seek(0)
+    tries.clear()
+
+    def full(req):
+        tries.append(1)
+        raise RuntimeError("CUDA out of memory. Tried to allocate 2.00 GiB.")
+
+    w.ops["synth"] = full
+    w._run_op({"id": 2, "op": "synth"})
+    assert json.loads(out.getvalue())["code"] == "no_vram"
+    assert tries == [1]
+
+
+def test_an_omnivoice_that_does_not_fit_leaves_the_speech_to_another_model(tmp_path, monkeypatch):
+    from mimvox_engine.backends.omnivoice import OMNIVOICE
+
+    monkeypatch.setattr(OMNIVOICE, "_status", "no_memory")
+    monkeypatch.setattr(OMNIVOICE, "_no_memory", "OmniVoice does not fit on this computer.")
+    assert not OMNIVOICE.available()
+    assert tts.speech_status() == "no_memory"
+    with pytest.raises(EngineError) as e:
+        tts.check_speech_ready()
+    assert e.value.code == "no_memory"
+    probe(install(tmp_path, "chatterbox"))
+    assert tts.speech_status() == "ready"
+    tts.check_speech_ready()
+    assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
+    with pytest.raises(EngineError) as e:
+        OMNIVOICE._ready_for("en")
+    assert e.value.code == "no_memory" and "does not fit" in e.value.message
+
+
+def test_a_refused_omnivoice_stays_refused_after_start_up_and_auto_picks_another_model(tmp_path, monkeypatch):
+    import asyncio
+
+    from mimvox_engine import config
+    from mimvox_engine.backends.omnivoice import OMNIVOICE
+
+    class Ctx:
+        def __init__(self):
+            self.data_dir, self.runtime, self.events = str(tmp_path / "data"), install(tmp_path, "chatterbox"), []
+
+        def emit(self, event, data, job=None):
+            self.events.append((event, dict(data)))
+
+    async def refuse(runtime):
+        OMNIVOICE._refuse("OmniVoice does not fit on this computer.")
+
+    ctx = Ctx()
+    config.data_dir(ctx).ensure()
+    probe(ctx.runtime)
+    monkeypatch.setattr(OMNIVOICE, "_absent", False)
+    monkeypatch.setattr(OMNIVOICE, "load", refuse)
+    monkeypatch.setattr(tts, "_prewarm_redub", lambda: None)
+    monkeypatch.setattr(tts, "_SETTLED", None)
+    asyncio.run(tts.load_models(ctx))
+    assert OMNIVOICE.status() == "no_memory"
+    assert [d for e, d in ctx.events if e == "models"][-1]["tts"] == "ready"
+    assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
+
+
+def test_voxcpm_that_does_not_fit_is_skipped_by_auto_and_refused_by_name(tmp_path, monkeypatch, no_omnivoice):
+    from mimvox_engine import worker_kit
+
+    runtime = install(tmp_path, "voxcpm", "chatterbox")
+    runtime["device"] = {"backend": "cuda", "vram_gb": 4.0}
+    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (8 * 2**30, 4 * 2**30))
+    probe(runtime)
+    assert clone.VOXCPM.status() == "no_memory" and not clone.VOXCPM.available()
+    assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
+    with pytest.raises(EngineError) as e:
+        tts.check_backend_ready(tts.speech_language({"language": "en", "model": "voxcpm"})[1])
+    assert e.value.code == "no_memory" and "VoxCPM2 does not fit" in e.value.message
+    runtime["device"]["vram_gb"] = 12.0
+    clone.VOXCPM._status = "missing"
+    probe(runtime)
+    assert clone.VOXCPM.available()

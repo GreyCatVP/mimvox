@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import aio, components, config, media, reflang
+from .. import aio, components, config, media, reflang, worker_kit
 from .. import audio_util as au
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated, stop_idle
@@ -34,8 +34,10 @@ class WorkerBackend(TtsBackend):
         required: tuple[str, ...],
         transcript: bool,
         designs: bool = False,
+        needs: tuple[float, float] | None = None,
     ) -> None:
         self.name, self.label, self.languages = name, label, languages
+        self.needs = needs  # (GB of graphics memory, GB of RAM to run on the processor); None: runs anywhere
         self.required = required
         self.transcript = transcript
         self.designs = designs
@@ -70,6 +72,32 @@ class WorkerBackend(TtsBackend):
 
     def status(self) -> str:
         return self._status
+
+    def status_message(self) -> str | None:
+        if self._status != "no_memory" or self.needs is None:
+            return None
+        gpu, ram = self.needs
+        return (
+            f"{self.label} does not fit on this computer: it needs a graphics card with {gpu:g} GB of memory or more, "
+            f"or {ram:g} GB of RAM to run on the processor. Pick another voice model in the Model menu."
+        )
+
+    def fits(self, runtime: dict[str, Any]) -> bool:
+        """Whether this computer can run the model, from the card setup found and the RAM; unknown counts as yes."""
+        if self.needs is None:
+            return True
+        gpu, ram = self.needs
+        device = runtime.get("device", {})
+        vram = float(device.get("vram_gb") or 0.0)
+        if config.backend(runtime) == "mps" or (config.backend(runtime) == "cuda" and (not vram or vram >= gpu - 0.5)):
+            return True
+        mem = worker_kit.physical_memory()
+        return mem is None or mem[0] / 2**30 >= ram - 0.5
+
+    def _state(self, runtime: dict[str, Any]) -> str:
+        if not self.installed(runtime):
+            return "missing"
+        return "idle" if self.fits(runtime) else "no_memory"
 
     def available(self) -> bool:
         return self._status in ("idle", "ready")
@@ -109,11 +137,13 @@ class WorkerBackend(TtsBackend):
         """Before the models load (the ``hello`` at start): installed or not, from the files alone."""
         if self._status == "missing":
             self._runtime = runtime
-            self._status = "idle" if self.installed(runtime) else "missing"
+            self._status = self._state(runtime)
 
     async def load(self, runtime: dict[str, Any]) -> None:
         self._runtime = runtime
-        self._status = "idle" if self.installed(runtime) else "missing"
+        self._status = self._state(runtime)
+        if self._status == "no_memory":
+            log.warning("%s left out: %s", self.label, self.status_message())
 
     async def release(self) -> None:
         if self._status in ("idle", "ready"):
@@ -325,6 +355,8 @@ VOXCPM = WorkerBackend(
     ("model.safetensors", "audiovae.pth", "config.json"),
     transcript=True,
     designs=True,
+    # Measured: 5.7 GB of weights did not fit a 4 GB GTX 1650, and on the processor 8 GB of RAM was not enough.
+    needs=(8.0, 16.0),
 )
 CHATTERBOX = WorkerBackend(
     "chatterbox",

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+* **Speech works on a 4 GB graphics card:** HolosTTS now loads with the first Ukrainian request instead of at start,
+  so OmniVoice has the card to itself; when the card is full, the model not in use is stopped, HolosTTS moves to the
+  processor if it still does not fit, and a model that is still 0.5 GB short uses the card's last free memory.
+* **OmniVoice and VoxCPM2 say when they cannot run on a computer:** OmniVoice needs a graphics card with 5 GB or more,
+  or 12 GB of RAM to run on the processor; VoxCPM2 8 GB or 16 GB. Where neither is there, the model says so in plain
+  words and Auto speaks with another one; a first install from the app leaves such models and Character voices out
+  and installs Chatterbox instead.
+* **A model left loaded no longer starves the next one of RAM:** when speech recognition or a voice model runs out of
+  memory, the idle models release theirs and then stop, and the request runs again (seen on an 8 GB computer where
+  Chatterbox on the processor kept Whisper from transcribing).
 * **Errors are plain sentences:** the app no longer shows exception names, HTTP codes, file paths or tool output,
   only what failed and what to do (try again, choose another file, install a part in Settings > Modules). The details
   go to the log, and the HTTP API and MCP send them in a new `detail` field next to the message.

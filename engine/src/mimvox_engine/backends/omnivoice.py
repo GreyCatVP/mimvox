@@ -162,7 +162,7 @@ class OmniVoiceBackend(TtsBackend):
         return self._status
 
     def available(self) -> bool:
-        return self._status != "missing"
+        return self._status not in ("missing", "no_memory")
 
     def probe(self, runtime: dict[str, Any]) -> None:
         self._runtime = runtime
