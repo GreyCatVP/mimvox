@@ -243,3 +243,24 @@ def test_a_model_that_comes_back_after_training_is_waited_for_not_missing(monkey
     with pytest.raises(registry.EngineError) as e:
         tts.speech_language({"language": "en"})
     assert e.value.code == "not_ready"
+
+
+def test_a_worker_windows_cannot_start_for_want_of_memory_is_out_of_memory(monkeypatch):
+    async def no_commit(*args, **kwargs):
+        exc = OSError(22, "The paging file is too small for this operation to complete")
+        exc.winerror = 1455
+        raise exc
+
+    monkeypatch.setattr(workerproc.asyncio, "create_subprocess_exec", no_commit)
+
+    async def main():
+        client = _client("die")
+        try:
+            with pytest.raises(WorkerError) as info:
+                await client.call("synth", {})
+            return info.value
+        finally:
+            await client.close()
+
+    err = asyncio.run(main())
+    assert err.code == "no_memory" and "not enough free RAM" in err.message
