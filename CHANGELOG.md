@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Setup and the installer builds try a download again after a temporary network failure** (a server error, a
+  dropped connection, a timeout): up to four attempts with growing waits, and one line in the log for each. A missing
+  file or a corrupt download still stops at once; a model download continues where the last attempt stopped.
 * **Deleting a design take can no longer delete anything else:** a take id from a program (API, MCP) must be one the
   app made; before, the id ".." deleted the whole data folder.
 * **A setup step that cannot delete or move a file fails on its own** (a file in use on Windows, say) instead of

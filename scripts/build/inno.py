@@ -11,8 +11,9 @@ import hashlib
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from pathlib import Path
+
+from stage_resources import fetch
 
 REPO = Path(__file__).resolve().parents[2]
 ICON_PNG = REPO / "tools" / "release" / "icons" / "icon_512x512.png"
@@ -896,8 +897,7 @@ def ensure_iscc(cache: Path) -> Path:
     installer = cache / f"innosetup-{INNO_VERSION}.exe"
     if not installer.is_file():
         print(f"[inno] Downloading Inno Setup {INNO_VERSION}...", flush=True)
-        with urllib.request.urlopen(INNO_URL, timeout=300) as response:
-            data = response.read()
+        data = fetch(INNO_URL)
         if hashlib.sha256(data).hexdigest() != INNO_SHA256:
             raise SystemExit(f"[inno] {INNO_URL}: checksum mismatch")
         installer.write_bytes(data)

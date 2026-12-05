@@ -5,12 +5,16 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import email.utils
 import hashlib
+import http.client
+import io
 import json
 import os
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -23,6 +27,7 @@ import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 
 APP_DIR_NAME = "mimvox"
@@ -344,6 +349,7 @@ SPEECH_MODELS = ("omnivoice", "voxcpm", "chatterbox")
 # Portable ffmpeg for Windows when Applio (which brings one) is not installed.
 FFMPEG_WINDOWS_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-{}-gpl.zip"
 UV_HTTP_TIMEOUT = "600"
+UV_HTTP_RETRIES = "5"
 # Records the commit of a source tree that came as an archive (no git).
 ARCHIVE_MARKER = ".mimvox-commit"
 
@@ -510,15 +516,107 @@ def expect_download(remaining_bytes: int | None) -> None:
         StepMeter.current.expect(remaining_bytes)
 
 
+# Seconds to wait before the second, third and fourth attempt of a download.
+RETRY_WAITS = (2.0, 8.0, 30.0)
+RETRY_AFTER_MAX = 300.0
+NETWORK_ERRORS = (OSError, http.client.HTTPException)
+NETWORK_FAILURE = re.compile(
+    r"could not resolve host|temporary failure in name resolution|name or service not known|nodename nor servname"
+    r"|getaddrinfo failed|no such host is known|network is unreachable|connection (reset|refused|aborted|closed)"
+    r"|connectionreseterror|connectionrefusederror|connecterror|readerror|readtimeout|connecttimeout|timed ?out"
+    r"|early eof|rpc failed|unexpected disconnect|remote end hung up|empty reply from server|transfer closed"
+    r"|http/2 stream|ssl_read|ssl_error_syscall|gnutls recv error|schannel: failed|failed to connect"
+    r"|returned error: (5\d\d|408|429)|\b(5\d\d|408|429) (server|client) error|server error '5|too many requests"
+    r"|bad gateway|service unavailable|gateway time-?out|internal server error|incompleteread|chunkedencodingerror"
+    r"|remoteprotocolerror|server disconnected|peer closed connection",
+    re.IGNORECASE,
+)
+PERMANENT_FAILURE = re.compile(
+    r"\b40[134] (client error|forbidden|not found|unauthorized)|returned error: 40[134]|http error 40[134]"
+    r"|client error '40[134]|repositorynotfounderror|gatedrepoerror|revisionnotfounderror|entrynotfounderror"
+    r"|not our ref|couldn't find remote ref|authentication failed|repository not found|no module named",
+    re.IGNORECASE,
+)
+
+
+def retry_after(value: str | None) -> float | None:
+    """A Retry-After header (seconds or an HTTP date) in seconds, at most ``RETRY_AFTER_MAX``."""
+    if not value:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        seconds = float(value)
+    else:
+        try:
+            when = email.utils.parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            return None
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        seconds = (when - datetime.now(UTC)).total_seconds()
+    return min(max(seconds, 0.0), RETRY_AFTER_MAX)
+
+
+def retry_wait(error: BaseException, attempt: int) -> float | None:
+    """How long to wait before trying again after ``error``; ``None`` when trying again cannot help."""
+    if isinstance(error, urllib.error.HTTPError):
+        if error.code not in (408, 429) and error.code < 500:
+            return None
+        after = retry_after(error.headers.get("Retry-After") if error.headers else None)
+        return RETRY_WAITS[attempt] if after is None else after
+    if isinstance(error, ssl.SSLCertVerificationError) or (
+        isinstance(error, urllib.error.URLError) and isinstance(error.reason, ssl.SSLCertVerificationError)
+    ):
+        return None
+    if isinstance(
+        error, (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, ssl.SSLError)
+    ):
+        return RETRY_WAITS[attempt]
+    return None
+
+
+def with_retries[T](label: str, action: Callable[[], T]) -> T:
+    """``action`` again after a temporary network failure, up to ``len(RETRY_WAITS)`` more times."""
+    attempt = 0
+    while True:
+        try:
+            return action()
+        except NETWORK_ERRORS as error:
+            wait = retry_wait(error, attempt) if attempt < len(RETRY_WAITS) else None
+            if wait is None:
+                raise
+            attempt += 1
+            say(f"{label}: {error}; trying again in {wait:.0f} s (attempt {attempt + 1} of {len(RETRY_WAITS) + 1})...")
+            time.sleep(wait)
+
+
+def check_complete(response: http.client.HTTPResponse, received: int) -> None:
+    """A body cut short is an error: urllib returns it as if it were complete."""
+    expected = int(response.headers.get("Content-Length") or 0)
+    if expected and received < expected:
+        raise http.client.IncompleteRead(b"", expected - received)
+
+
+def network_failure(output: str) -> bool:
+    """Whether a download command's output ends in an error that trying again can fix."""
+    return not PERMANENT_FAILURE.search(output) and bool(NETWORK_FAILURE.search(output))
+
+
 def hf_bytes(repo: str, target: Path, files: Sequence[str] = (), revision: str = "main") -> int | None:
     """What a Hugging Face download still has to fetch into ``target`` (``files`` empty: the whole repo); ``None``
     when the Hub cannot be asked."""
     endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
     url = f"{endpoint}/api/models/{repo}/tree/{urllib.parse.quote(revision, safe='')}?recursive=true"
-    try:
+
+    def ask() -> object:
         with urllib.request.urlopen(url, timeout=15) as response:
-            listing = json.load(response)
-    except (OSError, ValueError):
+            return json.load(response)
+
+    try:
+        listing = with_retries(f"Size of {repo}", ask)
+    except (*NETWORK_ERRORS, ValueError):
+        return None
+    if not isinstance(listing, list):
         return None
     sizes = {
         e["path"]: int((e.get("lfs") or {}).get("size") or e.get("size") or 0)
@@ -530,10 +628,13 @@ def hf_bytes(repo: str, target: Path, files: Sequence[str] = (), revision: str =
 
 
 def url_bytes(url: str) -> int | None:
-    try:
+    def ask() -> int | None:
         with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=15) as response:
             return int(response.headers.get("Content-Length") or 0) or None
-    except (OSError, ValueError):
+
+    try:
+        return with_retries(f"Size of {url}", ask)
+    except (*NETWORK_ERRORS, ValueError):
         return None
 
 
@@ -931,6 +1032,7 @@ class Setup:
         for name in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "PYTHONHOME", "PYTHONPATH"):
             env.pop(name, None)
         env.setdefault("UV_HTTP_TIMEOUT", UV_HTTP_TIMEOUT)
+        env.setdefault("UV_HTTP_RETRIES", UV_HTTP_RETRIES)
         env.setdefault("UV_CONCURRENT_DOWNLOADS", "4")  # moderate: big wheels and source builds can exhaust RAM
         env.setdefault("UV_CONCURRENT_BUILDS", "2")
         env.setdefault("UV_CONCURRENT_INSTALLS", "4")
@@ -956,14 +1058,66 @@ class Setup:
         return env
 
     def run(
-        self, command: Sequence[object], cwd: Path | None = None, extra_env: Mapping[str, str] | None = None
+        self,
+        command: Sequence[object],
+        cwd: Path | None = None,
+        extra_env: Mapping[str, str] | None = None,
+        retry: str = "",
     ) -> int:
-        """Returns the exit code (127: program not found)."""
+        """Returns the exit code (127: program not found). With ``retry`` (the step's name) a download command runs
+        again after a failure its output shows to be a temporary network error."""
         argv = [str(part) for part in command]
+        if retry:
+            return self._run_retried(argv, cwd, extra_env, retry)
         try:
             return subprocess.run(argv, cwd=cwd or self.root, env=self.env(extra_env), check=False).returncode
         except OSError:
             return 127
+
+    def _run_retried(self, argv: list[str], cwd: Path | None, extra_env: Mapping[str, str] | None, label: str) -> int:
+        attempt = 0
+        while True:
+            code, output = self._run_teed(argv, cwd, extra_env)
+            if code in (0, 127) or attempt == len(RETRY_WAITS) or not network_failure(output):
+                return code
+            wait = RETRY_WAITS[attempt]
+            attempt += 1
+            say(
+                f"{label}: a network error (exit {code}); trying again in {wait:.0f} s "
+                f"(attempt {attempt + 1} of {len(RETRY_WAITS) + 1})..."
+            )
+            time.sleep(wait)
+
+    def _run_teed(self, argv: list[str], cwd: Path | None, extra_env: Mapping[str, str] | None) -> tuple[int, str]:
+        """The exit code and the end of the output, which is still shown as it comes."""
+        try:
+            proc = subprocess.Popen(
+                argv, cwd=cwd or self.root, env=self.env(extra_env), stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            )
+        except OSError:
+            return 127, ""
+        tail = bytearray()
+        lock = threading.Lock()
+
+        def pump(source: io.BufferedReader, sink: io.TextIOBase) -> None:
+            for chunk in iter(lambda: source.read1(1 << 16), b""):
+                sink.buffer.write(chunk)
+                sink.buffer.flush()
+                with lock:
+                    tail.extend(chunk)
+                    del tail[: max(len(tail) - (1 << 15), 0)]
+
+        sys.stdout.flush()
+        sys.stderr.flush()
+        pumps = [
+            threading.Thread(target=pump, args=(proc.stdout, sys.stdout), daemon=True),
+            threading.Thread(target=pump, args=(proc.stderr, sys.stderr), daemon=True),
+        ]
+        for thread in pumps:
+            thread.start()
+        for thread in pumps:
+            thread.join()
+        return proc.wait(), tail.decode("utf-8", "replace")
 
     def quiet(self, command: Sequence[object], cwd: Path | None = None) -> int:
         try:
@@ -979,9 +1133,14 @@ class Setup:
             return 127
 
     def must(
-        self, command: Sequence[object], what: str, cwd: Path | None = None, extra_env: Mapping[str, str] | None = None
+        self,
+        command: Sequence[object],
+        what: str,
+        cwd: Path | None = None,
+        extra_env: Mapping[str, str] | None = None,
+        retry: bool = False,
     ) -> None:
-        code = self.run(command, cwd, extra_env)
+        code = self.run(command, cwd, extra_env, retry=what) if retry else self.run(command, cwd, extra_env)
         if code != 0:
             raise SetupError(f"{what} failed (exit {code}); the output above says why.")
 
@@ -1520,10 +1679,18 @@ class Setup:
 
     @staticmethod
     def _download(url: str, target: Path) -> None:
-        try:
+        def attempt() -> None:
             with urllib.request.urlopen(url, timeout=120) as response, target.open("wb") as handle:
-                shutil.copyfileobj(response, handle)
-        except OSError as error:
+                received = 0
+                for block in iter(lambda: response.read(1 << 20), b""):
+                    handle.write(block)
+                    received += len(block)
+                check_complete(response, received)
+
+        try:
+            with_retries(f"Downloading {url}", attempt)
+        except NETWORK_ERRORS as error:
+            target.unlink(missing_ok=True)
             raise SetupError(f"Downloading {url} failed: {error}") from error
 
     def ensure_repo(self, name: str, url: str, commit: str, dest: Path) -> None:
@@ -1546,9 +1713,12 @@ class Setup:
         if not (dest / ".git").exists():
             self.must(self.git("init", "--quiet", dest), f"git init for {name}")
             self.must(self.git("remote", "add", "origin", url), f"git remote for {name}", cwd=dest)
-        if self.run(self.git("fetch", "--quiet", "--depth", "1", "origin", commit), dest) != 0:
+        if (
+            self.run(self.git("fetch", "--quiet", "--depth", "1", "origin", commit), dest, retry=f"Fetching {name}")
+            != 0
+        ):
             say(f"{name}: shallow fetch of the commit failed, fetching the full history...")
-            self.must(self.git("fetch", "--quiet", "origin"), f"Fetching {name}", cwd=dest)
+            self.must(self.git("fetch", "--quiet", "origin"), f"Fetching {name}", cwd=dest, retry=True)
         self.must(self.git("checkout", "--quiet", "--force", commit), f"Checking out {name}", cwd=dest)
         say(f"{name}: checked out {commit[:9]}.")
 
@@ -1875,6 +2045,7 @@ class Setup:
             code = self.run(
                 [py, "-I", "-m", "huggingface_hub.cli.hf", "download", NLLB_REPO, *NLLB_FILES, "--local-dir", nllb],
                 cwd=self.runtime,
+                retry=f"Downloading {NLLB_REPO}",
             )
             if code != 0:
                 script = (
@@ -1885,6 +2056,7 @@ class Setup:
                     [py, "-I", "-c", script, NLLB_REPO, nllb, *NLLB_FILES],
                     "Downloading the translation model",
                     cwd=self.runtime,
+                    retry=True,
                 )
             if not self._has(nllb, NLLB_REQUIRED):
                 raise SetupError("The translation model download finished but files are missing; run this again.")
@@ -1917,6 +2089,7 @@ class Setup:
         code = self.run(
             [py, "-I", "-m", "huggingface_hub.cli.hf", "download", NLLB_BIG_REPO, *NLLB_FILES, "--local-dir", target],
             cwd=self.runtime,
+            retry=f"Downloading {NLLB_BIG_REPO}",
         )
         if code != 0:
             script = (
@@ -1927,6 +2100,7 @@ class Setup:
                 [py, "-I", "-c", script, NLLB_BIG_REPO, target, *NLLB_FILES],
                 "Downloading the better translation model",
                 cwd=self.runtime,
+                retry=True,
             )
         if not self._has(
             target, ("config.json", "pytorch_model.bin", "sentencepiece.bpe.model", "tokenizer_config.json")
@@ -2084,6 +2258,7 @@ class Setup:
                 ],
                 cwd=self.runtime,
                 extra_env={"HF_HUB_DISABLE_XET": "1"},
+                retry=f"Downloading {repo}",
             )
             if code != 0:
                 script = (
@@ -2096,6 +2271,7 @@ class Setup:
                     f"Downloading {repo} for the zero-shot voice converter",
                     cwd=self.runtime,
                     extra_env={"HF_HUB_DISABLE_XET": "1"},
+                    retry=True,
                 )
             if not self._has(target, files):
                 raise SetupError(f"The {repo} download finished but files are missing; run this again.")
@@ -2173,7 +2349,7 @@ class Setup:
             "ok = [nltk.download(name, download_dir=sys.argv[1], quiet=True) for name in sys.argv[2:]]\n"
             "sys.exit(0 if all(ok) else 1)"
         )
-        if self.run([py, "-I", "-c", script, target, *missing], cwd=self.runtime) != 0:
+        if self.run([py, "-I", "-c", script, target, *missing], cwd=self.runtime, retry="NLTK's data") != 0:
             warn(
                 "NLTK's data could not be downloaded (the next setup run tries again); until then the recording-text "
                 "analysis uses NLTK data found elsewhere or a simpler method."
@@ -2271,6 +2447,7 @@ class Setup:
             f"Downloading {spec['repo']}",
             cwd=self.runtime,
             extra_env={"HF_HUB_DISABLE_XET": "1"},
+            retry=True,
         )
         if not self._has(target, spec["required"]):
             raise SetupError(f"The {spec['repo']} download finished but files are missing; run this again.")
@@ -2320,6 +2497,7 @@ class Setup:
                 ],
                 cwd=self.runtime,
                 extra_env={"HF_HUB_DISABLE_XET": "1"},
+                retry=f"Downloading {HOLOS_REPO}",
             )
             if code != 0:
                 script = (
@@ -2332,6 +2510,7 @@ class Setup:
                     f"Downloading {HOLOS_REPO}",
                     cwd=self.runtime,
                     extra_env={"HF_HUB_DISABLE_XET": "1"},
+                    retry=True,
                 )
             if not self._has(target, HOLOS_FILES):
                 raise SetupError("The HolosTTS download finished but files are missing; run this again.")
@@ -2344,6 +2523,7 @@ class Setup:
             [py, "-I", "-c", script, stanza_dir, HOLOS_STANZA_PROCESSORS],
             "Downloading Stanza's Ukrainian models",
             cwd=self.runtime,
+            retry=True,
         )
         if not (stanza_dir / "resources.json").is_file() or not (stanza_dir / "uk" / "pos").is_dir():
             raise SetupError("Stanza's Ukrainian models are incomplete; run this again.")
@@ -2365,6 +2545,7 @@ class Setup:
                 [py, "-I", "-m", "huggingface_hub.cli.hf", "download", OMNIVOICE_REPO, "--local-dir", target],
                 cwd=self.runtime,
                 extra_env={"HF_HUB_DISABLE_XET": "1"},
+                retry=f"Downloading {OMNIVOICE_REPO}",
             )
             if code != 0:
                 script = (
@@ -2376,6 +2557,7 @@ class Setup:
                     "Downloading the OmniVoice model",
                     cwd=self.runtime,
                     extra_env={"HF_HUB_DISABLE_XET": "1"},
+                    retry=True,
                 )
             if not self._has(target, OMNIVOICE_REQUIRED):
                 raise SetupError("The OmniVoice download finished but files are missing; run this again.")
@@ -2394,6 +2576,7 @@ class Setup:
             [self.rvc_python(), "core.py", "prerequisites", "--pretraineds-hifigan", "--models", "--exe"],
             "Downloading the Applio prerequisites",
             cwd=self.applio,
+            retry=True,
         )
         if not self._has(self.applio, self.applio_required()):
             raise SetupError("The Applio prerequisites finished but files are missing; run this again.")
@@ -2680,13 +2863,12 @@ def fetch_checked(url: str, target: Path, sha256: str, label: str) -> None:
     rename."""
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
-    have = part.stat().st_size if part.is_file() else 0
-    request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
-    try:
-        with urllib.request.urlopen(request, timeout=120) as response:
-            if response.status == 416:  # the .part is already complete
-                pass
-            else:
+
+    def attempt() -> None:
+        have = part.stat().st_size if part.is_file() else 0
+        request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
                 resumed = have > 0 and response.status == 206
                 done = have if resumed else 0
                 total = done + int(response.headers.get("Content-Length") or 0)
@@ -2699,10 +2881,14 @@ def fetch_checked(url: str, target: Path, sha256: str, label: str) -> None:
                         if total and next_note <= done < total:
                             say(f"  {100 * done // total}% of {total / 1e9:.1f} GB")
                             next_note = (done // step + 1) * step
-    except urllib.error.HTTPError as error:
-        if error.code != 416:
-            raise SetupError(f"Downloading {label} failed ({error}); run setup again to resume.") from error
-    except OSError as error:
+                check_complete(response, done - (have if resumed else 0))
+        except urllib.error.HTTPError as error:
+            if error.code != 416:  # 416: the .part is already complete
+                raise
+
+    try:
+        with_retries(f"Downloading {label}", attempt)
+    except NETWORK_ERRORS as error:
         raise SetupError(f"Downloading {label} failed ({error}); run setup again to resume.") from error
     digest = hashlib.sha256()
     with part.open("rb") as handle:
@@ -2729,29 +2915,32 @@ def fetch_demucs(models_dir: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / DEMUCS_FILE
     part = folder / (DEMUCS_FILE + ".part")
-    have = part.stat().st_size if part.is_file() else 0
-    if have > DEMUCS_SIZE:
+    if part.is_file() and part.stat().st_size > DEMUCS_SIZE:
         part.unlink()
-        have = 0
-    if have < DEMUCS_SIZE:
+
+    def attempt() -> None:
+        have = part.stat().st_size if part.is_file() else 0
+        if have >= DEMUCS_SIZE:
+            return
         request = urllib.request.Request(DEMUCS_URL, headers={"Range": f"bytes={have}-"} if have else {})
-        try:
-            with urllib.request.urlopen(request, timeout=120) as response:
-                resumed = have > 0 and response.status == 206
-                done = have if resumed else 0
-                step = DEMUCS_SIZE // 10
-                next_note = (done // step + 1) * step
-                with part.open("ab" if resumed else "wb") as handle:
-                    for block in iter(lambda: response.read(1 << 20), b""):
-                        handle.write(block)
-                        done += len(block)
-                        if done >= next_note and done < DEMUCS_SIZE:
-                            say(f"  {100 * done // DEMUCS_SIZE}% of {DEMUCS_SIZE / 1e6:.0f} MB")
-                            next_note = (done // step + 1) * step
-        except OSError as error:
-            raise SetupError(
-                f"Downloading the music-removal model failed ({error}); run setup again to resume."
-            ) from error
+        with urllib.request.urlopen(request, timeout=120) as response:
+            resumed = have > 0 and response.status == 206
+            done = have if resumed else 0
+            step = DEMUCS_SIZE // 10
+            next_note = (done // step + 1) * step
+            with part.open("ab" if resumed else "wb") as handle:
+                for block in iter(lambda: response.read(1 << 20), b""):
+                    handle.write(block)
+                    done += len(block)
+                    if done >= next_note and done < DEMUCS_SIZE:
+                        say(f"  {100 * done // DEMUCS_SIZE}% of {DEMUCS_SIZE / 1e6:.0f} MB")
+                        next_note = (done // step + 1) * step
+            check_complete(response, done - (have if resumed else 0))
+
+    try:
+        with_retries("Downloading the music-removal model", attempt)
+    except NETWORK_ERRORS as error:
+        raise SetupError(f"Downloading the music-removal model failed ({error}); run setup again to resume.") from error
     digest = hashlib.sha256()
     with part.open("rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
