@@ -472,3 +472,56 @@ def test_the_installed_component_is_reported_even_when_turned_off(tmp_path, monk
     monkeypatch.setattr(cast.components, "off", lambda name: name == "cast")
     assert cast.installed(tmp_path, honour_off=False)
     assert not cast.installed(tmp_path)
+
+
+def test_a_search_again_that_cannot_start_keeps_the_result(data, monkeypatch):
+    one = "Narration.\n\n“Hello there,” said Ruth."
+    two = "No dialogue in this one."
+    found = {
+        "version": cast.VERSION,
+        "mode": "fast",
+        "language": "en",
+        "narrator": {"first_person": False, "name": ""},
+        "characters": [{"name": "Ruth", "gender": "f", "lines": 1}],
+        "lines": {"men": 0, "women": 1, "narrator": 0},
+        "chapters": [{"roles": {"1": "f"}, "remarks": {}}, {"roles": {}, "remarks": {}}],
+    }
+    book._save_cast(data, cast.key([one, two], "en", "fast"), found, [one, two])
+    monkeypatch.setattr(cast, "installed", lambda root: True)
+
+    def busy(*_a):
+        raise EngineError("busy", "another generation is running")
+
+    monkeypatch.setattr(book.tts, "start_exclusive", busy)
+    chapters = [{"title": "One", "text": one}, {"title": "Two", "text": two}]
+    params = {"chapters": chapters, "language": "en", "cast": "fast", "again": True}
+    with pytest.raises(EngineError):
+        asyncio.run(book.book_cast(Ctx(str(data.root)), params))
+    kept = book._cached_cast(data, [one, two], "en", "fast")
+    assert kept is not None and kept["characters"] == found["characters"]
+
+
+def test_a_search_again_replaces_the_result_of_the_whole_book(data, monkeypatch):
+    one = "Narration.\n\n“Hello there,” said Ruth."
+    two = "No dialogue in this one."
+    old = {
+        "version": cast.VERSION,
+        "mode": "fast",
+        "language": "en",
+        "narrator": {"first_person": False, "name": ""},
+        "characters": [{"name": "Ruth", "gender": "f", "lines": 1}],
+        "chapters": [{"roles": {"1": "f"}, "remarks": {}}, {"roles": {}, "remarks": {}}],
+    }
+    book._save_cast(data, cast.key([one, two], "en", "fast"), old, [one, two])
+    new = {**old, "characters": [{"name": "Rob", "gender": "m", "lines": 1}], "chapters": [{"roles": {"1": "m"}}]}
+
+    async def analyze(*_a):
+        return new
+
+    monkeypatch.setattr(book, "_analyze", analyze)
+    b = {"settings": {"language": "en", "cast": "fast"}}
+    found = asyncio.run(
+        book._search(Ctx(str(data.root)), data, [one, two], [one], b, lambda p: None, "job1", again=True)
+    )
+    assert found["characters"] == new["characters"]
+    assert [c["roles"] for c in found["chapters"]] == [{"1": "m"}, {}]

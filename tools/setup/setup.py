@@ -2914,10 +2914,17 @@ def ask_data_dir(plat: str, default: Path) -> Path:
 
 
 def _rmtree(path: Path) -> None:
-    if not os.path.lexists(path):
+    """Deletes a folder; a symlink or junction is removed as a link and its target stays."""
+    if path.is_symlink():
+        path.unlink()
+        return
+    if path.is_junction():
+        path.rmdir()
         return
 
-    def writable(func, target, _exc) -> None:  # noqa: ANN001 - shutil's callback
+    def writable(func, target, exc) -> None:  # noqa: ANN001 - shutil's callback
+        if isinstance(exc, FileNotFoundError):
+            return
         # Windows refuses to delete read-only files (git objects, some wheels).
         Path(target).chmod(0o700)
         func(target)
@@ -3153,7 +3160,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         meter = StepMeter(setup.data_dir, step_id, setup.step_gb(step_id)) if GUI else None
         try:
             step()
-        except SetupError as error:
+        except (SetupError, OSError) as error:
             say(f"Failed: {error}")
             failed.append(str(error))
             event(event="step", id=step_id, state="fail", message=str(error))
