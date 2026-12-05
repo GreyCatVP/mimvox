@@ -4,6 +4,8 @@ name: CI
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]
+  schedule:
+    - cron: "0 2 * * *"
 
 permissions:
   contents: read
@@ -15,6 +17,7 @@ concurrency:
 jobs:
   title:
     name: Conventional title
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Check the title
@@ -39,6 +42,7 @@ jobs:
       python: ${{ steps.diff.outputs.python }}
       engine: ${{ steps.diff.outputs.engine }}
       rust: ${{ steps.diff.outputs.rust }}
+      setup: ${{ steps.diff.outputs.setup }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,16 +50,23 @@ jobs:
 
       - name: Changed files
         id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          TITLE: ${{ github.event.pull_request.title }}
         run: |
+          if [[ "$EVENT" == schedule ]]; then echo "setup=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [[ "$TITLE" == "chore(release)"* ]]; then echo "setup=true" >> "$GITHUB_OUTPUT"; fi
           files=$(git diff --name-only HEAD^1 HEAD)
           echo "$files"
           check() { if grep -qE "$2" <<< "$files"; then echo "$1=true" >> "$GITHUB_OUTPUT"; fi; }
           check python '\.py$|^pyproject\.toml$|^\.github/workflows/(ci|lint)\.yml$'
           check engine '^engine/.*\.py$|^(pyproject\.toml|uv\.lock)$|^\.github/workflows/(ci|test)\.yml$'
           check rust '^crates/|(^|/)(Cargo\.toml|Cargo\.lock|rustfmt\.toml)$|^\.github/workflows/(ci|lint|test)\.yml$'
+          check setup '^(tools/setup|engine|scripts/build)/|^\.github/workflows/ci\.yml$'
 
   lint:
     name: Lint
+    if: github.event_name == 'pull_request'
     needs: changes
     uses: ./.github/workflows/lint.yml
     with:
@@ -64,8 +75,91 @@ jobs:
 
   test:
     name: Tests
+    if: github.event_name == 'pull_request'
     needs: changes
     uses: ./.github/workflows/test.yml
     with:
       rust: ${{ needs.changes.outputs.rust == 'true' }}
       engine: ${{ needs.changes.outputs.engine == 'true' }}
+
+  fresh-setup:
+    name: Fresh setup (${{ matrix.name }})
+    needs: changes
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest }
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-latest }
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUN: ${{ needs.changes.outputs.setup == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        if: env.RUN == 'true'
+
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: env.RUN == 'true'
+        with:
+          enable-cache: false
+
+      - name: Free space before
+        if: env.RUN == 'true'
+        run: df -h "$RUNNER_TEMP"
+
+      - name: Setup on an empty data folder
+        if: env.RUN == 'true'
+        run: |
+          unset UV_CACHE_DIR
+          profile="$RUNNER_TEMP/profile"
+          mkdir -p "$profile"
+          case "$RUNNER_OS" in
+            Linux) export XDG_CONFIG_HOME="$profile"; location="$profile/mimvox/location.toml" ;;
+            macOS) export HOME="$profile"; location="$profile/Library/Application Support/mimvox/location.toml" ;;
+            Windows) export LOCALAPPDATA="$profile"; location="$profile/mimvox/location.toml" ;;
+          esac
+          uv run --no-project --python 3.12 python tools/setup/setup.py --data-dir "$RUNNER_TEMP/data" --cpu --yes \
+            --skip-toolchain --skip-models --force \
+            --components speech,omnivoice,training,translation,native_accent,music_removal,ukrainian,voxcpm,chatterbox,cast
+          if [[ ! -f "$location" ]]; then echo "::error::setup wrote no $location"; exit 1; fi
+
+      - name: Check the runtime
+        if: env.RUN == 'true'
+        run: |
+          export LC_ALL=C
+          runtime="$RUNNER_TEMP/data/runtime"
+          if [[ "$RUNNER_OS" == Windows ]]; then python=Scripts/python.exe; llama=llama-server.exe; else python=bin/python; llama=llama-server; fi
+          pins() {
+            tr -d '\r' | grep -E '^[A-Za-z0-9][^ ]*==' | sed -E 's/\+[^;[:space:]]*$//' \
+              | awk -F'==' '{ n = tolower($1); gsub(/[-_.]+/, "-", n); print n "==" $2 }' \
+              | grep -vE '^(nvidia-|cuda-|triton==|pytorch-triton==)' | sort -u
+          }
+          status=0
+          check() {
+            local py="$runtime/$1/.venv/$python" unlocked
+            unlocked=$(comm -23 <(uv pip freeze --python "$py" | pins) <(pins < "tools/setup/locks/$1.txt"))
+            if [[ -n "$unlocked" ]]; then
+              echo "::error::$1 has packages that are not in tools/setup/locks/$1.txt:"
+              echo "$unlocked"
+              status=1
+            fi
+            if ! "$py" -c "$2"; then echo "::error::$1: $2 failed"; status=1; fi
+          }
+          check engine 'import omnivoice, whisper'
+          check holos 'from holos.models import HolosTTS'
+          check voxcpm 'from voxcpm import VoxCPM'
+          check chatterbox 'from chatterbox.mtl_tts import ChatterboxMultilingualTTS'
+          check applio 'import torch, faiss, librosa, torchcrepe'
+          if [[ ! -f "$runtime/llama/$llama" ]]; then echo "::error::no $llama in $runtime/llama"; status=1; fi
+          exit $status
+
+      - name: Disk use
+        if: always() && env.RUN == 'true'
+        run: |
+          df -h "$RUNNER_TEMP"
+          du -sh "$RUNNER_TEMP/data" "$RUNNER_TEMP/data"/* "$RUNNER_TEMP/data/runtime"/* 2>/dev/null || true
