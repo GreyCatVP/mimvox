@@ -279,8 +279,9 @@ CAST_DIR = "llm"
 CAST_OLD_DIR = "lyrics"  # where the dropped Sing feature kept the same file
 CAST_GB = 7.4
 CAST_MIN_VRAM_GB = 10.0  # 7.7 GB on the GPU while it reads, plus the desktop's share
-# OmniVoice: more than 3.1 GB on the card (measured on a 4 GB GTX 1650), or 12 GB of RAM to run on the processor.
-OMNIVOICE_MIN_VRAM_GB, OMNIVOICE_MIN_RAM_GB = 4.5, 12.0
+# GB of graphics memory, or of RAM to run on the processor, a speech model needs; measured on a 4 GB GTX 1650 with 8
+# GB of RAM, where OmniVoice needed more than 3.1 GB on the card and VoxCPM2's 5.7 GB of weights fit nowhere.
+MODEL_NEEDS = {"omnivoice": (5.0, 12.0), "voxcpm": (8.0, 16.0)}
 ENGINE_DIR = "engine"
 UV_PYTHON_DIR = "python"  # <runtime>/python, also in move_runtime.fix_venv_paths and crates/desktop/src/ui/setuprun.rs
 ENGINE_PYTHON = "3.14"
@@ -1384,26 +1385,24 @@ class Setup:
                 "(--add cast installs them anyway)."
             )
         ram = self.ram_gb()
-        if (
-            "omnivoice" in chosen
-            and first
-            and previous is None
-            and not (self.gpu.backend == "mps" or self.gpu.vram_gb >= OMNIVOICE_MIN_VRAM_GB)
-            and ram is not None
-            and ram < OMNIVOICE_MIN_RAM_GB
-        ):
-            chosen.discard("omnivoice")
-            if not chosen & set(SPEECH_MODELS):
-                chosen.add("chatterbox")
-            self.left_out["omnivoice"] = (
-                f"needs a GPU with {OMNIVOICE_MIN_VRAM_GB + 0.5:g} GB of memory or {OMNIVOICE_MIN_RAM_GB:g} GB of RAM",
-                "hardware",
-            )
-            say(
-                f"OmniVoice left out: it needs a GPU with {OMNIVOICE_MIN_VRAM_GB + 0.5:g} GB of memory or "
-                f"{OMNIVOICE_MIN_RAM_GB:g} GB of RAM, and this computer has {ram:.0f} GB "
-                "(--add omnivoice installs it anyway)."
-            )
+        for name, (gpu_gb, ram_gb) in MODEL_NEEDS.items():
+            if (
+                name in chosen
+                and first
+                and previous is None
+                and not (self.gpu.backend == "mps" or self.gpu.vram_gb >= gpu_gb - 0.5)
+                and ram is not None
+                and ram < ram_gb - 0.5
+            ):
+                chosen.discard(name)
+                self.left_out[name] = (f"needs a GPU with {gpu_gb:g} GB of memory or {ram_gb:g} GB of RAM", "hardware")
+                say(
+                    f"{CLONE_MODELS[name]['label'] if name in CLONE_MODELS else 'OmniVoice'} left out: it needs a GPU "
+                    f"with {gpu_gb:g} GB of memory or {ram_gb:g} GB of RAM, and this computer has {ram:.0f} GB "
+                    f"(--add {name} installs it anyway)."
+                )
+        if self.left_out.keys() & set(SPEECH_MODELS) and not chosen & set(SPEECH_MODELS):
+            chosen.add("chatterbox")
         if args.add:
             chosen |= parse(args.add)
         if args.better_translation == "yes":

@@ -419,3 +419,21 @@ def test_a_refused_omnivoice_stays_refused_after_start_up_and_auto_picks_another
     assert OMNIVOICE.status() == "no_memory"
     assert [d for e, d in ctx.events if e == "models"][-1]["tts"] == "ready"
     assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
+
+
+def test_voxcpm_that_does_not_fit_is_skipped_by_auto_and_refused_by_name(tmp_path, monkeypatch, no_omnivoice):
+    from mimvox_engine import worker_kit
+
+    runtime = install(tmp_path, "voxcpm", "chatterbox")
+    runtime["device"] = {"backend": "cuda", "vram_gb": 4.0}
+    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (8 * 2**30, 4 * 2**30))
+    probe(runtime)
+    assert clone.VOXCPM.status() == "no_memory" and not clone.VOXCPM.available()
+    assert tts.speech_language({"language": "en"})[1] is clone.CHATTERBOX
+    with pytest.raises(EngineError) as e:
+        tts.check_backend_ready(tts.speech_language({"language": "en", "model": "voxcpm"})[1])
+    assert e.value.code == "no_memory" and "VoxCPM2 does not fit" in e.value.message
+    runtime["device"]["vram_gb"] = 12.0
+    clone.VOXCPM._status = "missing"
+    probe(runtime)
+    assert clone.VOXCPM.available()

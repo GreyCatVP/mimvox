@@ -757,7 +757,11 @@ def test_a_first_install_from_the_app_leaves_out_what_this_computer_cannot_run(t
     s.resolve_components(setup.parse_args(["--components", ",".join(setup.COMPONENTS)]))
     assert "omnivoice" not in s.components and "cast" not in s.components
     assert "chatterbox" in s.components
-    assert {k: v[1] for k, v in s.left_out.items()} == {"omnivoice": "hardware", "cast": "hardware"}
+    assert {k: v[1] for k, v in s.left_out.items()} == {
+        "omnivoice": "hardware",
+        "voxcpm": "hardware",
+        "cast": "hardware",
+    }
 
     monkeypatch.setattr(setup.Setup, "ram_gb", lambda self: 16.0)
     s = make(tmp_path / "b")
