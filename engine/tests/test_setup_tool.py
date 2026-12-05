@@ -1,8 +1,12 @@
 import importlib.util
+import io
 import json
 import os
+import shutil
 import sys
+import tarfile
 import time
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -547,6 +551,32 @@ def test_character_voices_take_the_gemma_file_sing_left(tmp_path, monkeypatch):
     s.cast_model()
     assert (s.models_dir / setup.CAST_DIR / setup.CAST_FILE).read_bytes() == b"gemma"
     assert not old.parent.exists()
+
+
+@pytest.mark.parametrize(
+    ("plat", "name", "top"),
+    [("windows", "llama-win.zip", ""), ("linux", "llama-linux.tar.gz", "llama-b1/")],
+)
+def test_the_character_voices_runtime_installs_on_a_fresh_runtime(tmp_path, monkeypatch, plat, name, top):
+    exe = "llama-server.exe" if plat == "windows" else "llama-server"
+    built = tmp_path / name
+    if name.endswith(".zip"):
+        with zipfile.ZipFile(built, "w") as z:
+            z.writestr(f"{top}{exe}", b"server")
+    else:
+        with tarfile.open(built, "w:gz") as tar:
+            info = tarfile.TarInfo(f"{top}{exe}")
+            info.size = 6
+            tar.addfile(info, io.BytesIO(b"server"))
+    s = setup.Setup(root=tmp_path / "root", plat=plat, arch="x64", data_dir=tmp_path / "data", uv_path="uv")
+    monkeypatch.setattr(setup.Setup, "llama_build", lambda self: (name, "sha"))
+    monkeypatch.setattr(setup, "url_bytes", lambda url: 6)
+    monkeypatch.setattr(setup, "expect_download", lambda size: None)
+    monkeypatch.setattr(setup, "fetch_checked", lambda url, dest, sha, label: shutil.copy(built, dest))
+    s.cast_runtime()
+    assert (s.llama_dir / exe).read_bytes() == b"server"
+    assert s.has_llama()
+    assert not (s.temp_dir() / "llama-unpack").exists()
 
 
 def test_llama_build_follows_the_gpu(tmp_path, nvidia):

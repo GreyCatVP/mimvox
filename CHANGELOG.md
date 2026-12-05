@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* **Setup finishes again with Character voices:** a first install with them (on by default with a GPU of 10 GB or a
+  Mac) stopped at "Character voices: runtime" with a FileNotFoundError, and so did adding them in Settings > Modules.
 * **Release pages start with a download table:** the Windows, Linux and macOS installers, each a direct link, above
   the notes. The Updates window leaves the table out and shows a release's warning as plain text.
 
