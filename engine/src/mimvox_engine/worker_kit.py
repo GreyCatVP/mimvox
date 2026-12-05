@@ -79,7 +79,15 @@ def is_vram_error(exc):
     if type(exc).__name__ == "OutOfMemoryError":
         return True
     text = str(exc)
-    return "CUDA out of memory" in text or "CUBLAS_STATUS_ALLOC_FAILED" in text or "cudaErrorMemoryAllocation" in text
+    return any(
+        m in text
+        for m in (
+            "CUDA out of memory",
+            "CUBLAS_STATUS_ALLOC_FAILED",
+            "cudaErrorMemoryAllocation",
+            "MPS backend out of memory",
+        )
+    )
 
 
 def gpu_release_cache():

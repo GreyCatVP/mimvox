@@ -17,6 +17,10 @@
   runs out.
 * **Speech right after training says it is still loading:** on a computer without OmniVoice, a request sent while
   the models came back after a training said "No installed voice model speaks English" instead of waiting.
+* **A model that does not fit on a Mac says so instead of slowing the Mac down:** macOS swapped a model that did not
+  fit (VoxCPM2 on a 24 GB Mac went into swap), and a model it stopped was started again and then reported as an
+  error. Now Mimvox watches the Mac's own memory pressure: when the Mac runs short while a model grows, that model is
+  stopped and the app says which model could not run, like on Linux and Windows.
 * **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
   laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 
