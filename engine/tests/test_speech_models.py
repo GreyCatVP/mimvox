@@ -437,3 +437,19 @@ def test_voxcpm_that_does_not_fit_is_skipped_by_auto_and_refused_by_name(tmp_pat
     clone.VOXCPM._status = "missing"
     probe(runtime)
     assert clone.VOXCPM.available()
+
+
+def test_voxcpm_does_not_fit_a_4_gb_nvidia_card_with_8_gb_of_ram(monkeypatch):
+    import subprocess
+
+    from mimvox_engine import server, worker_kit
+
+    def smi(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout="NVIDIA GeForce GTX 1650, 4096\n")
+
+    monkeypatch.setattr(server.subprocess, "run", smi)
+    monkeypatch.setattr(worker_kit, "physical_memory", lambda: (8 * 2**30, 4 * 2**30))
+    runtime = {"device": {"backend": "cuda", "vendor": "nvidia"}}
+    assert server._device_info(runtime)["vram_gb"] == 4.0
+    assert not clone.VOXCPM.fits(runtime)
+    assert clone.VOXCPM.fits({"device": {"backend": "cuda", "vendor": "nvidia", "vram_gb": 12.0}})

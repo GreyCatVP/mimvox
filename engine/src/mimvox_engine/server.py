@@ -244,6 +244,8 @@ def _device_info(runtime: dict[str, Any]) -> dict[str, Any]:
             )
             name, mem = [p.strip() for p in out.split(",")]
             info.update(name=name, vram_gb=round(float(mem) / 1024.0, 1))
+            # Setup writes vram_gb only for AMD; the models' fit rules read it from the runtime.
+            runtime.setdefault("device", {}).setdefault("vram_gb", info["vram_gb"])
         except Exception:
             info["name"] = "NVIDIA GPU"
     elif backend == "mps":
