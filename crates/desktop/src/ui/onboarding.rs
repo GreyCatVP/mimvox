@@ -692,6 +692,33 @@ fn scene_setup_running(s: &mut AppState) {
     s.onboarding.setup_started = true;
     super::setuprun::scene_running(s);
 }
+fn scene_setup_missing_part(s: &mut AppState) {
+    base(s);
+    s.onboarding.setup_started = true;
+    s.onboarding.runtime_present = true;
+    super::setuprun::scene_finished_missing(s);
+}
+
+fn scene_missing_banner(s: &mut AppState) {
+    scene_ready_gpu(s);
+    s.screen = Screen::Record;
+    s.setup.phase = super::setuprun::Phase::Finished(true);
+    s.setup.missing = vec![
+        ("cast".into(), super::setuprun::SCENE_CAST_FAILED.into()),
+        ("ukrainian".into(), "The HolosTTS download finished but files are missing; run this again.".into()),
+    ];
+}
+
+fn scene_missing_retry_failed(s: &mut AppState) {
+    scene_install_training(s);
+    s.setup.phase = super::setuprun::Phase::Finished(true);
+    s.setup.adding = Some("training".into());
+    s.setup.missing = vec![(
+        "training".into(),
+        "Downloading Applio failed (<urlopen error timed out>); run setup again to resume.".into(),
+    )];
+}
+
 fn scene_ready_gpu(s: &mut AppState) {
     base(s);
     s.onboarding.runtime_present = true;
@@ -718,6 +745,9 @@ pub fn scenes() -> &'static [super::Scene] {
         ("onboarding-setup", scene_setup_missing),
         ("onboarding-setup-running", scene_setup_running),
         ("install-training", scene_install_training),
+        ("onboarding-setup-missing", scene_setup_missing_part),
+        ("setup-missing-banner", scene_missing_banner),
+        ("setup-missing-retry-failed", scene_missing_retry_failed),
         ("onboarding-ready", scene_ready_gpu),
         ("onboarding-cpu", scene_cpu_warning),
         ("onboarding-stopped", scene_engine_stopped),

@@ -723,6 +723,36 @@ pub fn scene_running(s: &mut AppState) {
     s.setup.show_log = true;
 }
 
+pub const SCENE_CAST_FAILED: &str =
+    "Downloading llama.cpp failed (HTTP Error 503: Service Unavailable); run setup again to resume.";
+
+pub fn scene_finished_missing(s: &mut AppState) {
+    let plan = [
+        ("toolchain", "System tools", StepState::Ok, None),
+        ("engine_env", "Speech engine", StepState::Ok, None),
+        ("omnivoice", "OmniVoice: model", StepState::Ok, None),
+        ("whisper", "Speech recognition (Whisper)", StepState::Ok, None),
+        ("cast_runtime", "Character voices: runtime", StepState::Failed, Some(SCENE_CAST_FAILED)),
+        ("cast_model", "Character voices: model", StepState::Skipped, None),
+        ("runtime_toml", "Finishing", StepState::Ok, None),
+    ];
+    s.setup.phase = Phase::Finished(true);
+    s.setup.steps = plan
+        .iter()
+        .map(|(id, label, state, message)| Step {
+            id: (*id).into(),
+            label: (*label).into(),
+            state: *state,
+            message: message.map(str::to_owned),
+            gb: 1.0,
+            done: 0.0,
+            work: true,
+            written: None,
+        })
+        .collect();
+    s.setup.missing = vec![("cast".into(), SCENE_CAST_FAILED.into())];
+}
+
 pub fn chosen_gb(s: &AppState) -> f32 {
     COMPONENTS.iter().filter(|c| c.id == "speech" || !s.setup.left_out.iter().any(|x| x == c.id)).map(|c| c.gb).sum()
 }
