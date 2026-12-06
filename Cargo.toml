@@ -19,3 +19,6 @@ codegen-units = 1
 # equivalent.
 [patch."https://github.com/anomalyco/rune"]
 rune = { path = "crates/desktop/vendor/rune-patched" }
+
+[profile.dev.package."*"]
+opt-level = 2
