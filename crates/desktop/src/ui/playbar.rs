@@ -58,8 +58,8 @@ pub struct PlaybarState {
     pub looped: bool,
     pub speed: f32,
     pub speed_menu: bool,
-    /// The picture of a video is hidden: only its sound plays.
-    pub hide_video: bool,
+    /// The screens that show the video's picture: each keeps its own choice. A new track shows it on its own.
+    video_on: Vec<Screen>,
     /// The picture covers the screen between the header and the bar.
     pub video_big: bool,
     /// Where the floating picture was dragged, as fractions of the room it can move in (so it keeps its place
@@ -78,7 +78,7 @@ impl Default for PlaybarState {
             looped: false,
             speed: 1.0,
             speed_menu: false,
-            hide_video: false,
+            video_on: Vec::new(),
             video_big: false,
             video_at: None,
             video_from: [0.0; 2],
@@ -123,6 +123,7 @@ fn start(s: &mut AppState, path: &Path, title: String, what: String, source: Sou
         track,
         video: None,
     });
+    s.playbar.video_on = vec![screen_of(source)];
     s.playbar.watch = Some((track, shell::clock_now(s) + STALL_S));
     jump(track, 0.0, len_s);
     Ok(())
@@ -136,9 +137,16 @@ pub fn settle(s: &mut AppState, tx: &mut rune::Tx) -> bool {
     let n = s.playbar.now.as_ref();
     PLAYING.store(n.is_some_and(|n| n.status == Status::Playing), Relaxed);
     SPEED.store(s.playbar.speed.to_bits(), Relaxed);
-    let show = !s.playbar.hide_video && !s.shell.scripted();
+    let show = video_shown(s) && !s.shell.scripted();
     let size = if s.playbar.video_big { super::video::BIG } else { super::video::SMALL };
-    super::video::follow(n.filter(|_| show).and_then(|n| n.video.as_deref().map(|v| (v, n.track, size))));
+    super::video::follow(n.and_then(|n| {
+        let path = n.video.as_deref()?;
+        Some(super::video::Want { path, track: n.track, size, at: n.pos_s, shown: show })
+    }));
+    // A paused or finished track does not redraw by itself: look again until the first frame of a shown video is in.
+    if show && n.is_some_and(|n| n.video.is_some()) && super::video::pixels().is_some_and(|p| p.size() == (0, 0)) {
+        tx.wake_at(shell::clock_now(s) + 0.05);
+    }
     let Some((track, due)) = s.playbar.watch else { return false };
     let now = shell::clock_now(s);
     if now < due {
@@ -836,7 +844,7 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .child(text(speed_label(speed)).font(ty::NUM).color(if speed != 1.0 { p.accent } else { p.text }))
         .child(icon_el(&icons::CHEVRON_DOWN, 11.0, p.text_dim));
     let close = round_button(p, "pb-close", &icons::CLOSE, "Close the player", false, stop);
-    let shown = !s.playbar.hide_video;
+    let shown = video_shown(s);
     let video = n.video.is_some().then(|| {
         round_button(
             p,
@@ -844,9 +852,7 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
             &icons::VIDEO,
             if shown { "Hide the video" } else { "Show the video" },
             shown,
-            |s| {
-                s.playbar.hide_video = !s.playbar.hide_video;
-            },
+            |s| show_video(s, !video_shown(s)),
         )
         .checked(shown)
     });
@@ -1039,14 +1045,16 @@ pub fn overlay(s: &AppState, p: Palette, window: Option<[f32; 2]>) -> Vec<El> {
 }
 
 const SMALL_W: f32 = 384.0;
+/// The picture's distance from the header, the bar and the window's sides: the bar's own side margin.
+const VIDEO_GAP: f32 = 16.0;
 
 /// Where the small picture can go: (left, top, right, bottom) of its top-left corner, between the header and the bar.
 static ROOM: std::sync::Mutex<[f32; 4]> = std::sync::Mutex::new([0.0; 4]);
 
 fn video_room(window: [f32; 2], w: f32, h: f32) -> [f32; 4] {
-    let top = super::shell::HEADER_HEIGHT + 8.0;
-    let bottom = (window[1] - DOCK_H - 10.0 - h).max(top);
-    [16.0, top, (window[0] - 16.0 - w).max(16.0), bottom]
+    let top = super::shell::HEADER_HEIGHT + VIDEO_GAP;
+    let bottom = (window[1] - DOCK_H - VIDEO_GAP - h).max(top);
+    [VIDEO_GAP, top, (window[0] - VIDEO_GAP - w).max(VIDEO_GAP), bottom]
 }
 
 fn drag_video(s: &mut AppState, d: &mut Drag) {
@@ -1065,11 +1073,33 @@ fn drag_video(s: &mut AppState, d: &mut Drag) {
     }
 }
 
+fn screen_of(source: Source) -> Screen {
+    match source {
+        Source::Speak => Screen::Speak,
+        Source::Redub => Screen::Redub,
+        Source::Record => Screen::Record,
+        Source::Voices => Screen::Voices,
+        Source::Design => Screen::Design,
+    }
+}
+
+fn video_shown(s: &AppState) -> bool {
+    s.playbar.video_on.contains(&s.screen)
+}
+
+fn show_video(s: &mut AppState, show: bool) {
+    let screen = s.screen;
+    s.playbar.video_on.retain(|&on| on != screen);
+    if show {
+        s.playbar.video_on.push(screen);
+    }
+}
+
 /// The video's picture, while its sound plays and it is not hidden: a small window that can be dragged anywhere
 /// (it keeps its place in proportion when the window is resized), or the whole screen between the header and the
 /// bar. Its play button and the space bar pause and resume the track.
 fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
-    let n = s.playbar.now.as_ref().filter(|n| n.video.is_some() && !s.playbar.hide_video)?;
+    let n = s.playbar.now.as_ref().filter(|n| n.video.is_some() && video_shown(s))?;
     let pixels = super::video::pixels()?;
     let big = s.playbar.video_big;
     let dark = |b: El| b.fill(Color::BLACK.alpha(0.5));
@@ -1091,9 +1121,7 @@ fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
             &icons::CLOSE,
             "Hide the video (the sound plays on)",
             false,
-            |s| {
-                s.playbar.hide_video = true;
-            },
+            |s| show_video(s, false),
         )));
     let play = dark(round_button(
         p,
@@ -1113,6 +1141,7 @@ fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
         .pixels_fit(&pixels, rune::SurfaceFit::Fit)
         .shadow(14.0, 40.0, p.shadow)
         .motion(rune::Spring::NONE)
+        .transition(rune::Transition::none())
         .focusable(true)
         .on_key(on_key);
     let inset = if big { 10.0 } else { 6.0 };
@@ -1123,8 +1152,8 @@ fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
         Some(inset),
     ));
     if big {
-        let bottom = DOCK_H + 10.0;
-        return Some(panel.pin(Some(16.0), Some(super::shell::HEADER_HEIGHT + 8.0), Some(16.0), Some(bottom)));
+        let (top, bottom) = (super::shell::HEADER_HEIGHT + VIDEO_GAP, DOCK_H + VIDEO_GAP);
+        return Some(panel.pin(Some(VIDEO_GAP), Some(top), Some(VIDEO_GAP), Some(bottom)));
     }
     let (w, h) = (SMALL_W, SMALL_W * 9.0 / 16.0);
     let room = video_room(window, w, h);
@@ -1536,6 +1565,37 @@ mod tests {
             }
         }
         writer.join().unwrap();
+    }
+
+    #[test]
+    fn each_screen_keeps_its_own_choice_to_show_the_video() {
+        let mut s = AppState { screen: Screen::Redub, ..AppState::default() };
+        s.playbar.video_big = true;
+        s.playbar.now = Some(Now {
+            path: "/tmp/dub.wav".into(),
+            title: String::new(),
+            what: String::new(),
+            source: Source::Redub,
+            status: Status::Playing,
+            pos_s: 0.0,
+            len_s: 10.0,
+            live: false,
+            loaded: None,
+            track: 1,
+            video: Some("/tmp/dub.mp4".into()),
+        });
+        s.playbar.video_on = vec![Screen::Redub];
+        assert!(video_shown(&s));
+        shell::set_screen(&mut s, Screen::Voices);
+        assert!(!video_shown(&s));
+        show_video(&mut s, true);
+        shell::set_screen(&mut s, Screen::Redub);
+        show_video(&mut s, false);
+        assert!(!video_shown(&s));
+        shell::set_screen(&mut s, Screen::Voices);
+        assert!(video_shown(&s) && s.playbar.video_big, "Voices remembers its own choice");
+        shell::set_screen(&mut s, Screen::Speak);
+        assert!(!video_shown(&s));
     }
 
     #[test]

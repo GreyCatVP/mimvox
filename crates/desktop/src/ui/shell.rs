@@ -700,6 +700,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     overlays.extend(super::voiceimport::overlay(s, &p));
     overlays.extend(super::lang::overlay(s, &p)); // after the panels: a language chip inside one opens above it
     overlays.extend(super::record::files_overlay(s, &p));
+    if s.shell.language_menu_open {
+        overlays.push(language_menu(s, p));
+    }
     let dock =
         super::playbar::view(s, p, cx.layout_with(super::playbar::RAIL, |r| r), cx.env().scale, !overlays.is_empty());
     let toasts_at = if dock.is_some() { super::playbar::DOCK_H + 14.0 } else { 26.0 };
@@ -713,14 +716,12 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if rounded {
         root = root.radius(WINDOW_RADIUS).clip_rounded(WINDOW_RADIUS);
     }
-    for overlay in overlays {
-        root = root.child(overlay);
-    }
+    // The video's picture floats over the page, under every menu and dialog.
     for layer in super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
         root = root.child(layer);
     }
-    if s.shell.language_menu_open {
-        root = root.child(language_menu(s, p));
+    for overlay in overlays {
+        root = root.child(overlay);
     }
     let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));
     if rounded {
@@ -1373,11 +1374,10 @@ fn voice_menu(s: &AppState, p: Palette) -> El {
         .padding(8.0)
         .gap(6.0)
         .radius(radius::PANEL + 4.0)
-        .fill(rune::oklcha(0.2, 0.03, 255.0, 0.88))
+        .fill(rune::oklcha(0.2, 0.03, 255.0, 1.0))
         .gradient(p.glass_top, p.glass_bottom)
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
-        .backdrop_blur(28.0)
         .anchored("voice-pill", Side::Bottom, Align::End, 8.0)
         .transition(rune::Transition::scale(0.98))
         .child(list)
