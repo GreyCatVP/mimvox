@@ -21,6 +21,9 @@
   fit (VoxCPM2 on a 24 GB Mac went into swap), and a model it stopped was started again and then reported as an
   error. Now Mimvox watches the Mac's own memory pressure: when the Mac runs short while a model grows, that model is
   stopped and the app says which model could not run, like on Linux and Windows.
+* **Character voices say when the graphics card is too small for them:** on a card smaller than the language model,
+  finding who speaks said to close programs and try again, though it could never fit. Now it says the card is too
+  small and suggests reading the book in one voice.
 * **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
   laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 
