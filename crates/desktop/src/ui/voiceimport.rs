@@ -8,6 +8,7 @@ use super::shell::{self, VoiceInfo};
 use super::theme::{Palette, radius, ty};
 use super::voices::kit;
 use crate::engine::EngineMsg;
+use crate::i18n::t;
 use crate::state::AppState;
 
 #[derive(Default)]
@@ -63,12 +64,12 @@ fn has_ext(path: &str, ext: &str) -> bool {
     Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
-fn problem(f: &Form) -> Option<&'static str> {
+fn problem(f: &Form) -> Option<String> {
     if !f.model.is_empty() && !has_ext(f.model, "pth") {
-        return Some("The model must be a .pth file.");
+        return Some(t("voiceimport.model_pth"));
     }
     if !f.index.is_empty() && !has_ext(f.index, "index") {
-        return Some("The index must be an .index file.");
+        return Some(t("voiceimport.index_ext"));
     }
     None
 }
@@ -171,17 +172,14 @@ fn submit(s: &mut AppState) {
             s.voiceimport.pending = Some(id);
             s.voiceimport.error = None;
         }
-        None => {
-            s.voiceimport.error =
-                Some("The voice engine is not running: press the status at the top right, then Retry.".into())
-        }
+        None => s.voiceimport.error = Some(t("voices.engine_not_running")),
     }
 }
 
 pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
     match msg {
         EngineMsg::Exited { .. } if s.voiceimport.pending.take().is_some() => {
-            s.voiceimport.error = Some("The voice engine stopped. Try again once it is running.".into());
+            s.voiceimport.error = Some(t("voiceimport.engine_stopped"));
         }
         EngineMsg::Response { id, result } if s.voiceimport.pending == Some(*id) => {
             s.voiceimport.pending = None;
@@ -193,12 +191,10 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     super::voices::select(s, &id);
                     s.voiceimport = ImportState::default();
                     shell::refresh_voices(s);
-                    shell::toast(s, Tone::Success, "Voice imported.");
+                    shell::toast(s, Tone::Success, t("voiceimport.imported"));
                 }
-                Ok(None) => s.voiceimport.error = Some("The engine did not return the new voice.".into()),
-                Err(e) => {
-                    s.voiceimport.error = Some(super::errors::say_or(e, "The voice could not be imported. Try again."))
-                }
+                Ok(None) => s.voiceimport.error = Some(t("voiceimport.no_voice")),
+                Err(e) => s.voiceimport.error = Some(super::errors::say_or(e, &t("voiceimport.failed"))),
             }
         }
         _ => {}
@@ -229,7 +225,7 @@ fn path_line(s: &AppState, p: &Palette, label: &str, field: Field, placeholder: 
         Field::Reference => "import-reference",
     };
     let input = kit::field(p, edit, placeholder, move |s: &mut AppState| s.voiceimport.edit(field)).key(key);
-    let pick = Button::new("Choose…")
+    let pick = Button::new(t("voiceimport.choose"))
         .small()
         .secondary()
         .key(format!("{key}-choose"))
@@ -246,24 +242,21 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
     }
     let busy = f.pending.is_some();
     let form = f.form();
-    let head = col().w_full().gap(4.0).child(text("Import voice model").font(ty::TITLE).color(p.text)).child(
-        text("Use an RVC or Applio model you already have. It needs no training.")
-            .font(ty::CAPTION)
-            .color(p.text_dim)
-            .wrap(),
-    );
-    let name = kit::field(p, &f.name, "Voice name", |s: &mut AppState| &mut s.voiceimport.name).key("import-name");
+    let head = col()
+        .w_full()
+        .gap(4.0)
+        .child(text(t("voiceimport.title")).font(ty::TITLE).color(p.text))
+        .child(text(t("voiceimport.subtitle")).font(ty::CAPTION).color(p.text_dim).wrap());
+    let name =
+        kit::field(p, &f.name, &t("voices.voice_name"), |s: &mut AppState| &mut s.voiceimport.name).key("import-name");
     let code = if f.language.is_empty() { "en".to_owned() } else { f.language.clone() };
     let chip = lang::chip(p, "import-lang", &lang::label(&code), lang::Target::Import, !busy);
-    let clip_hint = row().w_full().gap(12.0).child(el().w(LABEL_W)).child(
-        text("Speech is cloned from this clip; the model refines the timbre.")
-            .font(ty::CAPTION)
-            .color(p.text_dim)
-            .wrap()
-            .grow(1.0)
-            .min_w(0.0),
-    );
-    let consent = kit::checkbox(p, f.consent, "This is my voice, or I have the owner's permission to use it", |s| {
+    let clip_hint = row()
+        .w_full()
+        .gap(12.0)
+        .child(el().w(LABEL_W))
+        .child(text(t("voiceimport.clip_hint")).font(ty::CAPTION).color(p.text_dim).wrap().grow(1.0).min_w(0.0));
+    let consent = kit::checkbox(p, f.consent, &t("voiceimport.consent"), |s| {
         if s.voiceimport.pending.is_none() {
             s.voiceimport.consent = !s.voiceimport.consent;
         }
@@ -272,16 +265,16 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
     let mut fields = col()
         .w_full()
         .gap(10.0)
-        .child(line(p, "Name", name))
-        .child(path_line(s, p, "Model (.pth)", Field::Model, "The voice model file"))
-        .child(path_line(s, p, "Index (optional)", Field::Index, "The .index file, if you have one"))
-        .child(path_line(s, p, "Reference clip", Field::Reference, "A short, clean recording of the same voice"))
+        .child(line(p, &t("voiceimport.name"), name))
+        .child(path_line(s, p, &t("voiceimport.model"), Field::Model, &t("voiceimport.model_placeholder")))
+        .child(path_line(s, p, &t("voiceimport.index"), Field::Index, &t("voiceimport.index_placeholder")))
+        .child(path_line(s, p, &t("voiceimport.reference"), Field::Reference, &t("voiceimport.reference_placeholder")))
         .child(clip_hint)
-        .child(line(p, "Language", row().child(chip)))
+        .child(line(p, &t("voiceimport.language"), row().child(chip)))
         .child(el().h(2.0))
         .child(consent);
     if let Some(why) = problem(&form) {
-        fields = fields.child(kit::notice(p, Tone::Warning, why));
+        fields = fields.child(kit::notice(p, Tone::Warning, &why));
     }
     if let Some(err) = &f.error {
         fields = fields.child(kit::notice(p, Tone::Danger, err).key("import-error"));
@@ -298,9 +291,17 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         .w_full()
         .justify_end()
         .gap(10.0)
-        .child(Button::new("Cancel").small().secondary().key("import-cancel").disabled(busy).on_press(close).build(*p))
         .child(
-            Button::new(if busy { "Importing…" } else { "Import" })
+            Button::new(t("voiceimport.cancel"))
+                .small()
+                .secondary()
+                .key("import-cancel")
+                .disabled(busy)
+                .on_press(close)
+                .build(*p),
+        )
+        .child(
+            Button::new(if busy { t("voiceimport.importing") } else { t("voiceimport.import") })
                 .small()
                 .primary()
                 .key("import-submit")
@@ -404,10 +405,10 @@ mod tests {
     #[test]
     fn wrong_file_types_are_named() {
         let zip = form("Anna", "/m/anna.zip", "", "/r/clip.mp3", true);
-        assert_eq!(problem(&zip), Some("The model must be a .pth file."));
+        assert_eq!(problem(&zip).as_deref(), Some("The model must be a .pth file."));
         assert!(!can_import(&zip));
         let idx = form("Anna", "/m/anna.pth", "/m/anna.pth", "/r/clip.mp3", true);
-        assert_eq!(problem(&idx), Some("The index must be an .index file."));
+        assert_eq!(problem(&idx).as_deref(), Some("The index must be an .index file."));
         assert!(!can_import(&idx));
         assert_eq!(problem(&form("", "", "", "", false)), None);
     }
