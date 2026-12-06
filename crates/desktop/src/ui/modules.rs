@@ -75,21 +75,19 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
     let EngineMsg::Response { id, result } = msg else { return };
     let Some((_, name, on)) = s.modules.toggle_req.filter(|(r, _, _)| r == id) else { return };
     s.modules.toggle_req = None;
-    let label = setuprun::component(name).map_or(name, |c| c.label);
+    let label = setuprun::component(name).map_or_else(|| name.to_owned(), Component::label);
     match result {
         Ok(_) => {
             shell::toast(
                 s,
                 Tone::Success,
-                if on { format!("{label} is on.") } else { format!("{label} is off; its files stay.") },
+                if on { tf("modules.now_on", &[("name", &label)]) } else { tf("modules.now_off", &[("name", &label)]) },
             );
             shell::restart_engine(s);
         }
-        Err(e) => shell::toast(
-            s,
-            Tone::Danger,
-            super::errors::say_or(e, &format!("{label} could not be changed. Try again.")),
-        ),
+        Err(e) => {
+            shell::toast(s, Tone::Danger, super::errors::say_or(e, &tf("modules.change_failed", &[("name", &label)])))
+        }
     }
 }
 
@@ -153,11 +151,11 @@ fn module_row(s: &AppState, p: Palette, c: &'static Component) -> El {
             row()
                 .gap(8.0)
                 .center_y()
-                .child(text(c.label).font(ty::LABEL).color(p.text))
+                .child(text(c.label()).font(ty::LABEL).color(p.text))
                 .child(badge(p, &word, tone))
                 .child(text(format!("{:.1} GB", c.gb)).font(ty::CAPTION).color(p.text_faint)),
         )
-        .child(text(c.what).font(ty::CAPTION).color(p.text_dim).wrap())
+        .child(text(c.what()).font(ty::CAPTION).color(p.text_dim).wrap())
         .children(last_model.then(|| text(t("modules.last_model")).font(ty::CAPTION).color(p.text_faint).wrap()));
     // Turn off / Remove and the delete confirmation swap at once: cross-fading, both sets overlapped and overflowed.
     let mut actions = row().key(format!("module-actions-{id}")).gap(8.0).center_y().instant_changes();
