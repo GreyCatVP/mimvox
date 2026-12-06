@@ -775,8 +775,8 @@ The defaults are the validated settings; you do not need to change them.
 
 ### Speech marks: laugh, whisper, slow
 
-Write a mark in square brackets in the text to change how it is read. **Marks** at the top of the text box inserts
-one where the cursor is. The words are always English, whatever the language of the text.
+Write a mark in square brackets in the text to change how it is read. The brackets button beside Undo and Redo
+opens the list of marks and inserts one where the cursor is. The words are always English, whatever the language of the text.
 
 | Mark | What it does | Models |
 | --- | --- | --- |

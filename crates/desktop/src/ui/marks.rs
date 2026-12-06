@@ -1,7 +1,7 @@
 //! Speech marks in the Speak text: `[laugh]` makes a sound there, `[whisper]` and `[slow]` act to the end of the
 //! sentence. The engine's `marks.py` reads them; a model drops the marks it does not use.
 
-use super::components::{Button, icons, popover};
+use super::components::{icon_button_if, icons, popover};
 use super::speak;
 use super::theme::{Palette, motion, ty};
 use crate::i18n::{t, tf};
@@ -99,15 +99,11 @@ pub fn spans(s: &AppState, p: Palette) -> Vec<Span> {
         .collect()
 }
 
+/// An icon like Undo and Redo beside it: a label did not fit the head row in longer languages.
 pub fn button(p: Palette) -> El {
-    Button::new(t("speak.marks"))
-        .ghost()
-        .small()
-        .icon(&icons::BRACKETS)
-        .key("speak-marks")
-        .help(t("speak.marks_help"))
-        .on_press(|s: &mut AppState| s.speak.marks_menu = !s.speak.marks_menu)
-        .build(p)
+    icon_button_if(p, "speak-marks", &icons::BRACKETS, &t("speak.marks_help"), true, |s: &mut AppState| {
+        s.speak.marks_menu = !s.speak.marks_menu
+    })
 }
 
 fn insert(s: &mut AppState, mark: &str) {
@@ -158,6 +154,7 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
     let content = col()
         .w_full()
         .gap(12.0)
+        .child(text(t("speak.marks")).font(ty::TITLE).color(p.text))
         .child(group(t("speak.marks_sounds"), t("speak.marks_sounds_help"), &SOUNDS))
         .child(group(t("speak.marks_styles"), t("speak.marks_sentence_help"), &STYLES))
         .child(group(t("speak.marks_speeds"), t("speak.marks_sentence_help"), &SPEEDS));
