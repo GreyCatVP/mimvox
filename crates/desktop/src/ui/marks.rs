@@ -3,7 +3,7 @@
 
 use super::components::{icon_button_if, icons, popover};
 use super::speak;
-use super::theme::{Palette, motion, ty};
+use super::theme::{Palette, motion, radius, ty};
 use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use rune::{Align, Color, El, Span, col, row, text};
@@ -159,6 +159,61 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
         .child(group(t("speak.marks_styles"), t("speak.marks_sentence_help"), &STYLES))
         .child(group(t("speak.marks_speeds"), t("speak.marks_sentence_help"), &SPEEDS));
     Some(popover(p, "speak-marks-menu", "speak-marks", 260.0, Align::End, |s| s.speak.marks_menu = false, content))
+}
+
+pub fn guide_button(p: Palette) -> El {
+    icon_button_if(p, "speak-guide", &icons::HELP, &t("speak.guide_help"), true, |s: &mut AppState| {
+        s.speak.guide = !s.speak.guide
+    })
+}
+
+pub fn guide(s: &AppState, p: Palette) -> Option<El> {
+    if !s.speak.guide || s.screen != Screen::Speak {
+        return None;
+    }
+    let line = |l: String| text(l).font(ty::CAPTION).color(p.text_dim).wrap();
+    let example = |e: String| {
+        row()
+            .w_full()
+            .px(8.0)
+            .py(4.0)
+            .radius(radius::SMALL)
+            .fill(p.accent.alpha(0.08))
+            .child(text(e).font(ty::CAPTION).color(p.accent).wrap())
+    };
+    let section = |title: String, lines: Vec<El>| {
+        col().w_full().gap(5.0).child(text(title).font(ty::LABEL).color(p.text)).children(lines)
+    };
+    let content = col()
+        .w_full()
+        .gap(16.0)
+        .child(text(t("speak.guide")).font(ty::TITLE).color(p.text))
+        .child(section(
+            t("speak.guide_marks"),
+            vec![
+                line(t("speak.guide_marks_text")),
+                line(t("speak.guide_sounds")),
+                example(t("speak.guide_sounds_example")),
+                line(t("speak.guide_styles")),
+                example(t("speak.guide_styles_example")),
+                line(t("speak.guide_speeds")),
+                example(t("speak.guide_speeds_example")),
+                line(t("speak.guide_unused")),
+            ],
+        ))
+        .child(section(
+            t("speak.guide_stress"),
+            vec![
+                line(t("speak.guide_stress_text")),
+                example("співак+ом · співакОм · співако́м".to_owned()),
+                line(t("speak.guide_stress_exact")),
+            ],
+        ))
+        .child(section(
+            t("speak.guide_phonemes"),
+            vec![line(t("speak.guide_phonemes_text")), example("[B EY1 S]".to_owned())],
+        ));
+    Some(popover(p, "speak-guide-menu", "speak-guide", 340.0, Align::End, |s| s.speak.guide = false, content))
 }
 
 #[cfg(test)]

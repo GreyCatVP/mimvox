@@ -175,6 +175,7 @@ pub struct SpeakState {
     model_dirty: bool,
     pub(crate) model_menu: bool,
     pub(crate) marks_menu: bool,
+    pub(crate) guide: bool,
     speed_loaded: bool,
     /// What `speak-text.txt` holds, so the text is written only when it changed.
     text_saved: Option<String>,
@@ -209,6 +210,7 @@ impl Default for SpeakState {
             model_dirty: false,
             model_menu: false,
             marks_menu: false,
+            guide: false,
             speed_loaded: false,
             text_saved: None,
             speed_dirty: false,
@@ -758,15 +760,10 @@ pub fn speech_estimate(text: &str) -> Option<String> {
 }
 
 fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
-    let meta = speech_estimate(&s.speak.text.text).unwrap_or_default();
-    let open = Button::new(t("speak.open_file"))
-        .ghost()
-        .small()
-        .icon(&icons::FILE)
-        .key("speak-open-file")
-        .help(t("speak.open_file_help"))
-        .on_press(|s| super::book::choose_file(s, false))
-        .build(p);
+    // An icon like the others: with a label the head row ran past the panel in longer languages.
+    let open_help = format!("{}: {}", t("speak.open_file").trim_end_matches(['…', '.']), t("speak.open_file_help"));
+    let open =
+        icon_button_if(p, "speak-open-file", &icons::FILE, &open_help, true, |s| super::book::choose_file(s, false));
     let undo = icon_button_if(
         p,
         "speak-undo",
@@ -801,11 +798,11 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .gap(10.0)
         .center_y()
         .instant_changes()
-        .children((!meta.is_empty()).then(|| text(meta).font(ty::CAPTION).color(p.text_faint).min_w(0.0).truncate()))
         .child(undo)
         .child(redo)
         .child(clear)
         .child(super::marks::button(p))
+        .child(super::marks::guide_button(p))
         .child(open)
         .child(super::book::mode_switch(s, p));
     // The head is pinned over the panel's top edge: in a narrow window it stops short of the title.
@@ -954,7 +951,12 @@ fn hint_line(s: &AppState, p: Palette, block: Option<&str>) -> El {
             .child(status_dot(p, Tone::Accent, true))
             .child(text(t("speak.preparing")).font(ty::CAPTION).color(p.text_dim));
     }
-    text(t("speak.shortcut_hint")).font(ty::CAPTION).color(p.text_faint)
+    // Here, not in the head row: the head's buttons left it no room in a window of the default size.
+    let hint = match speech_estimate(&s.speak.text.text) {
+        Some(meta) => format!("{} · {meta}", t("speak.shortcut_hint")),
+        None => t("speak.shortcut_hint"),
+    };
+    text(hint).font(ty::CAPTION).color(p.text_faint)
 }
 
 /// The language the Style panel is for: the book's in Book mode, else the text's.
@@ -1708,6 +1710,11 @@ pub fn scene_marks_menu(s: &mut AppState) {
     scene_marks(s);
     s.speak.model = "omnivoice".into();
     s.speak.marks_menu = true;
+}
+
+pub fn scene_guide(s: &mut AppState) {
+    scene_marks(s);
+    s.speak.guide = true;
 }
 
 pub fn scene_model_unsupported(s: &mut AppState) {
