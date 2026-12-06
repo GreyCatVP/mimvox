@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::engine::EngineMsg;
 use crate::engine::protocol::PausedTraining;
+use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use crate::ui::components::{Tone, icon_el, icons};
 use crate::ui::theme::{self, Palette, radius, ty};
@@ -165,16 +166,32 @@ pub fn paused_run(s: &AppState) -> Option<&PausedTraining> {
         .or_else(|| s.shell.voices.iter().find_map(|v| v.paused.as_ref()))
 }
 
-/// Short status for a badge: `"Training 42%"`, `"Starting"`, `"Resuming"`, `"Pausing"` or `"Paused 118/300"`.
-pub fn status_line(s: &AppState) -> Option<String> {
+/// What the Train tab's badge shows.
+pub enum Badge {
+    Busy,
+    Training(f32),
+    Paused { epoch: u32, total: u32 },
+}
+
+pub fn badge(s: &AppState) -> Option<Badge> {
     match s.train.phase {
-        Phase::Starting if s.train.resuming => Some("Resuming".into()),
-        Phase::Starting => Some("Starting".into()),
-        Phase::Running if s.train.pausing => Some("Pausing".into()),
-        Phase::Running => Some(format!("Training {:.0}%", s.train.pct)),
-        Phase::Idle => paused_run(s).map(|p| format!("Paused {}/{}", p.epoch, p.total_epochs)),
+        Phase::Starting => Some(Badge::Busy),
+        Phase::Running if s.train.pausing => Some(Badge::Busy),
+        Phase::Running => Some(Badge::Training(s.train.pct)),
+        Phase::Idle => paused_run(s).map(|p| Badge::Paused { epoch: p.epoch, total: p.total_epochs }),
         _ => None,
     }
+}
+
+/// The badge in words: "Training 42%", "Starting", "Resuming", "Pausing" or "Paused 118/300".
+pub fn status_line(s: &AppState) -> Option<String> {
+    Some(match badge(s)? {
+        Badge::Busy if matches!(s.train.phase, Phase::Starting) && s.train.resuming => t("train.status_resuming"),
+        Badge::Busy if matches!(s.train.phase, Phase::Starting) => t("train.status_starting"),
+        Badge::Busy => t("train.status_pausing"),
+        Badge::Training(pct) => tf("train.status_training", &[("pct", &format!("{pct:.0}"))]),
+        Badge::Paused { epoch, total } => tf("train.status_paused", &[("epoch", &epoch), ("total", &total)]),
+    })
 }
 
 /// Resuming hands the GPU over again, which needs both models idle and ready.

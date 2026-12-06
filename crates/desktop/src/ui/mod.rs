@@ -103,6 +103,7 @@ pub const SCENES: &[Scene] = &[
     ("engine_starting", speak::scene_engine_starting),
     ("engine_stopped", speak::scene_engine_stopped),
     ("engine_models_missing", speak::scene_engine_models_missing),
+    ("language_menu", shell::scene_language_menu),
 ];
 
 type Scene = (&'static str, fn(&mut AppState));

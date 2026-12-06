@@ -298,6 +298,14 @@ with `cargo about` (or `cargo license`) and check it before distributing binarie
 The app icon is made for this project (`tools/release/`), and so are the API icons made from it
 (`tools/release/icons/api_*.png`, also on the API docs page).
 
+### Country flag icons (MIT)
+
+- Files: the language flags in `crates/desktop/assets/flags/*.png`, with the licence text in
+  `crates/desktop/assets/flags/LICENSE-country-flag-icons.txt`. Drawn from the 3x2 flags of the npm package
+  `country-flag-icons` (<https://gitlab.com/catamphetamine/country-flag-icons>) at 96x64; English is the flag of the
+  USA and of the United Kingdom cut along the diagonal.
+- Copyright 2020 @catamphetamine. Licence: **MIT**.
+
 ### Noto Sans (SIL Open Font License 1.1)
 
 - Files: `NotoSans-Regular.ttf` and `NotoSans-Bold.ttf` in `crates/desktop/assets/fonts/`, with the licence text in

@@ -7,6 +7,7 @@ use super::theme::{self, Palette, motion, radius, ty};
 use crate::audio::Player;
 use crate::engine::protocol::PausedTraining;
 use crate::engine::{EngineClient, EngineConfig, EngineMsg};
+use crate::i18n::{self, Lang, t, tf};
 use crate::state::{AppState, Screen};
 use rune::{Align, ChromeInsets, Color, Cx, El, Side, Tx, col, el, row, text};
 use serde_json::{Value, json};
@@ -81,7 +82,7 @@ impl VoiceInfo {
     pub fn from_json(v: &Value) -> Option<VoiceInfo> {
         Some(VoiceInfo {
             id: v.get("id")?.as_str()?.to_owned(),
-            name: v.get("name").and_then(Value::as_str).unwrap_or("Untitled").to_owned(),
+            name: v.get("name").and_then(Value::as_str).map_or_else(|| t("voice.untitled"), str::to_owned),
             preset: v.get("preset").and_then(Value::as_str).map(str::to_owned),
             dataset_minutes: v.get("dataset_minutes").and_then(Value::as_f64).unwrap_or(0.0) as f32,
             parts: v.get("parts").and_then(Value::as_u64).unwrap_or(0) as u32,
@@ -126,9 +127,12 @@ pub struct ShellState {
     pub components_off: Vec<String>,
     pub active_voice: Option<String>,
     pub voice_menu_open: bool,
+    pub language_menu_open: bool,
     /// Headless previews only (`caption::scenes`); `None` in the real app.
     pub caption_preview: Option<rune::CaptionView>,
     pub icon: Option<rune::Image>,
+    /// The language flags, in `Lang::ALL` order.
+    pub flags: Vec<rune::Image>,
     icon_cache: Option<rune::ImageCache>,
     pub toasts: Vec<Toast>,
     pub audio_error: Option<String>,
@@ -169,6 +173,7 @@ pub fn setup_icon(s: &mut AppState, waker: rune::Waker) {
     let icon = cache.load(crate::ICON_PNG);
     let _ = icon.wait();
     s.shell.icon = Some(icon);
+    s.shell.flags = crate::i18n::Lang::ALL.map(|lang| cache.load(lang.flag())).to_vec();
     s.shell.icon_cache = Some(cache);
 }
 
@@ -204,8 +209,10 @@ impl Default for ShellState {
             components_off: Vec::new(),
             active_voice: None,
             voice_menu_open: false,
+            language_menu_open: false,
             caption_preview: None,
             icon: None,
+            flags: Vec::new(),
             icon_cache: None,
             toasts: Vec::new(),
             audio_error: None,
@@ -269,7 +276,7 @@ pub fn request(s: &mut AppState, method: &str, params: Value) -> Option<u64> {
         Ok(id) => Some(id),
         Err(_) => {
             s.engine = None;
-            s.shell.engine = EngineStatus::Stopped { code: None, detail: "The connection to it broke.".into() };
+            s.shell.engine = EngineStatus::Stopped { code: None, detail: t("engine.connection_broke") };
             None
         }
     }
@@ -295,6 +302,7 @@ pub fn set_screen(s: &mut AppState, screen: Screen) {
         screen
     };
     s.shell.voice_menu_open = false;
+    s.shell.language_menu_open = false;
 }
 
 pub fn stop_audio(s: &mut AppState) {
@@ -302,11 +310,11 @@ pub fn stop_audio(s: &mut AppState) {
 }
 
 pub fn audio_unavailable(s: &AppState) -> String {
-    s.shell.audio_error.clone().unwrap_or_else(|| "No audio output is available.".into())
+    s.shell.audio_error.clone().unwrap_or_else(|| t("audio.none"))
 }
 
-pub const NOT_INSTALLED: &str = "The speech engine is not installed yet.";
-const RETRY: &str = "Press Retry to start it again.";
+/// Marks the engine as not installed; never shown, `engine.not_installed` is.
+pub const NOT_INSTALLED: &str = "not installed";
 
 pub fn restart_engine(s: &mut AppState) {
     if let Some(old) = super::api::detach(s) {
@@ -320,12 +328,12 @@ pub fn restart_engine(s: &mut AppState) {
     let cfg = match guard(EngineConfig::discover) {
         Ok(Ok(cfg)) => cfg,
         Ok(Err(e)) => {
-            let reason = super::errors::logged("Part of Mimvox is missing, so the voice engine cannot start.", e);
+            let reason = super::errors::logged(&t("engine.part_missing"), e);
             s.shell.engine = EngineStatus::Unavailable { reason };
             return;
         }
         Err(_) => {
-            s.shell.engine = EngineStatus::Unavailable { reason: "This build has no engine client yet.".into() };
+            s.shell.engine = EngineStatus::Unavailable { reason: t("engine.no_client") };
             return;
         }
     };
@@ -335,15 +343,12 @@ pub fn restart_engine(s: &mut AppState) {
     match guard(|| EngineClient::spawn(&cfg, sink)) {
         Ok(Ok(c)) => super::api::attach(s, c),
         Ok(Err(e)) => {
-            let detail = if format!("{e:#}").contains("already running") {
-                "Another Mimvox is using the same data folder. Close it first."
-            } else {
-                "It could not start."
-            };
+            let detail =
+                if format!("{e:#}").contains("already running") { t("engine.other_app") } else { t("engine.no_start") };
             s.shell.engine =
-                EngineStatus::Stopped { code: None, detail: super::errors::logged(detail, format!("{e:#}")) };
+                EngineStatus::Stopped { code: None, detail: super::errors::logged(&detail, format!("{e:#}")) };
         }
-        Err(_) => s.shell.engine = EngineStatus::Unavailable { reason: "This build has no engine client yet.".into() },
+        Err(_) => s.shell.engine = EngineStatus::Unavailable { reason: t("engine.no_client") },
     }
 }
 
@@ -360,13 +365,8 @@ fn start_audio(s: &mut AppState) {
     }
     match guard(|| Player::new(Some(super::playbar::sink()))) {
         Ok(Ok(p)) => s.player = Some(p),
-        Ok(Err(e)) => {
-            s.shell.audio_error = Some(super::errors::logged(
-                "No audio output is available. Check the sound device in the system settings.",
-                e,
-            ))
-        }
-        Err(_) => s.shell.audio_error = Some("Audio is not available in this build.".into()),
+        Ok(Err(e)) => s.shell.audio_error = Some(super::errors::logged(&t("audio.none_check"), e)),
+        Err(_) => s.shell.audio_error = Some(t("audio.no_build")),
     }
 }
 
@@ -575,7 +575,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 tail.into_iter().rev().collect::<Vec<_>>().join(" | ")
             );
             s.shell.engine = EngineStatus::Stopped { code: *code, detail: String::new() };
-            toast(s, Tone::Danger, "The voice engine stopped");
+            toast(s, Tone::Danger, t("engine.stopped_title"));
         }
         _ => {}
     }
@@ -646,7 +646,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if !was_tight || right_full == 0.0 {
         right_full = right_now;
     }
-    let paused = super::train::status_line(s).is_some_and(|l| l.starts_with("Paused"));
+    let paused = matches!(super::train::badge(s), Some(super::train::Badge::Paused { .. }));
     let tabs = STEPS.len() as f32;
     let tabs_full = tabs * if paused { 132.0 } else { 100.0 } + 8.0;
     let tabs_icons = tabs * 52.0 + 8.0;
@@ -718,6 +718,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     for layer in super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
         root = root.child(layer);
+    }
+    if s.shell.language_menu_open {
+        root = root.child(language_menu(s, p));
     }
     let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));
     if rounded {
@@ -825,6 +828,7 @@ fn header(s: &AppState, p: Palette, insets: ChromeInsets, fit: HeaderFit) -> El 
         .gap(8.0)
         .center_y()
         .window_drag()
+        .child(language_pill(s, p))
         .child(engine_pill(s, p, fit.tight))
         .children((s.screen != Screen::Onboarding).then(|| voice_pill(s, p)));
     col()
@@ -877,9 +881,19 @@ const STEPS: [(Screen, &str, &rune::Icon); 5] = [
     (Screen::Design, "Design", &super::design::ICON),
 ];
 
+fn tab_name(screen: Screen) -> String {
+    match screen {
+        Screen::Record => t("tab.record"),
+        Screen::Train => t("tab.train"),
+        Screen::Redub => t("tab.redub"),
+        Screen::Design => t("tab.design"),
+        _ => t("tab.speak"),
+    }
+}
+
 fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
     // The Train tab's "Paused 118/300" badge needs more room than a percentage.
-    let paused_badge = super::train::status_line(s).is_some_and(|l| l.starts_with("Paused"));
+    let paused_badge = matches!(super::train::badge(s), Some(super::train::Badge::Paused { .. }));
     let (w, h, pad) = (
         if compact {
             52.0
@@ -894,14 +908,15 @@ fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
     let idx = STEPS.iter().position(|(sc, ..)| *sc == s.screen);
     let on_lens = p.on_accent;
     let mut strip = row().key("tab-strip");
-    for (i, (screen, name, glyph)) in STEPS.iter().enumerate() {
+    for (i, (screen, key, glyph)) in STEPS.iter().enumerate() {
         let on = idx == Some(i);
         let screen = *screen;
+        let name = tab_name(screen);
         let ink = if on { on_lens } else { p.text_dim };
         let mut tab = row()
-            .key(*name)
+            .key(*key)
             .role("tab")
-            .label(*name)
+            .label(name.clone())
             .checked(on)
             .focusable(true)
             .size(w, h)
@@ -914,14 +929,14 @@ fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
                 tx.color_motion(motion::SCREEN);
             })
             .child(icon_el(glyph, 15.0, ink).a11y_hidden())
-            .children((!compact).then(|| text(*name).font(ty::LABEL).color(ink).a11y_hidden()));
+            .children((!compact).then(|| text(name.clone()).font(ty::LABEL).color(ink).a11y_hidden()));
         if compact {
-            tab = tab.help(*name);
+            tab = tab.help(name);
         }
         if screen == Screen::Train
-            && let Some(line) = super::train::status_line(s)
+            && let (Some(line), Some(badge)) = (super::train::status_line(s), super::train::badge(s))
         {
-            tab = tab.gap(5.0).child(train_badge(p, &line, on, compact));
+            tab = tab.gap(5.0).child(train_badge(p, &line, &badge, on, compact));
         }
         strip = strip.child(tab);
     }
@@ -953,11 +968,13 @@ fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
     bar.child(lens).child(strip)
 }
 
-fn train_badge(p: Palette, line: &str, on_lens: bool, compact: bool) -> El {
-    let paused = line.strip_prefix("Paused ");
-    let label = match paused {
-        Some(k) => k.to_owned(),
-        None => line.rsplit(' ').next().filter(|w| w.ends_with('%')).unwrap_or("…").to_owned(),
+fn train_badge(p: Palette, line: &str, badge: &super::train::Badge, on_lens: bool, compact: bool) -> El {
+    use super::train::Badge;
+    let paused = matches!(badge, Badge::Paused { .. });
+    let label = match badge {
+        Badge::Paused { epoch, total } => format!("{epoch}/{total}"),
+        Badge::Training(pct) => format!("{pct:.0}%"),
+        Badge::Busy => "…".to_owned(),
     };
     let mut pill = row()
         .key("train-badge")
@@ -969,7 +986,7 @@ fn train_badge(p: Palette, line: &str, on_lens: bool, compact: bool) -> El {
         .center()
         .radius(9.0)
         .fill(if on_lens { p.on_accent.alpha(0.85) } else { p.accent.alpha(0.2) });
-    if paused.is_some() {
+    if paused {
         pill = pill.child(icon_el(&icons::PAUSE, 11.0, p.accent).a11y_hidden());
         if compact {
             return pill;
@@ -992,45 +1009,45 @@ pub fn models_missing(s: &AppState) -> bool {
 }
 
 pub fn engine_look(s: &AppState) -> EngineLook {
-    let look = |tone, label: &str, pulse, retry| EngineLook { tone, label: label.to_owned(), pulse, retry };
+    let look = |tone, label: String, pulse, retry| EngineLook { tone, label, pulse, retry };
     if super::setuprun::running(s) {
         let label = match s.setup.steps.is_empty() {
-            true => "Setting up…".to_owned(),
-            false => format!("Setting up · {:.0}%", super::setuprun::progress(s) * 100.0),
+            true => t("engine.setting_up"),
+            false => tf("engine.setting_up_pct", &[("pct", &format!("{:.0}", super::setuprun::progress(s) * 100.0))]),
         };
         return EngineLook { tone: Tone::Accent, label, pulse: true, retry: false };
     }
     if s.screen == Screen::Onboarding && s.setup.phase == super::setuprun::Phase::Stopped {
-        return look(Tone::Neutral, "Setup stopped", false, false);
+        return look(Tone::Neutral, t("engine.setup_stopped"), false, false);
     }
     match &s.shell.engine {
-        EngineStatus::Idle | EngineStatus::Starting { .. } => look(Tone::Warning, "Starting engine…", true, false),
+        EngineStatus::Idle | EngineStatus::Starting { .. } => look(Tone::Warning, t("engine.starting"), true, false),
         EngineStatus::Ready { tts, rvc, .. } => {
             let any = |want: &str| [tts, rvc].iter().any(|m| m.as_deref() == Some(want));
             if models_missing(s) {
-                look(Tone::Danger, "Models missing", false, false)
+                look(Tone::Danger, t("engine.models_missing"), false, false)
             } else if any("paused") && super::book::finding_speakers(s) {
-                look(Tone::Neutral, "Finding speakers · speech paused", false, false)
+                look(Tone::Neutral, t("engine.finding_speakers"), false, false)
             } else if any("paused") {
-                look(Tone::Neutral, "Training · speech paused", false, false)
+                look(Tone::Neutral, t("engine.training"), false, false)
             } else if any("loading") {
-                look(Tone::Warning, "Loading models…", true, false)
+                look(Tone::Warning, t("engine.loading"), true, false)
             } else {
-                look(Tone::Success, "Ready", false, false)
+                look(Tone::Success, t("engine.ready"), false, false)
             }
         }
         EngineStatus::Unavailable { reason } if reason == NOT_INSTALLED => {
-            look(Tone::Neutral, "Not installed", false, false)
+            look(Tone::Neutral, t("engine.not_installed_short"), false, false)
         }
         EngineStatus::Stopped { .. } | EngineStatus::Unavailable { .. } => {
-            look(Tone::Danger, "Engine stopped", false, true)
+            look(Tone::Danger, t("engine.stopped_short"), false, true)
         }
     }
 }
 
 pub fn engine_details(s: &AppState) -> (String, Vec<String>) {
     if super::setuprun::running(s) {
-        return ("Setup is running; the engine starts again by itself when it finishes.".to_owned(), Vec::new());
+        return (t("engine.setup_running"), Vec::new());
     }
     let finding = super::book::finding_speakers(s);
     engine_help(&s.shell.engine, super::setuprun::has(s, "training"), finding)
@@ -1052,7 +1069,7 @@ fn engine_pill(s: &AppState, p: Palette, tight: bool) -> El {
         row()
             .key("engine-pill")
             .role(if settings { "button" } else { "status" })
-            .label(if settings { format!("Engine status and settings: {}", look.label) } else { look.label.clone() })
+            .label(if settings { tf("engine.pill", &[("state", &look.label)]) } else { look.label.clone() })
             .h(32.0)
             .pl(13.0)
             .pr(if settings { 11.0 } else { 13.0 })
@@ -1080,55 +1097,48 @@ fn engine_pill(s: &AppState, p: Palette, tight: bool) -> El {
 /// `finding`: Book's speaker search, not training, has paused the speech models.
 fn engine_help(engine: &EngineStatus, training: bool, finding: bool) -> (String, Vec<String>) {
     let model = |m: &Option<String>| match m.as_deref() {
-        Some("ready") => "ready".to_owned(),
-        Some("loading") => "loading…".to_owned(),
-        Some("paused") if finding => "paused while Book finds who speaks".to_owned(),
-        Some("paused") => "paused while a voice trains".to_owned(),
-        Some("missing") => "not installed".to_owned(),
+        Some("ready") => t("engine.model_ready"),
+        Some("loading") => t("engine.model_loading"),
+        Some("paused") if finding => t("engine.model_paused_book"),
+        Some("paused") => t("engine.model_paused_training"),
+        Some("missing") => t("engine.model_missing"),
         Some(other) => other.to_owned(),
-        None => "not loaded yet".to_owned(),
+        None => t("engine.model_not_loaded"),
     };
     match engine {
-        EngineStatus::Idle | EngineStatus::Starting { .. } => {
-            ("Starting the speech engine. Speak and Redub are available in a few seconds.".to_owned(), Vec::new())
-        }
+        EngineStatus::Idle | EngineStatus::Starting { .. } => (t("engine.starting_help"), Vec::new()),
         EngineStatus::Ready { device, tts, rvc } => {
             let any = |want: &str| [tts, rvc].iter().any(|m| m.as_deref() == Some(want));
             let missing = tts.as_deref() == Some("missing") || (training && rvc.as_deref() == Some("missing"));
             let summary = if missing {
-                "Some models are not installed. Install them in Settings > Modules."
+                t("engine.help_missing")
             } else if any("paused") && finding {
-                "Book is finding who speaks: the speech models are paused so it has the GPU. They come back when it ends."
+                t("engine.help_book")
             } else if any("paused") {
-                "A voice is training: the speech models are paused so training has the GPU. They come back when training ends or pauses."
+                t("engine.help_training")
             } else if any("loading") {
-                "Loading the speech models into memory. The first start takes up to about half a minute."
+                t("engine.help_loading")
             } else {
-                "Ready: the speech models are loaded."
+                t("engine.help_ready")
             };
-            let t = summary.to_owned();
             let mut facts = Vec::new();
             if let Some(d) = device {
-                facts.push(format!("Device: {d}"));
+                facts.push(tf("engine.device", &[("device", &d)]));
             }
-            let conversion = if training {
-                model(rvc)
-            } else {
-                "not installed (voice training is not part of this install)".to_owned()
-            };
-            facts.push(format!("Speech model: {}", model(tts)));
-            facts.push(format!("Voice conversion: {conversion}"));
-            (t, facts)
+            let conversion = if training { model(rvc) } else { t("engine.conversion_missing") };
+            facts.push(tf("engine.speech_model", &[("state", &model(tts))]));
+            facts.push(tf("engine.conversion", &[("state", &conversion)]));
+            (summary, facts)
         }
         EngineStatus::Stopped { detail, .. } => {
-            let mut t = "The voice engine stopped.".to_owned();
+            let mut text = t("engine.stopped");
             if !detail.is_empty() {
-                t.push_str(&format!(" {detail}"));
+                text.push_str(&format!(" {detail}"));
             }
-            (t, vec![RETRY.to_owned()])
+            (text, vec![t("engine.retry_hint")])
         }
         EngineStatus::Unavailable { reason } if reason == NOT_INSTALLED => {
-            (format!("{NOT_INSTALLED} Run setup on the start screen."), Vec::new())
+            (tf("engine.not_installed_help", &[("why", &t("engine.not_installed"))]), Vec::new())
         }
         EngineStatus::Unavailable { reason } => (reason.clone(), Vec::new()),
     }
@@ -1145,13 +1155,13 @@ pub fn sentence(message: &str) -> String {
 }
 
 fn voice_pill(s: &AppState, p: Palette) -> El {
-    let name = active_voice(s).map(|v| v.name.clone()).unwrap_or_else(|| "No voice yet".to_owned());
+    let name = active_voice(s).map(|v| v.name.clone()).unwrap_or_else(|| t("voice.none_yet"));
     let has = active_voice(s).is_some();
     let open = s.shell.voice_menu_open;
     let chip = row()
         .key("voice-pill")
         .role("button")
-        .label("Choose voice")
+        .label(t("voice.choose"))
         .h(32.0)
         .pl(12.0)
         .pr(12.0)
@@ -1179,6 +1189,116 @@ fn voice_pill(s: &AppState, p: Palette) -> El {
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim))
 }
 
+fn flag(s: &ShellState, lang: Lang) -> El {
+    let flag = el().size(21.0, 14.0).radius(3.0).border(1.0, Color::WHITE.alpha(0.27)).a11y_hidden();
+    match s.flags.get(lang as usize) {
+        Some(image) => flag.pixels(image.pixels()),
+        None => flag,
+    }
+}
+
+fn language_pill(s: &AppState, p: Palette) -> El {
+    let open = s.shell.language_menu_open;
+    let lang = i18n::lang();
+    // "UK" reads as Britain beside the Ukrainian flag; Ukrainian sites write UA.
+    let short =
+        if lang == Lang::Uk { "UA".into() } else { lang.code().split('-').next().unwrap_or_default().to_uppercase() };
+    let chip = row()
+        .key("language-pill")
+        .role("button")
+        .label(t("language.choose"))
+        .h(32.0)
+        .pl(11.0)
+        .pr(10.0)
+        .gap(7.0)
+        .center()
+        .radius(16.0)
+        .fill(if open { p.lens } else { p.glass })
+        .gradient(p.glass_top, p.glass_bottom)
+        .border_gradient(1.0, p.rim_top, if open { p.accent.alpha(0.4) } else { p.rim_bottom })
+        .shadow(3.0, 10.0, p.shadow_soft);
+    glass_edge(p, chip)
+        .hover(p.glass_hover)
+        .focusable(true)
+        .motion(motion::UI)
+        .help(lang.name().to_owned())
+        .on_press(|s: &mut AppState| s.shell.language_menu_open = !s.shell.language_menu_open)
+        .child(flag(&s.shell, lang))
+        .child(text(short).font(ty::LABEL).color(p.text).a11y_hidden())
+        .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim))
+}
+
+fn language_menu(s: &AppState, p: Palette) -> El {
+    let scrim = el()
+        .key("language-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .on_press(|s: &mut AppState| s.shell.language_menu_open = false);
+    let system = i18n::follows_system();
+    let chosen = i18n::lang();
+    let item = |key: String, choice: Option<Lang>, name: String, on: bool, lead: El, note: Option<String>| {
+        row()
+            .key(key)
+            .role("radio")
+            .label(name.clone())
+            .checked(on)
+            .w_full()
+            .h(34.0)
+            .px(12.0)
+            .gap(10.0)
+            .center_y()
+            .radius(17.0)
+            .fill(if on { p.accent.alpha(0.14) } else { Color::TRANSPARENT })
+            .hover(p.glass_hover)
+            .focusable(true)
+            .on_press(move |s: &mut AppState| {
+                i18n::choose(choice);
+                let saved = choice.map_or("system", Lang::code);
+                super::onboarding::save_setting(i18n::SAVED_KEY, json!(saved));
+                s.shell.language_menu_open = false;
+            })
+            .child(lead)
+            .child(text(name).font(ty::LABEL).color(p.text).grow(1.0).truncate().a11y_hidden())
+            .children(note.map(|n| text(n).font(ty::CAPTION).color(p.text_faint).a11y_hidden()))
+            .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent))))
+    };
+    let globe = el().w(21.0).center().child(icon_el(&super::lang::GLOBE, 15.0, p.text_dim)).a11y_hidden();
+    let follow = item(
+        "language-system".into(),
+        None,
+        t("language.system"),
+        system,
+        globe,
+        Some(i18n::system().name().to_owned()),
+    );
+    let langs = Lang::ALL.map(|lang| {
+        let on = !system && lang == chosen;
+        item(format!("language-{}", lang.code()), Some(lang), lang.name().to_owned(), on, flag(&s.shell, lang), None)
+    });
+    let panel = col()
+        .key("language-menu")
+        .role("radiogroup")
+        .label(t("language.choose"))
+        .w(260.0)
+        .padding(6.0)
+        .gap(2.0)
+        .radius(radius::PANEL + 4.0)
+        .fill(rune::oklcha(0.2, 0.03, 255.0, 1.0))
+        .gradient(p.glass_top, p.glass_bottom)
+        .border_gradient(1.0, p.rim_top, p.rim_bottom)
+        .shadow(18.0, 50.0, p.shadow)
+        .anchored("language-pill", Side::Bottom, Align::End, 8.0)
+        .transition(rune::Transition::scale(0.98))
+        .child(follow)
+        .child(el().w_full().h(1.0).my(4.0).fill(p.rim_bottom.alpha(0.3)))
+        .children(langs);
+    el().key("language-menu-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim).child(panel)
+}
+
+pub fn scene_language_menu(s: &mut AppState) {
+    s.screen = Screen::Speak;
+    s.shell.language_menu_open = true;
+}
+
 /// The user's own voices, then the ones Book made for its books.
 pub fn by_kind(voices: &[VoiceInfo]) -> (Vec<&VoiceInfo>, Vec<&VoiceInfo>) {
     voices.iter().partition(|v| v.book.is_none())
@@ -1195,9 +1315,10 @@ fn voice_menu(s: &AppState, p: Palette) -> El {
         .on_press(|s: &mut AppState| s.shell.voice_menu_open = false);
     let mut list = col().w_full().gap(2.0);
     let (own, book) = by_kind(&s.shell.voices);
+    let (trained, zero_shot) = (t("voice.trained"), t("voice.zero_shot"));
     for (i, v) in own.iter().chain(&book).enumerate() {
         if i == own.len() {
-            list = list.child(group_heading(p, "Book voices"));
+            list = list.child(group_heading(p, &t("voice.book_voices")));
         }
         let id = v.id.clone();
         let on = s.shell.active_voice.as_deref() == Some(v.id.as_str());
@@ -1220,24 +1341,23 @@ fn voice_menu(s: &AppState, p: Palette) -> El {
                 .child(text(v.name.clone()).font(ty::LABEL).color(p.text).grow(1.0).truncate())
                 .child(badge(
                     p,
-                    if v.trained { "Trained" } else { "Zero-shot" },
+                    if v.trained { &trained } else { &zero_shot },
                     if v.trained { Tone::Success } else { Tone::Accent },
                 ))
                 .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent)))),
         );
     }
     if s.shell.voices.is_empty() {
-        list = list.child(text("No voices yet").font(ty::CAPTION).color(p.text_faint).px(12.0).py(10.0));
+        list = list.child(text(t("voice.none")).font(ty::CAPTION).color(p.text_faint).px(12.0).py(10.0));
     }
-    let manage = Button::new("Manage voices")
+    let manage = Button::new(t("voice.manage"))
         .ghost()
         .small()
         .key("menu-manage")
         .on_press(|s| set_screen(s, Screen::Voices))
         .build(p);
-    let reload =
-        icon_button(p, "menu-refresh", &icons::REFRESH, "Reload the voices from the data folder", refresh_voices);
-    let create = Button::new("New voice")
+    let reload = icon_button(p, "menu-refresh", &icons::REFRESH, &t("voice.reload"), refresh_voices);
+    let create = Button::new(t("voice.new"))
         .primary()
         .small()
         .icon(&icons::PLUS)
@@ -1269,8 +1389,8 @@ fn engine_banner(s: &AppState, p: Palette) -> Option<El> {
     let (title, detail) = match &s.shell.engine {
         EngineStatus::Stopped { .. } if super::setuprun::running(s) => return None,
         EngineStatus::Stopped { detail, .. } => (
-            "The voice engine stopped".to_owned(),
-            if detail.is_empty() { RETRY.to_owned() } else { format!("{detail} {RETRY}") },
+            t("engine.stopped_title"),
+            if detail.is_empty() { t("engine.retry_hint") } else { format!("{detail} {}", t("engine.retry_hint")) },
         ),
         EngineStatus::Unavailable { reason }
             if reason == NOT_INSTALLED || s.screen == Screen::Onboarding || super::setuprun::running(s) =>
@@ -1278,7 +1398,7 @@ fn engine_banner(s: &AppState, p: Palette) -> Option<El> {
             return None;
         }
         EngineStatus::Unavailable { reason } => {
-            ("The voice engine is not set up yet".to_owned(), format!("{reason} Run setup on the start screen."))
+            (t("engine.not_set_up"), tf("engine.not_installed_help", &[("why", reason)]))
         }
         _ => return None,
     };
