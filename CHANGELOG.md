@@ -39,8 +39,6 @@
   laptop, Whisper paged for almost five minutes, with the computer pausing up to 3.5 s at a time for 50 s, before it
   was stopped. Now Mimvox notices when memory it used a moment ago has to come back from disk, and stops the model
   within seconds; the computer paused at most 1.6 s.
-* **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
-  laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 
 ## 0.9.3
 
