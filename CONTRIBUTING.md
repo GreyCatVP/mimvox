@@ -86,6 +86,9 @@ uv = '~\.local\bin\uv.exe'
 skip = { voxcpm = "not enough VRAM" }
 ```
 
+At release, the version's section of `CHANGELOG.md` is also translated into each `docs/changelog/CHANGELOG_<XX>.md`
+(the suffixes of `docs/readme`), where the app reads its notes in the app's language.
+
 ## Comments
 
 Code explains itself through names, types and structure. A comment is the exception, written only when it is

@@ -1,14 +1,18 @@
-use crate::i18n::{t, tf};
+use crate::i18n::{Lang, t, tf};
 use cargo_packager_updater::semver::Version;
 use cargo_packager_updater::{Config, Update, UpdaterBuilder, WindowsConfig, WindowsUpdateInstallMode, reqwest};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// GitHub serves the latest non-pre-release's asset at this address.
 const ENDPOINT: &str = "https://github.com/tarpetos/mimvox/releases/latest/download/latest.json";
 const RELEASES_API: &str = "https://api.github.com/repos/tarpetos/mimvox/releases?per_page=100";
+const TRANSLATED_CHANGELOG: &str = "https://raw.githubusercontent.com/tarpetos/mimvox/master/docs/changelog/CHANGELOG_";
+/// The first version whose notes are translated.
+const TRANSLATED_FROM: &str = "0.10.0";
 /// 0.2.0 is the first release with signed installers and a `latest.json`.
 pub const OLDEST: &str = "0.2.0";
 /// Public half of the release workflow's signing key (`cargo packager signer generate`).
@@ -123,13 +127,16 @@ struct ApiRelease {
     prerelease: bool,
 }
 
-/// From [`OLDEST`] on, newest first, without drafts and pre-releases. Blocking.
-pub fn releases() -> Result<Vec<Release>, Failure> {
-    let client = reqwest::blocking::Client::builder()
+fn client() -> reqwest::Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent(concat!("mimvox/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(log)?;
+}
+
+/// From [`OLDEST`] on, newest first, without drafts and pre-releases. Blocking.
+pub fn releases() -> Result<Vec<Release>, Failure> {
+    let client = client().map_err(log)?;
     let response = client.get(RELEASES_API).header("Accept", "application/vnd.github+json").send().map_err(log)?;
     let status = response.status();
     if status.as_u16() == 403 || status.as_u16() == 429 {
@@ -139,7 +146,101 @@ pub fn releases() -> Result<Vec<Release>, Failure> {
         return Err(Failure::Log(format!("GitHub answered HTTP {status}.")));
     }
     let list: Vec<ApiRelease> = response.json().map_err(log)?;
-    Ok(listed(list))
+    let mut list = listed(list);
+    in_app_language(list.iter_mut().map(|r| (r.version.as_str(), &mut r.notes)));
+    Ok(list)
+}
+
+/// The `CHANGELOG_<XX>.md` suffix, as in `docs/readme`; `None` for English.
+fn changelog_suffix(lang: Lang) -> Option<&'static str> {
+    Some(match lang {
+        Lang::En => return None,
+        Lang::Uk => "UK",
+        Lang::Ru => "RU",
+        Lang::De => "DE",
+        Lang::Fr => "FR",
+        Lang::Es => "ES",
+        Lang::It => "IT",
+        Lang::Ja => "JA",
+        Lang::ZhHans => "CN",
+        Lang::PtBr => "PT",
+        Lang::Ko => "KO",
+        Lang::Hi => "HI",
+        Lang::Tr => "TR",
+        Lang::Pl => "PL",
+        Lang::Id => "ID",
+    })
+}
+
+/// Each language's changelog, fetched at most once per run; a failed fetch is kept as `None`.
+struct Changelogs(Mutex<BTreeMap<&'static str, Option<Arc<str>>>>);
+
+impl Changelogs {
+    fn get(&self, suffix: &'static str, fetch: impl FnOnce(&str) -> Result<String, String>) -> Option<Arc<str>> {
+        let mut known = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let text = known.entry(suffix).or_insert_with(|| match fetch(suffix) {
+            Ok(text) => Some(text.into()),
+            Err(e) => {
+                eprintln!("mimvox: release notes stay in English, CHANGELOG_{suffix}.md could not be read: {e}");
+                None
+            }
+        });
+        text.clone()
+    }
+}
+
+static CHANGELOGS: Changelogs = Changelogs(Mutex::new(BTreeMap::new()));
+
+fn download_changelog(suffix: &str) -> Result<String, String> {
+    let client = client().map_err(|e| e.to_string())?;
+    let response = client.get(format!("{TRANSLATED_CHANGELOG}{suffix}.md")).send().map_err(|e| e.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {status}"));
+    }
+    response.text().map_err(|e| e.to_string())
+}
+
+/// The body under `## <version>`, up to the next `## ` heading.
+fn section(changelog: &str, version: &str) -> Option<String> {
+    let mut lines = changelog.lines();
+    lines.find(|l| l.strip_prefix("## ").is_some_and(|h| h.trim() == version))?;
+    let body: Vec<&str> = lines.take_while(|l| !l.starts_with("## ")).collect();
+    Some(body.join("\n").trim().to_owned()).filter(|b| !b.is_empty())
+}
+
+/// Puts each version's section of `changelog` in place of its notes; returns the versions from
+/// [`TRANSLATED_FROM`] on that have none and so keep their English notes.
+fn translate<'a>(changelog: &str, notes: impl IntoIterator<Item = (&'a str, &'a mut String)>) -> Vec<String> {
+    let first = Version::parse(TRANSLATED_FROM).expect("valid TRANSLATED_FROM");
+    let mut missing = Vec::new();
+    for (version, text) in notes {
+        match section(changelog, version) {
+            Some(translated) => *text = translated,
+            None if Version::parse(version).is_ok_and(|v| v >= first) => missing.push(version.to_owned()),
+            None => {}
+        }
+    }
+    missing
+}
+
+/// Blocking on the first call in a language.
+fn in_app_language<'a>(notes: impl IntoIterator<Item = (&'a str, &'a mut String)>) {
+    let Some(suffix) = changelog_suffix(crate::i18n::lang()) else { return };
+    let Some(changelog) = CHANGELOGS.get(suffix, download_changelog) else { return };
+    let missing = translate(&changelog, notes);
+    if !missing.is_empty() {
+        eprintln!(
+            "mimvox: CHANGELOG_{suffix}.md has no section for {}; those notes stay in English",
+            missing.join(", ")
+        );
+    }
+}
+
+fn found(update: Update) -> Found {
+    let mut notes = update.body.clone().unwrap_or_default();
+    in_app_language([(update.version.as_str(), &mut notes)]);
+    Found { version: update.version.clone(), notes: Some(notes).filter(|n| !n.is_empty()), update: Some(update) }
 }
 
 fn listed(list: Vec<ApiRelease>) -> Vec<Release> {
@@ -168,14 +269,14 @@ pub fn fetch(version: &str) -> Result<Found, Failure> {
         .version_comparator(|current, release| release.version != current);
     let update = builder.build().map_err(log)?.check().map_err(log)?;
     let update = update.ok_or_else(|| Failure::Said(tf("update.same_version", &[("version", &version)])))?;
-    Ok(Found { version: update.version.clone(), notes: update.body.clone(), update: Some(update) })
+    Ok(found(update))
 }
 
 /// Blocking. `Ok(None)`: this is the newest.
 pub fn check() -> Result<Option<Found>, Failure> {
     let builder = UpdaterBuilder::new(current().map_err(Failure::Log)?, config(false)).timeout(Duration::from_secs(30));
     let update = builder.build().map_err(log)?.check().map_err(log)?;
-    Ok(update.map(|u| Found { version: u.version.clone(), notes: u.body.clone(), update: Some(u) }))
+    Ok(update.map(found))
 }
 
 static READY: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
@@ -268,5 +369,60 @@ mod tests {
         assert_eq!(versions, ["0.10.0", "0.3.0", "0.2.0"]);
         assert_eq!(got[1].date, "2026-11-14");
         assert_eq!(got[1].notes, "notes v0.3.0");
+    }
+
+    const CHANGELOG: &str = "# Changelog\n\n## 0.10.01\n\n* Hundertundeins.\n\n## 0.10.0\n\n* Hundert.\n\n### Details\n\n* Mehr.\n\n## 0.9.4\n\n* Neun.\n";
+
+    #[test]
+    fn a_section_runs_from_its_heading_to_the_next_one() {
+        assert_eq!(section(CHANGELOG, "0.10.0").as_deref(), Some("* Hundert.\n\n### Details\n\n* Mehr."));
+        assert_eq!(section(CHANGELOG, "0.10.01").as_deref(), Some("* Hundertundeins."));
+        assert_eq!(section(CHANGELOG, "0.9.4").as_deref(), Some("* Neun."));
+        assert_eq!(section(CHANGELOG, "0.10.1"), None);
+        assert_eq!(section(CHANGELOG, "0.10"), None);
+        assert_eq!(section("## 0.10.0\r\n\r\n* Windows.\r\n", "0.10.0").as_deref(), Some("* Windows."));
+        assert_eq!(section("## 0.10.0\n\n## 0.9.4\n", "0.10.0"), None);
+    }
+
+    #[test]
+    fn notes_without_a_section_stay_in_english() {
+        let mut notes = ["english 0.10.2", "english 0.10.0", "english 0.9.4", "english 0.8.0"].map(String::from);
+        let versions = ["0.10.2", "0.10.0", "0.9.4", "0.8.0"];
+        let missing = translate(CHANGELOG, versions.into_iter().zip(notes.iter_mut()));
+        assert_eq!(notes[0], "english 0.10.2");
+        assert!(notes[1].starts_with("* Hundert."));
+        assert_eq!(notes[2], "* Neun.");
+        assert_eq!(notes[3], "english 0.8.0");
+        assert_eq!(missing, ["0.10.2"]);
+    }
+
+    #[test]
+    fn a_changelog_is_fetched_once_even_when_it_fails() {
+        let cache = Changelogs(Mutex::new(BTreeMap::new()));
+        let calls = std::cell::Cell::new(0);
+        let failing = |_: &str| {
+            calls.set(calls.get() + 1);
+            Err("offline".to_owned())
+        };
+        assert!(cache.get("DE", failing).is_none());
+        assert!(cache.get("DE", failing).is_none());
+        let fetched = |s: &str| {
+            calls.set(calls.get() + 1);
+            Ok(format!("## 0.10.0\n\n* {s}"))
+        };
+        assert_eq!(cache.get("UK", fetched).as_deref(), Some("## 0.10.0\n\n* UK"));
+        assert_eq!(cache.get("UK", fetched).as_deref(), Some("## 0.10.0\n\n* UK"));
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn every_other_language_has_a_readme_suffix() {
+        let readme = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/readme");
+        for lang in Lang::ALL {
+            match changelog_suffix(lang) {
+                Some(suffix) => assert!(readme.join(format!("README_{suffix}.md")).is_file(), "{lang:?}"),
+                None => assert_eq!(lang, Lang::En),
+            }
+        }
     }
 }
