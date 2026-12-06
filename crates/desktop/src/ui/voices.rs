@@ -6,6 +6,7 @@ use rune::{Cx, El, ScrollSpec, TextEdit, col, el, row, text, text_input};
 use serde_json::{Value, json};
 
 use crate::engine::EngineMsg;
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use crate::ui::components::{self, Button, Tone};
 use crate::ui::shell::{self, VoiceInfo};
@@ -58,10 +59,7 @@ fn send(s: &mut AppState, tag: Tag, method: &str, params: Value) {
         Some(id) => {
             s.voices.pending.insert(id, tag);
         }
-        None => {
-            s.voices.error =
-                Some("The voice engine is not running: press the status at the top right, then Retry.".into())
-        }
+        None => s.voices.error = Some(t("voices.engine_not_running")),
     }
 }
 
@@ -137,11 +135,11 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 (tag, Err(e)) => {
                     let fallback = match tag {
-                        Tag::Create => "The voice could not be made. Try again.",
-                        Tag::Rename => "The voice could not be renamed. Try again.",
-                        Tag::Delete(_) => "The voice could not be deleted. Try again.",
+                        Tag::Create => t("voices.create_failed"),
+                        Tag::Rename => t("voices.rename_failed"),
+                        Tag::Delete(_) => t("voices.delete_failed"),
                     };
-                    s.voices.error = Some(super::errors::say_or(e, fallback));
+                    s.voices.error = Some(super::errors::say_or(e, &fallback));
                     shell::refresh_voices(s);
                 }
             }
@@ -189,7 +187,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let p = theme::palette(s, cx);
     let v = &s.voices;
 
-    let import = Button::new("Import voice model…")
+    let import = Button::new(t("voices.import"))
         .small()
         .secondary()
         .key("voices-import")
@@ -199,7 +197,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         .w_full()
         .gap(10.0)
         .center_y()
-        .child(text("New voice").font(ty::TITLE).color(p.text).grow(1.0))
+        .child(text(t("voices.new_title")).font(ty::TITLE).color(p.text).grow(1.0))
         .child(import);
     let create_card = kit::card(&p).gap(12.0).child(title).child(
         row()
@@ -209,11 +207,11 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .child(kit::submit_field(
                 &p,
                 &v.new_name,
-                "Name your voice, for example \"My voice\"",
+                &t("voices.name_placeholder"),
                 |s: &mut AppState| &mut s.voices.new_name,
                 create,
             ))
-            .child(kit::button(&p, "Create voice", BtnKind::Primary, !v.new_name.text.trim().is_empty(), create)),
+            .child(kit::button(&p, &t("voices.create"), BtnKind::Primary, !v.new_name.text.trim().is_empty(), create)),
     );
 
     let mut list = col().w_full().gap(14.0);
@@ -225,11 +223,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         list = list.child(voice_card(s, &p, info));
     }
     if !book.is_empty() {
-        list = list.child(kit::header(
-            &p,
-            "Book voices",
-            "Made by Book for the books you read, named after the book and the role.",
-        ));
+        list = list.child(kit::header(&p, &t("voice.book_voices"), &t("voices.book_sub")));
     }
     for info in book {
         list = list.child(voice_card(s, &p, info));
@@ -239,18 +233,14 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
         p,
         "voices-refresh",
         &super::components::icons::REFRESH,
-        "Reload the voices from the data folder (voices added or removed on disk)",
+        &t("voices.reload"),
         shell::refresh_voices,
     );
     let mut body = col().w_full().gap(18.0).child(
         row()
             .w_full()
             .gap(12.0)
-            .child(el().grow(1.0).min_w(0.0).child(kit::header(
-                &p,
-                "Your voices",
-                "Each voice keeps its own recordings and trained model. Pick one to work on.",
-            )))
+            .child(el().grow(1.0).min_w(0.0).child(kit::header(&p, &t("voices.title"), &t("voices.subtitle"))))
             .child(if shell::voices_loading(s) { refresh.opacity(0.5) } else { refresh }),
     );
     if let Some(err) = &v.error {
@@ -262,9 +252,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
 
 fn empty_state(p: &Palette, loaded: bool) -> El {
     let (title, sub) = if loaded {
-        ("No voices yet", "Create your first voice above, then record about six minutes of reading.")
+        (t("voice.none"), t("voices.empty_sub"))
     } else {
-        ("Starting the engine...", "Your voices will appear here in a moment.")
+        (t("voices.starting"), t("voices.starting_sub"))
     };
     kit::card(p)
         .center()
@@ -296,7 +286,7 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
             kit::submit_field(
                 p,
                 &r.edit,
-                "Voice name",
+                &t("voices.voice_name"),
                 |s: &mut AppState| &mut s.voices.renaming.as_mut().expect("renaming").edit,
                 commit_rename,
             )
@@ -307,28 +297,29 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
     let mut meta = row().gap(8.0).center_y().flex_wrap();
     meta = meta.child(kit::badge(
         p,
-        if info.trained { "Trained" } else { "Untrained" },
+        &if info.trained { t("voice.trained") } else { t("voices.untrained") },
         if info.trained { Tone::Success } else { Tone::Warning },
     ));
     if let Some(pz) = &info.paused {
         let label = if pz.interrupted {
-            format!("Interrupted {}/{}", pz.epoch, pz.total_epochs)
+            tf("voices.interrupted", &[("epoch", &pz.epoch), ("total", &pz.total_epochs)])
         } else {
-            format!("Paused {}/{}", pz.epoch, pz.total_epochs)
+            tf("train.status_paused", &[("epoch", &pz.epoch), ("total", &pz.total_epochs)])
         };
         meta = meta.child(kit::badge(p, &label, Tone::Warning));
     }
     if active {
-        meta = meta.child(kit::badge(p, "Active", Tone::Accent));
+        meta = meta.child(kit::badge(p, &t("voices.active"), Tone::Accent));
     }
     let mins = if info.dataset_minutes > 0.0 {
-        format!("{:.1} min recorded", info.dataset_minutes)
+        tf("voices.minutes_recorded", &[("min", &format!("{:.1}", info.dataset_minutes))])
     } else {
-        "No recordings yet".to_string()
+        t("voices.no_recordings")
     };
     meta = meta.child(text(mins).font(ty::CAPTION).color(p.text_dim));
     if info.trained && info.trained_epochs > 0 {
-        meta = meta.child(text(format!("{} epochs", info.trained_epochs)).font(ty::CAPTION).color(p.text_dim));
+        let epochs = tn("voices.epochs", info.trained_epochs as u64, &[]);
+        meta = meta.child(text(epochs).font(ty::CAPTION).color(p.text_dim));
     }
 
     let mut info_col = col().grow(1.0).min_w(0.0).gap(6.0).child(title).child(meta);
@@ -337,46 +328,48 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
         const ROLES: [&str; 3] = ["narrator", "men", "women"];
         let at = ROLES.iter().position(|r| Some(*r) == info.book_role.as_deref()).unwrap_or(0);
         let rid = id.clone();
-        info_col =
-            info_col.child(row().gap(8.0).center_y().child(text("Reads").font(ty::CAPTION).color(p.text_dim)).child(
+        let roles = [t("voices.role_narrator"), t("voices.role_men"), t("voices.role_women")];
+        info_col = info_col.child(
+            row().gap(8.0).center_y().child(text(t("voices.reads")).font(ty::CAPTION).color(p.text_dim)).child(
                 crate::ui::components::segmented(
                     *p,
                     &format!("voice-role-{}", info.id),
-                    &["Narrator", "Men", "Women"],
+                    &roles.each_ref().map(String::as_str),
                     at,
                     move |s, i| {
                         send(s, Tag::Rename, "voices.rename", json!({ "id": rid, "book_role": ROLES[i] }));
                     },
                 ),
-            ));
+            ),
+        );
     }
 
     let mut actions = row().key(format!("voice-actions-{}", info.id)).gap(8.0).center_y().instant_changes();
     if renaming.is_some() {
-        actions = actions.child(kit::button(p, "Save", BtnKind::Primary, true, commit_rename)).child(kit::button(
-            p,
-            "Cancel",
-            BtnKind::Glass,
-            true,
-            |s: &mut AppState| s.voices.renaming = None,
-        ));
+        actions = actions.child(kit::button(p, &t("voices.save"), BtnKind::Primary, true, commit_rename)).child(
+            kit::button(p, &t("voices.cancel"), BtnKind::Glass, true, |s: &mut AppState| s.voices.renaming = None),
+        );
     } else if confirming {
         let did = id.clone();
         actions = actions
-            .child(text("Delete this voice and its recordings?").font(ty::CAPTION).color(p.bad))
-            .child(kit::button(p, "Delete", BtnKind::Danger, true, move |s: &mut AppState| delete(s, &did)))
-            .child(kit::button(p, "Keep", BtnKind::Glass, true, |s: &mut AppState| s.voices.confirm_delete = None));
+            .child(text(t("voices.delete_ask")).font(ty::CAPTION).color(p.bad))
+            .child(kit::button(p, &t("voices.delete"), BtnKind::Danger, true, move |s: &mut AppState| delete(s, &did)))
+            .child(kit::button(p, &t("voices.keep"), BtnKind::Glass, true, |s: &mut AppState| {
+                s.voices.confirm_delete = None
+            }));
     } else {
         let (sel, ren, del) = (id.clone(), id.clone(), id.clone());
         if !active {
             actions =
-                actions.child(kit::button(p, "Use this voice", BtnKind::Primary, true, move |s: &mut AppState| {
+                actions.child(kit::button(p, &t("voices.use"), BtnKind::Primary, true, move |s: &mut AppState| {
                     select(s, &sel)
                 }));
         }
         actions = actions
-            .child(kit::button(p, "Rename", BtnKind::Ghost, true, move |s: &mut AppState| start_rename(s, &ren)))
-            .child(kit::button(p, "Delete", BtnKind::Ghost, true, move |s: &mut AppState| {
+            .child(kit::button(p, &t("voices.rename"), BtnKind::Ghost, true, move |s: &mut AppState| {
+                start_rename(s, &ren)
+            }))
+            .child(kit::button(p, &t("voices.delete"), BtnKind::Ghost, true, move |s: &mut AppState| {
                 s.voices.renaming = None;
                 s.voices.confirm_delete = Some(del.clone())
             }));
@@ -400,10 +393,10 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
             .w_full()
             .gap(8.0)
             .center_y()
-            .child(text("Next:").font(ty::CAPTION).color(p.text_faint))
-            .child(kit::button(p, "Record", BtnKind::Glass, true, |s: &mut AppState| s.screen = Screen::Record))
-            .child(kit::button(p, "Train", BtnKind::Glass, true, |s: &mut AppState| s.screen = Screen::Train))
-            .child(kit::button(p, "Speak", BtnKind::Glass, true, |s: &mut AppState| s.screen = Screen::Speak));
+            .child(text(t("voices.next")).font(ty::CAPTION).color(p.text_faint))
+            .child(kit::button(p, &t("tab.record"), BtnKind::Glass, true, |s: &mut AppState| s.screen = Screen::Record))
+            .child(kit::button(p, &t("tab.train"), BtnKind::Glass, true, |s: &mut AppState| s.screen = Screen::Train))
+            .child(kit::button(p, &t("tab.speak"), BtnKind::Glass, true, |s: &mut AppState| s.screen = Screen::Speak));
         card = card.child(go);
     }
     card

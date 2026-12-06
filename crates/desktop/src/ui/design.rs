@@ -14,29 +14,16 @@ use super::theme::{Palette, motion, radius, ty};
 use super::voices::kit;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::SpeechModel;
+use crate::i18n::{t, tf, tn};
 use crate::state::AppState;
 
 /// OmniVoice's own terms (omnivoice/utils/voice_design.py): it refuses any other word.
-const GENDER: &[(&str, &str)] = &[("Any", ""), ("Male", "male"), ("Female", "female")];
-const AGE: &[(&str, &str)] = &[
-    ("Any", ""),
-    ("Child", "child"),
-    ("Teen", "teenager"),
-    ("Young adult", "young adult"),
-    ("Middle-aged", "middle-aged"),
-    ("Elderly", "elderly"),
-];
-const PITCH: &[(&str, &str)] = &[
-    ("Any", ""),
-    ("Very low", "very low pitch"),
-    ("Low", "low pitch"),
-    ("Medium", "moderate pitch"),
-    ("High", "high pitch"),
-    ("Very high", "very high pitch"),
-];
-const STYLE: &[(&str, &str)] = &[("Normal", ""), ("Whispering", "whisper")];
+const GENDER: &[&str] = &["", "male", "female"];
+const AGE: &[&str] = &["", "child", "teenager", "young adult", "middle-aged", "elderly"];
+const PITCH: &[&str] = &["", "very low pitch", "low pitch", "moderate pitch", "high pitch", "very high pitch"];
+const STYLE: &[&str] = &["", "whisper"];
 /// OmniVoice lists more accents, but by ear only these two differ; the others sound American or come out as hiss.
-const ACCENT: &[(&str, &str)] = &[("Any", ""), ("American", "american accent"), ("British", "british accent")];
+const ACCENT: &[&str] = &["", "american accent", "british accent"];
 
 const TEXTS: &[(&str, &str)] = &[
     ("en", "Hello! This is my new voice. I can read anything you type for me."),
@@ -55,7 +42,7 @@ enum Opt {
 const OPTS: [Opt; 5] = [Opt::Gender, Opt::Age, Opt::Pitch, Opt::Accent, Opt::Style];
 
 impl Opt {
-    fn list(self) -> &'static [(&'static str, &'static str)] {
+    fn list(self) -> &'static [&'static str] {
         match self {
             Opt::Gender => GENDER,
             Opt::Age => AGE,
@@ -65,13 +52,47 @@ impl Opt {
         }
     }
 
-    fn name(self) -> &'static str {
+    fn name(self) -> String {
         match self {
-            Opt::Gender => "Gender",
-            Opt::Age => "Age",
-            Opt::Pitch => "Pitch",
-            Opt::Accent => "Accent",
-            Opt::Style => "Style",
+            Opt::Gender => t("design.gender"),
+            Opt::Age => t("design.age"),
+            Opt::Pitch => t("design.pitch"),
+            Opt::Accent => t("design.accent"),
+            Opt::Style => t("design.style"),
+        }
+    }
+
+    fn labels(self) -> Vec<String> {
+        match self {
+            Opt::Gender => vec![t("design.any"), t("design.gender_male"), t("design.gender_female")],
+            Opt::Age => vec![
+                t("design.any"),
+                t("design.age_child"),
+                t("design.age_teen"),
+                t("design.age_young_adult"),
+                t("design.age_middle_aged"),
+                t("design.age_elderly"),
+            ],
+            Opt::Pitch => vec![
+                t("design.any"),
+                t("design.pitch_very_low"),
+                t("design.pitch_low"),
+                t("design.pitch_medium"),
+                t("design.pitch_high"),
+                t("design.pitch_very_high"),
+            ],
+            Opt::Accent => vec![t("design.any"), t("design.accent_american"), t("design.accent_british")],
+            Opt::Style => vec![t("design.style_normal"), t("design.style_whispering")],
+        }
+    }
+
+    fn id(self) -> &'static str {
+        match self {
+            Opt::Gender => "gender",
+            Opt::Age => "age",
+            Opt::Pitch => "pitch",
+            Opt::Accent => "accent",
+            Opt::Style => "style",
         }
     }
 
@@ -293,7 +314,7 @@ fn description(s: &AppState) -> String {
         .zip(s.design.picks)
         .filter(|(o, _)| **o != Opt::Accent || english)
         .filter(|(o, _)| **o != Opt::Pitch || !whisper)
-        .map(|(o, i)| o.list().get(i).map_or("", |(_, v)| v))
+        .map(|(o, i)| o.list().get(i).copied().unwrap_or(""))
         .filter(|v| !v.is_empty())
         .collect();
     terms.join(", ")
@@ -360,11 +381,7 @@ fn warning_for(seen: &str, code: &str) -> Option<String> {
     if seen == code || close(seen, code) {
         return None;
     }
-    Some(format!(
-        "The text looks like {}, but the language is {}: the voice may read it badly. If it does, change the language or the text.",
-        lang::name(seen),
-        lang::name(code)
-    ))
+    Some(tf("design.text_language_warning", &[("seen", &lang::name(seen)), ("lang", &lang::name(code))]))
 }
 
 fn busy(s: &AppState) -> bool {
@@ -377,17 +394,17 @@ pub fn generating(s: &AppState) -> bool {
 }
 
 /// Another tab holds the engine's one generation slot.
-fn other_job(s: &AppState) -> Option<&'static str> {
+fn other_job(s: &AppState) -> Option<String> {
     if s.speak.is_generating() {
-        Some("Speech is being generated on the Speak tab. Generate when it is done.")
+        Some(t("design.busy_speak"))
     } else if s.redub.busy() {
-        Some("Redub is working. Generate when it is done.")
+        Some(t("design.busy_redub"))
     } else if s.book.running() {
-        Some("A book is being read. Pause it in Book mode to make a voice.")
+        Some(t("design.busy_book"))
     } else if super::train::is_training(s) {
-        Some("A voice is training and is using the GPU. Generate when it finishes.")
+        Some(t("design.busy_training"))
     } else if super::book::finding_speakers(s) {
-        Some("Book is finding who speaks and is using the GPU. Generate when it finishes.")
+        Some(t("design.busy_finding_speakers"))
     } else {
         None
     }
@@ -396,8 +413,6 @@ fn other_job(s: &AppState) -> Option<&'static str> {
 fn can_generate(s: &AppState) -> bool {
     model(s).is_some() && !busy(s) && other_job(s).is_none() && !s.design.text.text.trim().is_empty()
 }
-
-const ENGINE_DOWN: &str = "The voice engine is not running: press the status at the top right, then Retry.";
 
 fn cancel(s: &mut AppState) {
     if s.design.pending.is_some()
@@ -427,7 +442,7 @@ fn generate(s: &mut AppState) {
             s.design.pending = Some(id);
             s.design.error = None;
         }
-        None => s.design.error = Some(ENGINE_DOWN.into()),
+        None => s.design.error = Some(t("design.engine_down")),
     }
 }
 
@@ -446,10 +461,10 @@ fn playing(s: &AppState, t: &Take) -> bool {
 }
 
 fn play(s: &mut AppState, id: &str) {
-    let Some(t) = take(s, id) else { return };
-    let what = format!("Design · {}", lang::name(&t.language));
-    let name = title(s, &t);
-    if let Err(e) = playbar::toggle(s, &t.path, name, what, playbar::Source::Design) {
+    let Some(clip) = take(s, id) else { return };
+    let what = tf("design.play_source", &[("lang", &lang::name(&clip.language))]);
+    let name = title(s, &clip);
+    if let Err(e) = playbar::toggle(s, &clip.path, name, what, playbar::Source::Design) {
         s.design.error = Some(e);
     }
 }
@@ -476,7 +491,7 @@ fn forget(s: &mut AppState, params: Value) {
             s.design.confirm_clear = false;
             s.design.error = None;
         }
-        None => s.design.error = Some(ENGINE_DOWN.into()),
+        None => s.design.error = Some(t("design.engine_down")),
     }
 }
 
@@ -495,18 +510,18 @@ fn save(s: &mut AppState) {
     if !can_save(s) {
         return;
     }
-    let Some(t) = s.design.selected.clone().and_then(|id| take(s, &id)) else { return };
+    let Some(clip) = s.design.selected.clone().and_then(|id| take(s, &id)) else { return };
     let params = json!({
         "name": s.design.name.text.trim(),
-        "reference_path": t.reference,
-        "language": t.language,
+        "reference_path": clip.reference,
+        "language": clip.language,
     });
     match shell::request(s, "voices.import", params) {
         Some(id) => {
             s.design.saving = Some(id);
             s.design.error = None;
         }
-        None => s.design.error = Some(ENGINE_DOWN.into()),
+        None => s.design.error = Some(t("design.engine_down")),
     }
 }
 
@@ -540,7 +555,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 s.design.pending = None;
                 s.design.cancelling = false;
                 s.design.saving = None;
-                s.design.error = Some("The voice engine stopped. Try again once it is running.".into());
+                s.design.error = Some(t("design.engine_stopped"));
             }
         }
         EngineMsg::Response { id, result } if s.design.listing == Some(*id) || s.design.deleting == Some(*id) => {
@@ -548,7 +563,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             if s.design.deleting.take().is_some()
                 && let Err(e) = result
             {
-                s.design.error = Some(super::errors::say_or(e, "The take could not be deleted."));
+                s.design.error = Some(super::errors::say_or(e, &t("design.delete_failed")));
             }
             if let Ok(v) = result {
                 let takes = v.get("takes").and_then(Value::as_array);
@@ -562,16 +577,16 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             s.design.pending = None;
             s.design.cancelling = false;
             match result.as_ref().map(take_from) {
-                Ok(Some(t)) => {
-                    s.design.voxcpm_loaded |= t.model == "voxcpm";
-                    let id = t.id.clone();
+                Ok(Some(clip)) => {
+                    s.design.voxcpm_loaded |= clip.model == "voxcpm";
+                    let id = clip.id.clone();
                     s.design.takes.retain(|x| x.id != id);
-                    s.design.takes.insert(0, t);
+                    s.design.takes.insert(0, clip);
                     play(s, &id);
                 }
-                Ok(None) => s.design.error = Some("The engine did not return the take.".into()),
+                Ok(None) => s.design.error = Some(t("design.no_take")),
                 Err(e) if e.code == "cancelled" => {}
-                Err(e) => s.design.error = Some(super::errors::say_or(e, "The voice could not be made. Try again.")),
+                Err(e) => s.design.error = Some(super::errors::say_or(e, &t("design.make_failed"))),
             }
         }
         EngineMsg::Response { id, result } if s.design.saving == Some(*id) => {
@@ -585,10 +600,10 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     s.design.selected = None;
                     s.design.name = TextEdit::new("");
                     shell::refresh_voices(s);
-                    shell::toast(s, Tone::Success, "Voice saved. Pick it in Speak or Redub.");
+                    shell::toast(s, Tone::Success, t("design.saved"));
                 }
-                Ok(None) => s.design.error = Some("The engine did not return the new voice.".into()),
-                Err(e) => s.design.error = Some(super::errors::say_or(e, "The voice could not be saved. Try again.")),
+                Ok(None) => s.design.error = Some(t("design.no_voice")),
+                Err(e) => s.design.error = Some(super::errors::say_or(e, &t("design.save_failed"))),
             }
         }
         _ => {}
@@ -604,14 +619,14 @@ fn divider(p: &Palette, key: &str) -> El {
 }
 
 /// A titled section: the name above, the control, what it does underneath.
-fn line(p: &Palette, label: &str, control: El, help: Option<String>) -> El {
-    line_with(p, label, el(), control, help)
+fn line(p: &Palette, id: &str, label: &str, control: El, help: Option<String>) -> El {
+    line_with(p, id, label, el(), control, help)
 }
 
 /// [`line`] with `aside` at the right end of the label's row.
-fn line_with(p: &Palette, label: &str, aside: El, control: El, help: Option<String>) -> El {
+fn line_with(p: &Palette, id: &str, label: &str, aside: El, control: El, help: Option<String>) -> El {
     col()
-        .key(format!("design-section-{}", label.to_lowercase()))
+        .key(format!("design-section-{id}"))
         .w_full()
         .min_w(0.0)
         .gap(8.0)
@@ -627,11 +642,11 @@ fn line_with(p: &Palette, label: &str, aside: El, control: El, help: Option<Stri
         .children(help.map(|h| caption(p, h)))
 }
 
-fn model_help(id: &str) -> &'static str {
+fn model_help(id: &str) -> String {
     match id {
-        "omnivoice" => "About 60 languages. You pick gender, age, pitch and style from a list. Fast.",
-        "voxcpm" => "30 languages. You describe the voice in your own words. Slower; it loads on first use.",
-        _ => "",
+        "omnivoice" => t("design.model_help_omnivoice"),
+        "voxcpm" => t("design.model_help_voxcpm"),
+        _ => String::new(),
     }
 }
 
@@ -639,7 +654,8 @@ fn model_control(s: &AppState, p: &Palette) -> El {
     let all = designers(s);
     let chosen = model(s).map(|m| m.id.clone()).unwrap_or_default();
     let names: Vec<&str> = all.iter().map(|m| m.name.as_str()).collect();
-    let helps: Vec<&str> = all.iter().map(|m| model_help(&m.id)).collect();
+    let helps: Vec<String> = all.iter().map(|m| model_help(&m.id)).collect();
+    let helps: Vec<&str> = helps.iter().map(String::as_str).collect();
     let ids: Vec<String> = all.iter().map(|m| m.id.clone()).collect();
     let at = ids.iter().position(|i| *i == chosen).unwrap_or(0);
     segmented_help(*p, "design-model", &names, &helps, at, move |s: &mut AppState, i| {
@@ -652,11 +668,12 @@ fn model_control(s: &AppState, p: &Palette) -> El {
 }
 
 fn reading_row(s: &AppState, p: &Palette) -> El {
+    let helps = [t("design.reading_omnivoice"), t("design.reading_holos")];
     let control = segmented_help(
         *p,
         "design-reading",
         &["OmniVoice", "HolosTTS"],
-        &["OmniVoice reads the text itself", "HolosTTS reads it with exact word stress"],
+        &[helps[0].as_str(), helps[1].as_str()],
         usize::from(!s.design.plain_uk),
         |s: &mut AppState, i| {
             if !busy(s) {
@@ -664,12 +681,8 @@ fn reading_row(s: &AppState, p: &Palette) -> El {
             }
         },
     );
-    let help = if s.design.plain_uk {
-        "OmniVoice makes the voice and reads the text itself: quicker, but it sometimes stresses Ukrainian words wrongly."
-    } else {
-        "OmniVoice makes the voice, then HolosTTS reads your text in it with exact word stress, as Speak reads Ukrainian. The voice sounds a little less like the one made; the voice you keep is the one OmniVoice made."
-    };
-    line(p, "Reading", row().child(control), Some(help.into()))
+    let help = if s.design.plain_uk { t("design.reading_help_omnivoice") } else { t("design.reading_help_holos") };
+    line(p, "reading", &t("design.reading"), row().child(control), Some(help))
 }
 
 /// OmniVoice made only hiss for "very high pitch, whisper" (3 takes of 3): a whisper has no pitch to ask for.
@@ -678,11 +691,13 @@ fn whispering(s: &AppState) -> bool {
 }
 
 fn option_control(s: &AppState, p: &Palette, o: Opt) -> El {
-    let labels: Vec<&str> = o.list().iter().map(|(l, _)| *l).collect();
-    let helps: Vec<&str> = match o {
-        Opt::Style => vec!["Ordinary speech", "The voice speaks in a whisper"],
-        _ => vec!["Let the model choose"],
+    let labels = o.labels();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let helps = match o {
+        Opt::Style => vec![t("design.style_normal_help"), t("design.style_whispering_help")],
+        _ => vec![t("design.any_help")],
     };
+    let helps: Vec<&str> = helps.iter().map(String::as_str).collect();
     let slot = o.slot();
     segmented_help(*p, o.key(), &labels, &helps, s.design.picks[slot], move |s: &mut AppState, i| {
         if !busy(s) {
@@ -700,83 +715,65 @@ fn voice_rows(s: &AppState, p: &Palette) -> El {
             |s: &mut AppState| &mut s.design.description,
         )
         .key("design-description");
-        return line(
-            p,
-            "Voice",
-            row().w_full().child(field),
-            Some("Describe it in English: gender, age, tone, pace, mood. Left empty, the model chooses.".into()),
-        );
+        return line(p, "voice", &t("design.voice"), row().w_full().child(field), Some(t("design.describe_help")));
     }
-    let sub = |name: &str, control: El| {
+    let sub = |o: Opt| {
         row()
-            .key(format!("design-row-{}", name.to_lowercase()))
+            .key(format!("design-row-{}", o.id()))
             .w_full()
             .gap(12.0)
             .center_y()
-            .child(text(name.to_owned()).font(ty::LABEL).color(p.text_dim).w(64.0))
-            .child(control)
+            .child(text(o.name()).font(ty::LABEL).color(p.text_dim).w(64.0))
+            .child(option_control(s, p, o))
     };
     let mut grid = col().w_full().gap(8.0);
     for o in [Opt::Gender, Opt::Age, Opt::Pitch, Opt::Style] {
         if o == Opt::Pitch && whispering(s) {
             continue;
         }
-        grid = grid.child(sub(o.name(), option_control(s, p, o)));
+        grid = grid.child(sub(o));
     }
     if language(s) == "en" {
-        grid = grid.child(sub("Accent", option_control(s, p, Opt::Accent)));
+        grid = grid.child(sub(Opt::Accent));
     }
-    line(
-        p,
-        "Voice",
-        grid,
-        Some(
-            "Any lets the model choose. Every Generate makes a different person, even with the same choices: \
-             generate a few and keep the one you like."
-                .into(),
-        ),
-    )
+    line(p, "voice", &t("design.voice"), grid, Some(t("design.voice_help")))
 }
 
 fn loudness_row(s: &AppState, p: &Palette) -> El {
-    let slider = Slider::new("design-loudness", "Loudness", s.design.volume, VOLUME_RANGE.0, VOLUME_RANGE.1)
+    let slider = Slider::new("design-loudness", t("design.loudness"), s.design.volume, VOLUME_RANGE.0, VOLUME_RANGE.1)
         .step(10.0)
         .decimals(0)
         .unit("%")
-        .ends("Quieter", "Louder")
+        .ends(t("design.quieter"), t("design.louder"))
         .on_change(|s, v| {
             if !busy(s) {
                 s.design.volume = v;
             }
         })
         .build(*p);
-    col().key("design-section-loudness").w_full().gap(8.0).child(slider).child(caption(
-        p,
-        "Every take comes out this loud, whichever model made it. 100% is the usual loudness of speech; 150% sounds \
-         one and a half times as loud.",
-    ))
+    col().key("design-section-loudness").w_full().gap(8.0).child(slider).child(caption(p, t("design.loudness_help")))
 }
 
 fn form(s: &AppState, p: &Palette) -> El {
     let code = language(s);
     let lang_chip = lang::chip(p, "design-lang", &lang::label(&code), lang::Target::Design, !busy(s));
     let text_field = TextArea::new("design-text", &s.design.text, |s| &mut s.design.text)
-        .placeholder(format!("Type a sentence or two in {} for the new voice to say.", lang::name(&code)))
+        .placeholder(tf("design.text_placeholder", &[("lang", &lang::name(&code))]))
         .grow_lines(3, 10)
         .on_submit(generate)
         .build(*p)
         .key("design-text-well");
     let label = match (s.design.pending.is_some(), omnivoice(s) || s.design.voxcpm_loaded) {
-        (false, _) => "Generate",
-        (true, true) => "Generating…",
-        (true, false) => "Generating… loading VoxCPM2",
+        (false, _) => t("design.generate"),
+        (true, true) => t("design.generating"),
+        (true, false) => t("design.generating_loading"),
     };
     let mut actions = row().w_full().justify_center().gap(12.0).pt(4.0).child(
         Button::new(label)
             .primary()
             .large()
             .key("design-generate")
-            .help(other_job(s).unwrap_or("Make a voice from these choices and read the text with it"))
+            .help(other_job(s).unwrap_or_else(|| t("design.generate_help")))
             .disabled(!can_generate(s))
             .on_press(generate)
             .build(*p)
@@ -784,20 +781,20 @@ fn form(s: &AppState, p: &Palette) -> El {
     );
     if s.design.pending.is_some() {
         actions = actions.child(
-            Button::new(if s.design.cancelling { "Cancelling…" } else { "Cancel" })
+            Button::new(if s.design.cancelling { t("design.cancelling") } else { t("design.cancel") })
                 .secondary()
                 .large()
                 .icon(&icons::CLOSE)
                 .key("design-cancel")
-                .help("Stop making this take; nothing is kept")
+                .help(t("design.cancel_help"))
                 .disabled(s.design.cancelling)
                 .on_press(cancel)
                 .build(*p),
         );
     }
-    let labelled = |label: &str, control: El| {
+    let labelled = |id: &str, label: String, control: El| {
         col()
-            .key(format!("design-field-{}", label.to_lowercase()))
+            .key(format!("design-field-{id}"))
             .gap(8.0)
             .child(text(label.to_uppercase()).font(ty::OVERLINE).color(p.text_faint))
             .child(control)
@@ -806,10 +803,10 @@ fn form(s: &AppState, p: &Palette) -> El {
     let mut top_help = None;
     if designers(s).len() > 1 {
         let id = model(s).map(|m| m.id.clone()).unwrap_or_default();
-        top = top.child(labelled("Model", model_control(s, p)));
-        top_help = Some(model_help(&id).to_owned());
+        top = top.child(labelled("model", t("design.model"), model_control(s, p)));
+        top_help = Some(model_help(&id));
     }
-    top = top.child(labelled("Language", lang_chip).items_end());
+    top = top.child(labelled("language", t("design.language"), lang_chip).items_end());
     let top = col()
         .key("design-section-model")
         .w_full()
@@ -832,13 +829,11 @@ fn form(s: &AppState, p: &Palette) -> El {
         "text",
         line_with(
             p,
-            "Text",
+            "text",
+            &t("design.text"),
             text(estimate).font(ty::CAPTION).color(p.text_faint),
             text_block,
-            Some(
-                "The new voice says this. A sentence or two shows the voice well and makes a good voice to keep."
-                    .into(),
-            ),
+            Some(t("design.text_help")),
         ),
     ));
     let mut card = kit::card(p).key("design-form").gap(18.0).padding(22.0);
@@ -851,31 +846,31 @@ fn form(s: &AppState, p: &Palette) -> El {
     card.child(divider(p, "actions")).child(actions)
 }
 
-fn summary(t: &Take) -> String {
-    let d = t.description.trim();
+fn summary(clip: &Take) -> String {
+    let d = clip.description.trim();
     if d.is_empty() {
-        return "Random voice".into();
+        return t("design.random_voice");
     }
     let mut c = d.chars();
     c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
 
 /// "Male, elderly #3": takes with the same description are numbered from the oldest.
-fn title(s: &AppState, t: &Take) -> String {
-    let base = summary(t);
-    let at = s.design.takes.iter().position(|x| x.id == t.id).unwrap_or(0);
+fn title(s: &AppState, clip: &Take) -> String {
+    let base = summary(clip);
+    let at = s.design.takes.iter().position(|x| x.id == clip.id).unwrap_or(0);
     let n = s.design.takes[at..].iter().filter(|x| summary(x) == base).count();
     format!("{base} #{n}")
 }
 
-fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
-    let id = t.id.clone();
-    let on = playing(s, t);
+fn take_row(s: &AppState, p: &Palette, clip: &Take) -> El {
+    let id = clip.id.clone();
+    let on = playing(s, clip);
     let play_id = id.clone();
     let play = row()
         .key(format!("design-play-{id}"))
         .role("button")
-        .label(if on { "Pause" } else { "Play" })
+        .label(if on { t("design.pause") } else { t("design.play") })
         .focusable(true)
         .size(34.0, 34.0)
         .center()
@@ -885,30 +880,33 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
         .motion(motion::UI)
         .on_press(move |s: &mut AppState| play(s, &play_id))
         .child(icon_el(if on { &icons::PAUSE } else { &icons::PLAY }, 14.0, p.accent));
-    let model_name = s.shell.speech_models.iter().find(|m| m.id == t.model).map_or(t.model.clone(), |m| m.name.clone());
-    let mut meta = format!("{} · {} · {:.1} s", model_name, lang::name(&t.language), t.duration);
-    if t.exact_stress {
-        meta.push_str(" · HolosTTS stress");
+    let model_name =
+        s.shell.speech_models.iter().find(|m| m.id == clip.model).map_or(clip.model.clone(), |m| m.name.clone());
+    let mut meta = Vec::new();
+    if !clip.when.is_empty() {
+        meta.push(clip.when.clone());
     }
-    if t.unclear {
-        meta.push_str(" · may be only noise");
+    meta.extend([model_name, lang::name(&clip.language), format!("{:.1} s", clip.duration)]);
+    if clip.exact_stress {
+        meta.push(t("design.take_holos_stress"));
     }
-    if !t.when.is_empty() {
-        meta = format!("{} · {meta}", t.when);
+    if clip.unclear {
+        meta.push(t("design.take_unclear"));
     }
-    let chosen = s.design.selected.as_deref() == Some(t.id.as_str());
+    let meta = meta.join(" · ");
+    let chosen = s.design.selected.as_deref() == Some(clip.id.as_str());
     let pick_id = id.clone();
     let mut r = row().key(format!("design-take-{id}")).w_full().gap(12.0).center_y().child(play).child(
         col()
             .grow(1.0)
             .min_w(0.0)
             .gap(2.0)
-            .child(text(title(s, t)).font(ty::LABEL).color(p.text).truncate())
+            .child(text(title(s, clip)).font(ty::LABEL).color(p.text).truncate())
             .child(text(meta).font(ty::CAPTION).color(p.text_dim).truncate()),
     );
     if !chosen {
         r = r.child(
-            Button::new("Keep…")
+            Button::new(t("design.keep"))
                 .secondary()
                 .small()
                 .key(format!("design-keep-{id}"))
@@ -920,18 +918,18 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
     let folder_id = id.clone();
     let menu = super::formats::Menu {
         anchor: format!("design-export-{id}"),
-        src: t.path.clone(),
-        audio: t.path.clone(),
+        src: clip.path.clone(),
+        audio: clip.path.clone(),
         video: None,
-        duration_s: t.duration,
-        sidecar: t.path.parent().map(|d| d.join("take.json")),
+        duration_s: clip.duration,
+        sidecar: clip.path.parent().map(|d| d.join("take.json")),
         lines: None,
     };
     r = r.child(super::formats::export_button(*p, menu, false)).child(super::components::icon_button(
         *p,
         &format!("design-folder-{id}"),
         &icons::FOLDER,
-        "Show this take's files",
+        &t("design.show_files"),
         move |s: &mut AppState| open_folder(s, &folder_id),
     ));
     let trash_id = id.clone();
@@ -939,7 +937,7 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
         *p,
         &format!("design-delete-{id}"),
         &icons::TRASH,
-        "Delete this take",
+        &t("design.delete_take"),
         s.design.deleting.is_none(),
         move |s: &mut AppState| forget(s, json!({"id": trash_id})),
     ));
@@ -952,8 +950,9 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
         .fill(if chosen { p.accent.alpha(0.08) } else { Color::TRANSPARENT })
         .child(r);
     if chosen {
-        let name = kit::submit_field(p, &s.design.name, "Name the voice", |s: &mut AppState| &mut s.design.name, save)
-            .key("design-name");
+        let name =
+            kit::submit_field(p, &s.design.name, &t("design.name_voice"), |s: &mut AppState| &mut s.design.name, save)
+                .key("design-name");
         c = c.child(
             row()
                 .key("design-keep-row")
@@ -962,7 +961,7 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
                 .center_y()
                 .child(name)
                 .child(
-                    Button::new("Cancel")
+                    Button::new(t("design.cancel"))
                         .ghost()
                         .small()
                         .key("design-keep-cancel")
@@ -971,7 +970,7 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
                         .build(*p),
                 )
                 .child(
-                    Button::new(if s.design.saving.is_some() { "Saving…" } else { "Save voice" })
+                    Button::new(if s.design.saving.is_some() { t("design.saving") } else { t("design.save_voice") })
                         .primary()
                         .small()
                         .key("design-save")
@@ -986,25 +985,25 @@ fn take_row(s: &AppState, p: &Palette, t: &Take) -> El {
 
 fn takes(s: &AppState, p: &Palette) -> El {
     let mut list = col().key("design-take-list").w_full().gap(2.0);
-    for t in &s.design.takes {
-        list = list.child(take_row(s, p, t));
+    for clip in &s.design.takes {
+        list = list.child(take_row(s, p, clip));
     }
-    let head = row().w_full().gap(8.0).center_y().child(text("Takes").font(ty::TITLE).color(p.text).grow(1.0)).child(
-        Button::new("Clear all")
-            .secondary()
-            .small()
-            .icon(&icons::TRASH)
-            .key("design-clear")
-            .disabled(s.design.deleting.is_some())
-            .on_press(|s: &mut AppState| s.design.confirm_clear = true)
-            .build(*p),
-    );
-    let mut card = kit::card(p).key("design-takes").gap(10.0).child(head).child(caption(
-        p,
-        "Every voice you generate stays here (the last 40). Play them, then press Keep on the one you like to save it \
-         as a voice for Speak and Redub. Export as saves a take as an audio file; the trash deletes it, voices you \
-         kept stay.",
-    ));
+    let head = row()
+        .w_full()
+        .gap(8.0)
+        .center_y()
+        .child(text(t("design.takes")).font(ty::TITLE).color(p.text).grow(1.0))
+        .child(
+            Button::new(t("design.clear_all"))
+                .secondary()
+                .small()
+                .icon(&icons::TRASH)
+                .key("design-clear")
+                .disabled(s.design.deleting.is_some())
+                .on_press(|s: &mut AppState| s.design.confirm_clear = true)
+                .build(*p),
+        );
+    let mut card = kit::card(p).key("design-takes").gap(10.0).child(head).child(caption(p, t("design.takes_help")));
     if s.design.confirm_clear {
         let n = s.design.takes.len();
         card = card.child(
@@ -1018,7 +1017,7 @@ fn takes(s: &AppState, p: &Palette) -> El {
                 .fill(p.bad.alpha(0.12))
                 .border(1.0, p.bad.alpha(0.35))
                 .child(
-                    text(format!("Delete all {n} takes? Voices you kept stay."))
+                    text(tn("design.clear_ask", n as u64, &[]))
                         .font(ty::BODY)
                         .color(p.text)
                         .grow(1.0)
@@ -1026,7 +1025,7 @@ fn takes(s: &AppState, p: &Palette) -> El {
                         .wrap(),
                 )
                 .child(
-                    Button::new("Cancel")
+                    Button::new(t("design.cancel"))
                         .ghost()
                         .small()
                         .key("design-clear-cancel")
@@ -1034,7 +1033,7 @@ fn takes(s: &AppState, p: &Palette) -> El {
                         .build(*p),
                 )
                 .child(
-                    Button::new("Delete all")
+                    Button::new(t("design.delete_all"))
                         .danger()
                         .small()
                         .key("design-clear-yes")
@@ -1048,20 +1047,16 @@ fn takes(s: &AppState, p: &Palette) -> El {
 
 pub fn view(s: &AppState, cx: &mut rune::Cx<AppState>) -> El {
     let p = super::theme::palette(s, cx);
-    let mut body = col().w_full().gap(18.0).child(kit::header(
-        &p,
-        "Design",
-        "Make a new voice with no recording: pick its traits or put it in words, generate, and keep the one you like.",
-    ));
+    let mut body = col().w_full().gap(18.0).child(kit::header(&p, &t("design.title"), &t("design.subtitle")));
     if designers(s).is_empty() {
         let none_installed =
             s.shell.components.is_some() && !["omnivoice", "voxcpm"].iter().any(|c| super::setuprun::has(s, c));
         if shell::engine_ready(s) || none_installed {
             for id in ["omnivoice", "voxcpm"] {
-                body = body.child(super::setuprun::install_card(s, p, id, "Design makes new voices with it."));
+                body = body.child(super::setuprun::install_card(s, p, id, &t("design.needed_for")));
             }
         } else {
-            body = body.child(kit::notice(&p, Tone::Neutral, "Design opens once the voice engine is running."));
+            body = body.child(kit::notice(&p, Tone::Neutral, &t("design.waiting_engine")));
         }
         return kit::page(body);
     }
@@ -1100,6 +1095,7 @@ fn models(s: &mut AppState, ids: &[&str]) {
                 name: name.into(),
                 languages: langs.iter().map(|l| (*l).to_string()).collect(),
                 design: *id != "chatterbox",
+                marks: Vec::new(),
             }
         })
         .collect();

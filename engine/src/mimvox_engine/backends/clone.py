@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .. import aio, components, config, media, reflang
+from .. import aio, components, config, marks, media, reflang
 from .. import audio_util as au
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated, stop_idle
@@ -34,11 +34,14 @@ class WorkerBackend(TtsBackend):
         required: tuple[str, ...],
         transcript: bool,
         designs: bool = False,
+        styles: dict[str, str] | None = None,
     ) -> None:
         self.name, self.label, self.languages = name, label, languages
         self.required = required
         self.transcript = transcript
         self.designs = designs
+        self.styles = styles or {}
+        self.marks = frozenset(marks.SPEEDS) | frozenset(self.styles)
         self._client: WorkerClient | None = None
         self._runtime: dict[str, Any] = {}
         self._status = "missing"
@@ -228,14 +231,16 @@ class WorkerBackend(TtsBackend):
         self._check_ready(lang)
         await self._ensure_loaded()
         prompt = await self._prompt(reference, lang, params)
+        style = self.styles.get(params.style or "")
         t0 = time.time()
         res = await self._call(
             "synth",
             {
-                "text": text,
+                "text": marks.sounds(text, {}),
                 "lang": lang,
                 "out": params.out_path,
                 **prompt,
+                **({"style": style} if style else {}),
                 "quality": params.quality,
                 "expressiveness": params.temperature,
             },
@@ -328,6 +333,7 @@ VOXCPM = WorkerBackend(
     ("model.safetensors", "audiovae.pth", "config.json"),
     transcript=True,
     designs=True,
+    styles={"whisper": "whispering", "shout": "shouting", "sad": "sad", "happy": "happy", "angry": "angry"},
     # Measured: 5.7 GB of weights did not fit a 4 GB GTX 1650, and on the processor 8 GB of RAM was not enough.
 )
 CHATTERBOX = WorkerBackend(

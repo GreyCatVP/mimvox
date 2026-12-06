@@ -16,6 +16,7 @@ use crate::engine::protocol::{
     self, EngineError, EngineEvent, JobStarted, RedubDone, RedubDubParams, RedubMode, RedubOutput, RedubProbe,
     RedubReview, RedubSegmentIn, RedubTiming, RedubTranscript, SubtitlePosition, TextLanguage, VideoImage,
 };
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use rune::{Cx, El, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
 use serde_json::json;
@@ -358,7 +359,7 @@ impl RedubState {
         if let Some(f) = self.transcript_from.as_deref() {
             let n = lang_name(f);
             if !n.is_empty() && !f.eq_ignore_ascii_case("auto") && !f.eq_ignore_ascii_case(l) {
-                label = format!("{label} · from {n}");
+                label = tf("redub.lang_from", &[("lang", &label), ("from", &n)]);
             }
         }
         Some(label)
@@ -693,19 +694,17 @@ fn timing_block(s: &AppState, p: Palette, key: &str) -> El {
     let on = keep_timing(r);
     let forced = timing_forced(r);
     let hint = match (on, source_is_video(r)) {
-        _ if forced => {
-            "A video result always keeps the original timing, so your voice stays in sync with the picture. Fits each phrase into its time; may speed up speech."
-        }
-        (true, true) => "Fits each phrase into the original timing; may speed up speech. Stays in sync with the video.",
-        (true, false) => "Fits each phrase into the original timing; may speed up speech.",
-        (false, true) => "Natural pace; the result can be longer, so it drifts out of sync with the video.",
-        (false, false) => "Natural pace; the result can be longer.",
+        _ if forced => t("redub.timing_forced"),
+        (true, true) => t("redub.timing_keep_video"),
+        (true, false) => t("redub.timing_keep"),
+        (false, true) => t("redub.timing_natural_video"),
+        (false, false) => t("redub.timing_natural"),
     };
     col()
         .key(key.to_owned())
         .w_full()
         .gap(3.0)
-        .child(kit::checkbox(&p, on, "Keep original timing", toggle_keep_timing).opacity(if forced {
+        .child(kit::checkbox(&p, on, &t("redub.keep_timing"), toggle_keep_timing).opacity(if forced {
             0.55
         } else {
             1.0
@@ -743,7 +742,7 @@ fn fold_row(p: Palette, key: &str, title: &str, summary: &str, open: bool, pinne
         .focusable(true)
         .fill(if open { p.glass_hover } else { rune::Color::TRANSPARENT })
         .on_press(move |s: &mut AppState| s.redub.fold = if s.redub.fold == Some(which) { None } else { Some(which) })
-        .child(text("Change").font(ty::CAPTION).color(p.accent).a11y_hidden())
+        .child(text(t("redub.change")).font(ty::CAPTION).color(p.accent).a11y_hidden())
 }
 
 fn fold_key(r: &RedubState) -> &'static str {
@@ -772,8 +771,9 @@ pub fn fold_overlay(s: &AppState, p: Palette) -> Option<El> {
         }
         Fold::Transcription => (format!("{key}-transcription-head"), transcription_choices(s, p, true)),
     };
-    let done =
-        || Button::new("Done").small().key("fold-done").on_press(|s: &mut AppState| s.redub.fold = None).build(p);
+    let done = || {
+        Button::new(t("redub.done")).small().key("fold-done").on_press(|s: &mut AppState| s.redub.fold = None).build(p)
+    };
     let content = if which == Fold::Transcription {
         body
     } else {
@@ -798,30 +798,37 @@ fn transcription_choices(s: &AppState, p: Palette, done: bool) -> El {
     let to_name = lang_name(&r.to);
     let installed = super::setuprun::has(s, "translation");
     let on = translating(s);
-    let translate = kit::checkbox_if(&p, on, installed, "Translate the transcript", |s| {
+    let translate = kit::checkbox_if(&p, on, installed, &t("redub.translate_transcript"), |s| {
         if !s.redub.busy() {
             s.redub.translate = !s.redub.translate;
         }
     });
     let mut tr = row().w_full().gap(12.0).center_y().child(el().grow(1.0).min_w(0.0).child(translate));
     if on {
-        tr = tr.child(row().gap(8.0).center_y().child(text("To").font(ty::LABEL).color(p.text)).child(lang::chip(
-            &p,
-            "respeak-to",
-            &lang::label(&r.to),
-            lang::Target::RedubTo,
-            !busy,
-        )));
+        tr = tr.child(
+            row().gap(8.0).center_y().child(text(t("redub.to")).font(ty::LABEL).color(p.text)).child(lang::chip(
+                &p,
+                "respeak-to",
+                &lang::label(&r.to),
+                lang::Target::RedubTo,
+                !busy,
+            )),
+        );
     }
     let tr_note = if !installed {
-        "Needs the translation model: install it below.".to_owned()
+        t("redub.translate_needs_model")
     } else if on {
-        format!("The transcript is written in {to_name}, so your cloned voice speaks {to_name}.")
+        tf("redub.translate_note_on", &[("lang", &to_name)])
     } else {
-        "Your voice speaks the transcript in its own language.".to_owned()
+        t("redub.translate_note_off")
     };
     let mut c = col().key("respeak-transcription").w_full().gap(12.0).child(
-        row().w_full().gap(10.0).center_y().child(text("Spoken language").font(ty::LABEL).color(p.text)).child(from),
+        row()
+            .w_full()
+            .gap(10.0)
+            .center_y()
+            .child(text(t("redub.spoken_language")).font(ty::LABEL).color(p.text))
+            .child(from),
     );
     if r.mode != RedubMode::Subtitles {
         c = c
@@ -837,7 +844,11 @@ fn transcription_choices(s: &AppState, p: Palette, done: bool) -> El {
     let last = transcribe_row(s, p);
     let last = if done {
         last.child(
-            Button::new("Done").small().key("fold-done").on_press(|s: &mut AppState| s.redub.fold = None).build(p),
+            Button::new(t("redub.done"))
+                .small()
+                .key("fold-done")
+                .on_press(|s: &mut AppState| s.redub.fold = None)
+                .build(p),
         )
     } else {
         last
@@ -849,7 +860,7 @@ fn accent_section(s: &AppState, p: Palette, key: &str) -> El {
     fold_row(
         p,
         &format!("{key}-head"),
-        "Accent",
+        &t("redub.accent"),
         &speak::accent_summary(s),
         s.redub.fold == Some(Fold::Accent),
         s.redub.busy(),
@@ -862,17 +873,20 @@ fn output_section(s: &AppState, p: Palette, key: &str) -> El {
     let video = source_is_video(r);
     let mut what: Vec<String> = Vec::new();
     if video {
-        what.push(if r.video_out { "Video with the new voice" } else { "Audio only" }.to_owned());
-        what.push(if r.keep_bg { "music and sounds kept" } else { "voice alone" }.to_owned());
+        what.push(if r.video_out { t("redub.sum_video") } else { t("redub.sum_audio") });
+        what.push(if r.keep_bg { t("redub.sum_bg_kept") } else { t("redub.sum_voice_alone") });
         if subtitles_on(r) {
-            what.push(subtitles_label(s).replacen("Subtitles", "subtitles", 1));
+            what.push(match subtitles_lang(s) {
+                Some(l) => tf("redub.sum_subtitles_in", &[("lang", &l)]),
+                None => t("redub.sum_subtitles"),
+            });
         }
     }
-    what.push(if keep_timing(r) { "original timing" } else { "natural pace" }.to_owned());
+    what.push(if keep_timing(r) { t("redub.sum_original_timing") } else { t("redub.sum_natural_pace") });
     fold_row(
         p,
         &format!("{key}-output-head"),
-        "Output",
+        &t("redub.output"),
         &what.join(" · "),
         r.fold == Some(Fold::Output),
         r.busy(),
@@ -880,10 +894,14 @@ fn output_section(s: &AppState, p: Palette, key: &str) -> El {
     )
 }
 
+fn subtitles_lang(s: &AppState) -> Option<String> {
+    speech_language(s).filter(|l| !l.trim().is_empty()).map(|l| lang_name(&l))
+}
+
 fn subtitles_label(s: &AppState) -> String {
-    match speech_language(s).filter(|l| !l.trim().is_empty()) {
-        Some(l) => format!("Subtitles in {}", lang_name(&l)),
-        None => "Subtitles".to_owned(),
+    match subtitles_lang(s) {
+        Some(l) => tf("redub.subtitles_in", &[("lang", &l)]),
+        None => t("redub.subtitles"),
     }
 }
 
@@ -895,11 +913,12 @@ fn subtitles_block(s: &AppState, p: Palette, key: &str) -> El {
             s.redub.persist();
         }
     });
+    let (at, helps) = ([t("redub.at_bottom"), t("redub.at_top")], [t("redub.at_bottom_help"), t("redub.at_top_help")]);
     let place = segmented_help(
         p,
         &format!("{key}-at"),
-        &["Bottom", "Top"],
-        &["Subtitles at the bottom of the picture", "Subtitles at the top, clear of subtitles the video already has"],
+        &at.each_ref().map(String::as_str),
+        &helps.each_ref().map(String::as_str),
         usize::from(r.subtitles_top),
         |s, i| {
             if !s.redub.busy() && !s.redub.reviewing {
@@ -908,11 +927,7 @@ fn subtitles_block(s: &AppState, p: Palette, key: &str) -> El {
             }
         },
     );
-    let hint = if r.subtitles {
-        "The new words are drawn into the picture, timed to your voice. The picture is re-encoded, which takes longer."
-    } else {
-        "The picture stays as it is."
-    };
+    let hint = if r.subtitles { t("redub.subtitles_on_hint") } else { t("redub.subtitles_off_hint") };
     col()
         .key(key.to_owned())
         .w_full()
@@ -930,19 +945,20 @@ fn subtitles_block(s: &AppState, p: Palette, key: &str) -> El {
 
 fn output_block(s: &AppState, p: Palette, key: &str) -> El {
     let r = &s.redub;
-    let picture =
-        if subtitles_on(r) { "Subtitles are drawn into the picture." } else { "The picture is copied as it is." };
+    let picture = if subtitles_on(r) { t("redub.picture_subtitles") } else { t("redub.picture_copied") };
     let caption = match (r.video_out, r.keep_bg) {
-        (true, true) => format!("A copy of the video with your voice over the original music and sounds. {picture}"),
-        (true, false) => format!("A copy of the video with your voice alone. {picture}"),
-        (false, true) => "The new audio only, with the original music and sounds, saved as set in Results.".to_owned(),
-        (false, false) => "The new audio only, your voice alone, saved as set in Results.".to_owned(),
+        (true, true) => tf("redub.out_video_bg", &[("picture", &picture)]),
+        (true, false) => tf("redub.out_video_alone", &[("picture", &picture)]),
+        (false, true) => t("redub.out_audio_bg"),
+        (false, false) => t("redub.out_audio_alone"),
     };
+    let (options, helps) =
+        ([t("redub.pick_video"), t("redub.pick_audio")], [t("redub.pick_video_help"), t("redub.pick_audio_help")]);
     let pick = segmented_help(
         p,
         &format!("{key}-pick"),
-        &["Video with new voice", "Audio only"],
-        &["Save a copy of the video with the new voice (also keeps the audio)", "Save the new audio only"],
+        &options.each_ref().map(String::as_str),
+        &helps.each_ref().map(String::as_str),
         usize::from(!r.video_out),
         |s, i| {
             if !s.redub.busy() && !s.redub.reviewing {
@@ -951,12 +967,8 @@ fn output_block(s: &AppState, p: Palette, key: &str) -> El {
             }
         },
     );
-    let bg_hint = if r.keep_bg {
-        "The voice is separated from the music and effects; yours is mixed in at the original voice's loudness."
-    } else {
-        "Your voice alone, on silence."
-    };
-    let keep = kit::checkbox(&p, r.keep_bg, "Keep background music and sounds", |s| {
+    let bg_hint = if r.keep_bg { t("redub.bg_hint_on") } else { t("redub.bg_hint_off") };
+    let keep = kit::checkbox(&p, r.keep_bg, &t("redub.keep_bg"), |s| {
         if !s.redub.busy() && !s.redub.reviewing {
             s.redub.keep_bg = !s.redub.keep_bg;
             s.redub.persist();
@@ -977,7 +989,7 @@ fn output_block(s: &AppState, p: Palette, key: &str) -> El {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(1.0)
-                        .child(text("Output").font(ty::LABEL).color(p.text))
+                        .child(text(t("redub.output")).font(ty::LABEL).color(p.text))
                         .child(text(caption).font(ty::CAPTION).color(p.text_faint).wrap()),
                 )
                 .child(pick),
@@ -989,7 +1001,7 @@ fn output_block(s: &AppState, p: Palette, key: &str) -> El {
                 .child(keep)
                 .child(text(bg_hint).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0))
         } else {
-            super::setuprun::install_line(s, p, "music_removal", "Keeping the background music and sounds")
+            super::setuprun::install_line(s, p, "music_removal", &t("redub.install_keep_bg"))
         })
         .children(
             (r.video_out && r.mode != RedubMode::Convert).then(|| subtitles_block(s, p, &format!("{key}-subtitles"))),
@@ -1009,48 +1021,49 @@ fn translator(s: &AppState) -> Option<&'static str> {
     translator_choice(s).then_some(if s.redub.faster_translation { TRANSLATOR_FASTER } else { TRANSLATOR_BETTER })
 }
 
-fn engine_blocker(s: &AppState) -> Option<&'static str> {
+fn engine_blocker(s: &AppState) -> Option<String> {
     match &s.shell.engine {
-        EngineStatus::Idle | EngineStatus::Starting { .. } => return Some("Waiting for the engine to start…"),
+        EngineStatus::Idle | EngineStatus::Starting { .. } => return Some(t("redub.wait_engine")),
         EngineStatus::Stopped { .. } | EngineStatus::Unavailable { .. } => {
-            return Some("The engine is not running. Press Retry above.");
+            return Some(t("redub.engine_down"));
         }
         EngineStatus::Ready { .. } => {}
     }
     if s.redub.mode == RedubMode::Dub && !super::setuprun::has(s, "translation") {
-        return Some("Translate & dub needs the translation model: install it under Mode.");
+        return Some(t("redub.dub_needs_translation"));
     }
     if s.redub.mode == RedubMode::Convert && !super::setuprun::has(s, "training") {
-        return Some("Convert voice needs voice training: install it under Mode.");
+        return Some(t("redub.convert_needs_training"));
     }
     if super::train::is_training(s) {
-        return Some("A voice is training and is using the GPU. Redub is back when it finishes.");
+        return Some(t("redub.training_busy"));
     }
     if super::book::finding_speakers(s) {
-        return Some("Book is finding who speaks and is using the GPU. Redub is back when it finishes.");
+        return Some(t("redub.book_busy"));
     }
     // A subtitled video of a transcript is ffmpeg only and is made beside a book.
     let video_only = s.redub.mode == RedubMode::Subtitles && s.redub.kept_segments().next().is_some();
     if s.book.running() && !video_only {
-        return Some("A book is being read: pause it (Speak, Book) to redub. Subtitle video works meanwhile.");
+        return Some(t("redub.book_reading"));
     }
     if s.speak.is_generating() {
-        return Some("Speech is being generated on the Speak tab. Try again in a moment.");
+        return Some(t("redub.speak_busy"));
     }
     if super::design::generating(s) {
-        return Some("Design is making a voice. Try again in a moment.");
+        return Some(t("redub.design_busy"));
     }
     None
 }
 
-fn transcribe_blocker(s: &AppState) -> Option<String> {
+/// The bool: whether it deserves the warning colour.
+fn transcribe_blocker(s: &AppState) -> Option<(String, bool)> {
     if let Some(b) = engine_blocker(s) {
-        return Some(b.to_owned());
+        return Some((b, true));
     }
     match s.redub.file.as_ref().map(|f| &f.probe) {
-        None => Some("Choose a file first.".into()),
-        Some(Probe::Failed(m)) => Some(m.clone()),
-        Some(Probe::Pending | Probe::Asking(_)) => Some("Reading the file…".into()),
+        None => Some((t("redub.choose_first"), false)),
+        Some(Probe::Failed(m)) => Some((m.clone(), true)),
+        Some(Probe::Pending | Probe::Asking(_)) => Some((t("redub.reading_file"), false)),
         Some(Probe::Ready(_)) => None,
     }
 }
@@ -1058,40 +1071,29 @@ fn transcribe_blocker(s: &AppState) -> Option<String> {
 /// The bool: whether it deserves the warning colour.
 fn render_blocker(s: &AppState) -> Option<(String, bool)> {
     if let Some(b) = transcribe_blocker(s) {
-        let calm = b == "Choose a file first." || b == "Reading the file…";
-        return Some((b, !calm));
+        return Some(b);
     }
     if s.redub.mode == RedubMode::Subtitles {
-        return s.redub.kept_segments().next().is_none().then(|| (empty_transcript_hint(&s.redub).into(), false));
+        return s.redub.kept_segments().next().is_none().then(|| (empty_transcript_hint(&s.redub), false));
     }
     let Some(v) = shell::active_voice(s) else {
-        return Some((
-            "Add a voice first (from files or by reading aloud), or pick one at the top right.".into(),
-            true,
-        ));
+        return Some((t("redub.add_voice_first"), true));
     };
     match s.redub.mode {
         RedubMode::Dub if s.redub.reviewing && s.redub.kept_segments().next().is_none() => {
-            Some(("Every line is empty. Add some text.".into(), false))
+            Some((t("redub.lines_empty"), false))
         }
-        RedubMode::Convert if !v.trained => {
-            Some((format!("“{}” is not trained yet. Convert voice needs a trained voice.", v.name), true))
-        }
+        RedubMode::Convert if !v.trained => Some((tf("redub.not_trained", &[("voice", &v.name)]), true)),
         RedubMode::Respeak if s.redub.kept_segments().next().is_none() => {
-            Some((empty_transcript_hint(&s.redub).into(), false))
+            Some((empty_transcript_hint(&s.redub), false))
         }
-        RedubMode::Respeak => unspeakable_lang(s)
-            .map(|l| (format!("The voice cannot speak {l}. Use Translate & dub, or tick Translate."), true)),
+        RedubMode::Respeak => unspeakable_lang(s).map(|l| (tf("redub.cannot_speak", &[("lang", &l)]), true)),
         _ => None,
     }
 }
 
-fn empty_transcript_hint(r: &RedubState) -> &'static str {
-    if r.segments.is_empty() {
-        "Transcribe the file first, then edit the text."
-    } else {
-        "Every segment is empty. Add some text."
-    }
+fn empty_transcript_hint(r: &RedubState) -> String {
+    if r.segments.is_empty() { t("redub.transcribe_first") } else { t("redub.segments_empty") }
 }
 
 fn unspeakable_lang(s: &AppState) -> Option<String> {
@@ -1121,16 +1123,12 @@ pub fn set_to(s: &mut AppState, code: &str) {
 
 pub fn set_file(s: &mut AppState, path: PathBuf) {
     if s.redub.busy() {
-        shell::toast(
-            s,
-            Tone::Warning,
-            "Wait for the current job to finish, or cancel it, before choosing another file.",
-        );
+        shell::toast(s, Tone::Warning, t("redub.wait_job"));
         return;
     }
     s.redub.fold = None;
     if !path.is_file() && !s.shell.scripted() {
-        shell::toast(s, Tone::Warning, "That file could not be found.");
+        shell::toast(s, Tone::Warning, t("redub.file_missing"));
         return;
     }
     stop_play(s);
@@ -1166,9 +1164,9 @@ pub fn choose_file(s: &mut AppState) {
     s.redub.picking = true;
     let exts = formats::import_extensions(s);
     let start = s.redub.file.as_ref().and_then(|f| f.path.parent().map(Path::to_path_buf)).filter(|d| d.is_dir());
+    let (title, filter) = (t("redub.pick_title"), t("redub.pick_filter"));
     std::thread::spawn(move || {
-        let mut dialog =
-            rfd::FileDialog::new().set_title("Choose an audio or video file").add_filter("Audio and video", &exts);
+        let mut dialog = rfd::FileDialog::new().set_title(title).add_filter(filter, &exts);
         if let Some(d) = start {
             dialog = dialog.set_directory(d);
         }
@@ -1206,7 +1204,7 @@ fn start_transcribe(s: &mut AppState) {
         return;
     }
     s.redub.fold = None;
-    if let Some(why) = transcribe_blocker(s) {
+    if let Some((why, _)) = transcribe_blocker(s) {
         shell::toast(s, Tone::Warning, why);
         return;
     }
@@ -1215,7 +1213,7 @@ fn start_transcribe(s: &mut AppState) {
     let (method, params) =
         protocol::redub_transcribe(&path, &s.redub.from, translating(s).then_some(to.as_str()), translator(s));
     let Some(req) = shell::request(s, method, params) else {
-        shell::toast(s, Tone::Danger, "Could not reach the engine.");
+        shell::toast(s, Tone::Danger, t("redub.no_engine"));
         return;
     };
     stop_play(s);
@@ -1263,7 +1261,7 @@ fn start_dub(s: &mut AppState) {
     });
     with_model(s, &mut params);
     let Some(req) = shell::request(s, method, params) else {
-        shell::toast(s, Tone::Danger, "Could not reach the engine.");
+        shell::toast(s, Tone::Danger, t("redub.no_engine"));
         return;
     };
     stop_play(s);
@@ -1320,7 +1318,7 @@ fn start_render(s: &mut AppState) {
     }
     with_model(s, &mut params);
     let Some(req) = shell::request(s, method, params) else {
-        shell::toast(s, Tone::Danger, "Could not reach the engine.");
+        shell::toast(s, Tone::Danger, t("redub.no_engine"));
         return;
     };
     stop_play(s);
@@ -1373,7 +1371,7 @@ fn start_subtitles(s: &mut AppState) {
         }
     };
     let Some(req) = shell::request(s, method, params) else {
-        shell::toast(s, Tone::Danger, "Could not reach the engine.");
+        shell::toast(s, Tone::Danger, t("redub.no_engine"));
         return;
     };
     stop_play(s);
@@ -1415,7 +1413,7 @@ pub(crate) fn play_result(s: &mut AppState, id: u64) {
     let Some(r) = s.redub.history.iter().find(|r| r.id == id) else { return };
     let (path, name) = (r.play.clone(), r.name.clone());
     let video = r.video.clone();
-    toggle_play(s, &path, name, "Redub · result", video);
+    toggle_play(s, &path, name, &t("redub.what_result"), video);
 }
 
 /// `video`: the video the sound belongs to, whose picture can show over the player.
@@ -1451,16 +1449,12 @@ pub fn remove_result(s: &mut AppState, id: u64) {
 
 fn friendly_error(e: &EngineError) -> String {
     match e.code.as_str() {
-        "not_ready" if e.message.is_empty() || e.message.contains("loading") => {
-            "The engine is still loading its models. Try again in a moment.".into()
-        }
-        "busy" => "The engine is busy with another job. Try again when it finishes.".into(),
-        "not_found" => super::errors::say_or(e, "That file or voice could not be found."),
-        "not_trained" => {
-            "This voice is not trained yet. Train it, or use Translate & dub, which works with any voice.".into()
-        }
-        "no_audio" => "That file has no audio track.".into(),
-        _ => super::errors::say_or(e, "Redub stopped because of an error. Try again."),
+        "not_ready" if e.message.is_empty() || e.message.contains("loading") => t("redub.err_loading"),
+        "busy" => t("redub.err_busy"),
+        "not_found" => super::errors::say_or(e, &t("redub.err_not_found")),
+        "not_trained" => t("redub.err_not_trained"),
+        "no_audio" => t("redub.err_no_audio"),
+        _ => super::errors::say_or(e, &t("redub.err_failed")),
     }
 }
 
@@ -1526,9 +1520,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             }
             _ => {}
         },
-        EngineMsg::Exited { .. } => {
-            fail(s, "The engine stopped while working. Press Retry above and try again.".into())
-        }
+        EngineMsg::Exited { .. } => fail(s, t("redub.err_engine_stopped")),
         _ => {}
     }
 }
@@ -1547,7 +1539,7 @@ fn on_probe(s: &mut AppState, msg: &EngineMsg) {
         EngineMsg::Response { id, result } if id == req => {
             *probe = match result {
                 Ok(v) => match protocol::parse_result::<RedubProbe>(v.clone()) {
-                    Ok(p) if !p.has_audio => Probe::Failed("This file has no audio track.".into()),
+                    Ok(p) if !p.has_audio => Probe::Failed(t("redub.no_audio_track")),
                     Ok(p) => Probe::Ready(p),
                     Err(e) => Probe::Failed(friendly_error(&e)),
                 },
@@ -1560,16 +1552,16 @@ fn on_probe(s: &mut AppState, msg: &EngineMsg) {
     }
 }
 
-fn on_transcript(s: &mut AppState, t: RedubTranscript) {
+fn on_transcript(s: &mut AppState, tr: RedubTranscript) {
     // A dub with "Review text before dubbing" ends with its transcript (the engine sends no separate review event).
-    let review = t.review.unwrap_or(false) || matches!(s.redub.job, Job::Rendering { mode: RedubMode::Dub, .. });
+    let review = tr.review.unwrap_or(false) || matches!(s.redub.job, Job::Rendering { mode: RedubMode::Dub, .. });
     let r = &mut s.redub;
-    let target = t.target_language.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| r.to.clone());
+    let target = tr.target_language.clone().filter(|l| !l.is_empty()).unwrap_or_else(|| r.to.clone());
     let same = |l: &str| l.trim().eq_ignore_ascii_case(&target);
     // An engine that does not say whether it translated is taken at the request.
     let translated =
-        t.segments.iter().any(|g| g.translated) || t.translated.unwrap_or(r.translate && !same(&t.language));
-    r.segments = t
+        tr.segments.iter().any(|g| g.translated) || tr.translated.unwrap_or(r.translate && !same(&tr.language));
+    r.segments = tr
         .segments
         .into_iter()
         .map(|g| {
@@ -1590,16 +1582,15 @@ fn on_transcript(s: &mut AppState, t: RedubTranscript) {
     r.transcript_translated = translated;
     if translated {
         r.transcript_lang = Some(target.clone());
-        let from = t.source_language.filter(|l| !l.is_empty()).unwrap_or(t.language);
+        let from = tr.source_language.filter(|l| !l.is_empty()).unwrap_or(tr.language);
         r.transcript_from = Some(from).filter(|l| !l.is_empty() && !same(l));
     } else {
-        r.transcript_lang = Some(t.language).filter(|l| !l.is_empty());
+        r.transcript_lang = Some(tr.language).filter(|l| !l.is_empty());
         r.transcript_from = None;
     }
     r.job = Job::Idle;
     if r.segments.is_empty() {
-        let msg = "No speech was found in this file.".to_owned();
-        fail(s, msg);
+        fail(s, t("redub.no_speech"));
     }
 }
 
@@ -1634,7 +1625,7 @@ fn on_review(s: &mut AppState, rv: RedubReview) {
     r.reviewing = true;
     if r.segments.is_empty() {
         r.reviewing = false;
-        fail(s, "No speech was found in this file.".to_owned());
+        fail(s, t("redub.no_speech"));
     }
 }
 
@@ -1823,12 +1814,7 @@ fn main_panel(s: &AppState, p: Palette) -> El {
         body = body.child(kit::notice(&p, Tone::Danger, e));
     }
     body = if s.redub.file.is_none() {
-        body.child(
-            text("Choose a file above: the options for the chosen mode appear then.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        )
+        body.child(text(t("redub.choose_above")).font(ty::CAPTION).color(p.text_dim).wrap())
     } else {
         match s.redub.mode {
             RedubMode::Dub => body.child(dub_block(s, p)),
@@ -1844,7 +1830,14 @@ fn main_panel(s: &AppState, p: Palette) -> El {
         bottom = bottom.child(result_card(s, p, r));
     }
     bottom = bottom.child(action_bar(s, p));
-    section_panel(p, "Redub").key("redub-panel").grow(1.0).min_w(0.0).h_full().gap(14.0).child(body).child(bottom)
+    section_panel(p, &t("redub.title"))
+        .key("redub-panel")
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .gap(14.0)
+        .child(body)
+        .child(bottom)
 }
 
 fn source_card(s: &AppState, p: Palette) -> El {
@@ -1869,14 +1862,14 @@ fn badge_circle(p: Palette, glyph: &'static rune::Icon, ink: rune::Color) -> El 
 
 fn drop_zone(s: &AppState, p: Palette, over: bool) -> El {
     let (title, sub) = if over {
-        ("Release to open this file".to_owned(), "It stays where it is: nothing is copied or changed.".to_owned())
+        (t("redub.drop_release"), t("redub.drop_stays"))
     } else {
-        ("Drop an audio or video file here".to_owned(), formats::import_hint(s))
+        (t("redub.drop_title"), formats::import_hint(s))
     };
     col()
         .key("drop-zone")
         .role("button")
-        .label("Choose a file")
+        .label(t("redub.choose_a_file"))
         .w_full()
         .h(172.0)
         .center()
@@ -1890,20 +1883,20 @@ fn drop_zone(s: &AppState, p: Palette, over: bool) -> El {
         .child(badge_circle(p, &icons::FILE, if over { p.accent } else { p.text_dim }))
         .child(text(title).font(ty::TITLE).color(p.text))
         .child(text(sub).font(ty::CAPTION).color(p.text_faint))
-        .child(Button::new("Choose file…").small().key("choose-file").on_press(choose_file).build(p))
+        .child(Button::new(t("redub.choose_file")).small().key("choose-file").on_press(choose_file).build(p))
 }
 
 fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
     let (meta, tone) = match &f.probe {
-        Probe::Pending | Probe::Asking(_) => ("Reading the file…".to_owned(), Tone::Neutral),
+        Probe::Pending | Probe::Asking(_) => (t("redub.reading_file"), Tone::Neutral),
         Probe::Failed(m) => (m.clone(), Tone::Danger),
         Probe::Ready(pr) => {
             let khz = pr.sample_rate as f32 / 1000.0;
             let ch = match pr.channels {
-                1 => "mono".to_owned(),
-                2 => "stereo".to_owned(),
+                1 => t("redub.mono"),
+                2 => t("redub.stereo"),
                 0 => String::new(),
-                n => format!("{n} channels"),
+                n => tn("redub.channels", u64::from(n), &[]),
             };
             let mut parts = vec![fmt_time(pr.duration_s)];
             if !pr.format.is_empty() {
@@ -1928,8 +1921,8 @@ fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
             let b = el()
                 .key("play-original")
                 .role("button")
-                .label(if on { "Pause original" } else { "Play original" })
-                .help(if on { "Pause" } else { "Play the original" })
+                .label(if on { t("redub.pause_original") } else { t("redub.play_original") })
+                .help(if on { t("redub.pause") } else { t("redub.play_the_original") })
                 .size(40.0, 40.0)
                 .radius(20.0)
                 .center()
@@ -1937,23 +1930,16 @@ fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
                 .focusable(true)
                 .motion(motion::UI)
                 .on_press(move |s: &mut AppState| {
-                    toggle_play(s, &path, name.clone(), "Redub · original", video.clone())
+                    toggle_play(s, &path, name.clone(), &t("redub.what_original"), video.clone())
                 })
                 .child(icon_el(if on { &icons::PAUSE } else { &icons::PLAY }, 16.0, p.on_accent));
             accent_glass(p, b)
         }
-        None => icon_button(
-            p,
-            "play-original",
-            &icons::PLAY,
-            "Preview needs a WAV file, but the original is still used for the redub",
-            |_| {},
-        )
-        .opacity(0.4),
+        None => icon_button(p, "play-original", &icons::PLAY, &t("redub.preview_needs_wav"), |_| {}).opacity(0.4),
     };
     let meta_color = if tone == Tone::Danger { p.bad } else { p.text_faint };
-    let change = icon_button_if(p, "change-file", &icons::FOLDER, "Choose another file", !busy, choose_file);
-    let remove = icon_button(p, "remove-file", &icons::CLOSE, "Remove the file", clear_file).opacity(if busy {
+    let change = icon_button_if(p, "change-file", &icons::FOLDER, &t("redub.change_file"), !busy, choose_file);
+    let remove = icon_button(p, "remove-file", &icons::CLOSE, &t("redub.remove_file"), clear_file).opacity(if busy {
         0.4
     } else {
         1.0
@@ -1988,7 +1974,7 @@ fn file_card(s: &AppState, p: Palette, f: &Source, over: bool) -> El {
                                         .then(|| status_dot(p, Tone::Accent, true)),
                                 )
                                 .child(
-                                    text(if over { "Drop to replace this file".to_owned() } else { meta })
+                                    text(if over { t("redub.drop_replace") } else { meta })
                                         .font(ty::CAPTION)
                                         .color(meta_color),
                                 ),
@@ -2033,7 +2019,7 @@ fn mode_block(s: &AppState, p: Palette) -> El {
         .key("mode-block")
         .w_full()
         .gap(8.0)
-        .child(text("Mode").font(ty::TITLE).color(p.text))
+        .child(text(t("redub.mode")).font(ty::TITLE).color(p.text))
         .child(
             row()
                 .w_full()
@@ -2041,32 +2027,32 @@ fn mode_block(s: &AppState, p: Palette) -> El {
                 .child(mode_card(
                     p,
                     "mode-dub",
-                    "Translate & dub",
-                    "Any language to another, in your voice",
+                    &t("redub.mode_dub"),
+                    &t("redub.mode_dub_sub"),
                     m == RedubMode::Dub,
                     RedubMode::Dub,
                 ))
                 .child(mode_card(
                     p,
                     "mode-convert",
-                    "Convert voice",
-                    "Same recording, your voice",
+                    &t("redub.mode_convert"),
+                    &t("redub.mode_convert_sub"),
                     m == RedubMode::Convert,
                     RedubMode::Convert,
                 ))
                 .child(mode_card(
                     p,
                     "mode-respeak",
-                    "Re-speak",
-                    "Edit the words, then speak",
+                    &t("redub.mode_respeak"),
+                    &t("redub.mode_respeak_sub"),
                     m == RedubMode::Respeak,
                     RedubMode::Respeak,
                 ))
                 .child(mode_card(
                     p,
                     "mode-subtitles",
-                    "Subtitle video",
-                    "Same sound, words and pictures on screen",
+                    &t("redub.mode_subtitles"),
+                    &t("redub.mode_subtitles_sub"),
                     m == RedubMode::Subtitles,
                     RedubMode::Subtitles,
                 )),
@@ -2082,41 +2068,57 @@ fn voice_chip(p: Palette, v: &VoiceInfo) -> El {
         .child(text(v.name.clone()).font(ty::LABEL).color(p.text))
         .child(badge(
             p,
-            if v.trained { "Trained" } else { "Zero-shot" },
+            &if v.trained { t("voice.trained") } else { t("voice.zero_shot") },
             if v.trained { Tone::Success } else { Tone::Accent },
         ))
 }
 
 fn convert_block(s: &AppState, p: Palette) -> El {
-    let mut c = col().key("convert-block").w_full().gap(10.0).child(
-        text("Keeps the original timing and delivery, and swaps in your trained voice.")
-            .font(ty::CAPTION)
-            .color(p.text_dim)
-            .wrap(),
-    );
+    let mut c = col()
+        .key("convert-block")
+        .w_full()
+        .gap(10.0)
+        .child(text(t("redub.convert_intro")).font(ty::CAPTION).color(p.text_dim).wrap());
     match shell::active_voice(s) {
         None => {
-            c = c.child(kit::notice(&p, Tone::Warning, "No voice selected. Add a voice first (from files or by reading aloud), or pick one at the top right."))
-                .child(row().child(Button::new("Add a voice").small().key("convert-record").on_press(super::record::start_new_voice).build(p)));
-        }
-        Some(v) if !v.trained => {
-            c = c.child(kit::notice(&p, Tone::Warning, &format!("“{}” is not trained yet. Convert voice needs a trained voice: train it first, or use Translate & dub, which works with any voice.", v.name)))
-                .child(row().gap(8.0)
-                    .child(Button::new("Go to Train").primary().small().icon(&icons::CHIP).key("convert-train").on_press(|s| shell::set_screen(s, Screen::Train)).build(p))
-                    .child(Button::new("Use Translate & dub").small().key("convert-dub").on_press(|s| set_mode(s, RedubMode::Dub)).build(p)));
-        }
-        Some(v) => {
-            c = c.child(
-                glass_card(p).w_full().padding(12.0).child(
-                    row()
-                        .w_full()
-                        .gap(12.0)
-                        .center_y()
-                        .child(voice_chip(p, v))
-                        .child(el().grow(1.0))
-                        .child(text(format!("{} epochs", v.trained_epochs)).font(ty::CAPTION).color(p.text_faint)),
+            c = c.child(kit::notice(&p, Tone::Warning, &t("redub.no_voice_notice"))).child(
+                row().child(
+                    Button::new(t("redub.add_voice"))
+                        .small()
+                        .key("convert-record")
+                        .on_press(super::record::start_new_voice)
+                        .build(p),
                 ),
             );
+        }
+        Some(v) if !v.trained => {
+            c = c.child(kit::notice(&p, Tone::Warning, &tf("redub.convert_untrained", &[("voice", &v.name)]))).child(
+                row()
+                    .gap(8.0)
+                    .child(
+                        Button::new(t("redub.go_train"))
+                            .primary()
+                            .small()
+                            .icon(&icons::CHIP)
+                            .key("convert-train")
+                            .on_press(|s| shell::set_screen(s, Screen::Train))
+                            .build(p),
+                    )
+                    .child(
+                        Button::new(t("redub.use_dub"))
+                            .small()
+                            .key("convert-dub")
+                            .on_press(|s| set_mode(s, RedubMode::Dub))
+                            .build(p),
+                    ),
+            );
+        }
+        Some(v) => {
+            c = c.child(glass_card(p).w_full().padding(12.0).child(
+                row().w_full().gap(12.0).center_y().child(voice_chip(p, v)).child(el().grow(1.0)).child(
+                    text(tn("redub.epochs", u64::from(v.trained_epochs), &[])).font(ty::CAPTION).color(p.text_faint),
+                ),
+            ));
             if source_is_video(&s.redub) {
                 c = c.child(
                     glass_card(p)
@@ -2133,7 +2135,7 @@ fn convert_block(s: &AppState, p: Palette) -> El {
 }
 
 fn from_label(code: &str) -> String {
-    if code.eq_ignore_ascii_case("auto") { "Auto-detect".to_owned() } else { lang::label(code) }
+    if code.eq_ignore_ascii_case("auto") { t("redub.auto_detect") } else { lang::label(code) }
 }
 
 fn foreign_note(s: &AppState, to: &str) -> Option<String> {
@@ -2145,16 +2147,14 @@ fn foreign_note(s: &AppState, to: &str) -> Option<String> {
     if speak::accent_param(s, to).is_some() {
         return None;
     }
-    let mut t = format!("Voice recorded in {rec}: timbre kept");
-    if v.trained {
-        t.push_str(", Voice match capped at 0.3 so the words stay clear");
-    }
-    if !v.references.iter().any(|r| *r == lang::base(to)) {
-        t.push_str(&format!(". Adding a {target} reference clip in Voices improves the accent."));
-    } else {
-        t.push_str(&format!(", your {target} reference clip sets the accent."));
-    }
-    Some(t)
+    let args: &[(&str, &dyn std::fmt::Display)] = &[("rec", &rec), ("target", &target)];
+    let has_ref = v.references.iter().any(|r| *r == lang::base(to));
+    Some(match (v.trained, has_ref) {
+        (false, false) => tf("redub.foreign_add_ref", args),
+        (false, true) => tf("redub.foreign_ref", args),
+        (true, false) => tf("redub.foreign_capped_add_ref", args),
+        (true, true) => tf("redub.foreign_capped_ref", args),
+    })
 }
 
 fn dub_block(s: &AppState, p: Palette) -> El {
@@ -2163,7 +2163,7 @@ fn dub_block(s: &AppState, p: Palette) -> El {
     let locked = busy || r.reviewing;
     let from = lang::chip(&p, "dub-from", &from_label(&r.from), lang::Target::RedubFrom, !locked);
     let to = lang::chip(&p, "dub-to", &lang::label(&r.to), lang::Target::RedubTo, !locked);
-    let review = kit::checkbox(&p, r.review_first, "Review text before dubbing", |s| {
+    let review = kit::checkbox(&p, r.review_first, &t("redub.review_first"), |s| {
         if !s.redub.busy() && !s.redub.reviewing {
             s.redub.review_first = !s.redub.review_first;
             s.redub.persist();
@@ -2175,9 +2175,9 @@ fn dub_block(s: &AppState, p: Palette) -> El {
         .gap(12.0)
         .center_y()
         .flex_wrap()
-        .child(row().gap(8.0).center_y().child(text("From").font(ty::LABEL).color(p.text)).child(from))
+        .child(row().gap(8.0).center_y().child(text(t("redub.from")).font(ty::LABEL).color(p.text)).child(from))
         .child(icon_el(&ARROW, 14.0, p.text_faint))
-        .child(row().gap(8.0).center_y().child(text("To").font(ty::LABEL).color(p.text)).child(to));
+        .child(row().gap(8.0).center_y().child(text(t("redub.to")).font(ty::LABEL).color(p.text)).child(to));
     let mut options = glass_card(p)
         .key("dub-options")
         .w_full()
@@ -2194,12 +2194,17 @@ fn dub_block(s: &AppState, p: Palette) -> El {
     if translator_choice(s) {
         options = options.child(translation_quality(r, p));
     } else if super::setuprun::has(s, "translation") && !super::setuprun::has(s, "better_translation") {
-        options = options.child(super::setuprun::install_line(s, p, "better_translation", "Fewer mistranslations"));
+        options = options.child(super::setuprun::install_line(
+            s,
+            p,
+            "better_translation",
+            &t("redub.install_better_translation"),
+        ));
     }
     options = options.child(output_section(s, p, "dub"));
     options = options.child(
         col().w_full().gap(3.0).child(review).child(
-            text(format!("Stops after the translation so you can fix the {to_name} before it is spoken."))
+            text(tf("redub.review_first_hint", &[("lang", &to_name)]))
                 .font(ty::CAPTION)
                 .color(p.text_faint)
                 .wrap()
@@ -2211,15 +2216,15 @@ fn dub_block(s: &AppState, p: Palette) -> El {
         c = c.child(options);
     }
     if shell::active_voice(s).is_none() {
-        c = c
-            .child(kit::notice(
-                &p,
-                Tone::Warning,
-                "No voice selected. Add a voice first (from files or by reading aloud), or pick one at the top right.",
-            ))
-            .child(row().child(
-                Button::new("Add a voice").small().key("dub-record").on_press(super::record::start_new_voice).build(p),
-            ));
+        c = c.child(kit::notice(&p, Tone::Warning, &t("redub.no_voice_notice"))).child(
+            row().child(
+                Button::new(t("redub.add_voice"))
+                    .small()
+                    .key("dub-record")
+                    .on_press(super::record::start_new_voice)
+                    .build(p),
+            ),
+        );
     }
     if r.reviewing {
         c = c.child(review_table(s, p));
@@ -2228,11 +2233,9 @@ fn dub_block(s: &AppState, p: Palette) -> El {
 }
 
 fn translation_quality(r: &RedubState, p: Palette) -> El {
-    let caption = if r.faster_translation {
-        "NLLB-200 600M · the smaller model, about 1.5× faster"
-    } else {
-        "NLLB-200 1.3B · the larger, generally more accurate model"
-    };
+    let caption = if r.faster_translation { t("redub.tq_faster_caption") } else { t("redub.tq_better_caption") };
+    let (options, helps) =
+        ([t("redub.tq_better"), t("redub.tq_faster")], [t("redub.tq_better_help"), t("redub.tq_faster_help")]);
     row()
         .key("translation-quality")
         .w_full()
@@ -2244,17 +2247,14 @@ fn translation_quality(r: &RedubState, p: Palette) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(1.0)
-                .child(text("Translation quality").font(ty::LABEL).color(p.text))
+                .child(text(t("redub.translation_quality")).font(ty::LABEL).color(p.text))
                 .child(text(caption).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(segmented_help(
             p,
             "translator-pick",
-            &["Better (1.3B)", "Faster (600M)"],
-            &[
-                "The larger translation model, generally more accurate (about 3 GB of GPU memory)",
-                "The smaller translation model: quicker, about 1.5 GB of GPU memory",
-            ],
+            &options.each_ref().map(String::as_str),
+            &helps.each_ref().map(String::as_str),
             usize::from(r.faster_translation),
             |s, i| {
                 if !s.redub.busy() && !s.redub.reviewing {
@@ -2269,14 +2269,14 @@ fn review_table(s: &AppState, p: Palette) -> El {
     let r = &s.redub;
     let total: f32 = r.kept_segments().map(|g| (g.end - g.start).max(0.0)).sum();
     let n = r.segments.len();
-    let mut head = row().w_full().gap(10.0).center_y().child(text("Review").font(ty::TITLE).color(p.text));
+    let mut head = row().w_full().gap(10.0).center_y().child(text(t("redub.review")).font(ty::TITLE).color(p.text));
     if let Some(l) = r.lang_label() {
         head = head.child(badge(p, &l, Tone::Neutral));
     }
     head = head
         .child(el().grow(1.0))
         .child(
-            text(format!("{n} line{} · {} of speech", if n == 1 { "" } else { "s" }, fmt_time(total)))
+            text(tn("redub.review_lines", n as u64, &[("time", &fmt_time(total))]))
                 .font(ty::CAPTION)
                 .color(p.text_faint),
         )
@@ -2285,9 +2285,9 @@ fn review_table(s: &AppState, p: Palette) -> El {
         .w_full()
         .gap(10.0)
         .child(el().w(84.0))
-        .child(text("Original").font(ty::OVERLINE).color(p.text_faint).grow(1.0))
+        .child(text(t("redub.col_original")).font(ty::OVERLINE).color(p.text_faint).grow(1.0))
         .child(
-            text(format!("{} (edit if needed)", lang_name(r.transcript_lang.as_deref().unwrap_or(&r.to))))
+            text(tf("redub.col_edit", &[("lang", &lang_name(r.transcript_lang.as_deref().unwrap_or(&r.to)))]))
                 .font(ty::OVERLINE)
                 .color(p.text_faint)
                 .grow(1.0),
@@ -2299,17 +2299,12 @@ fn review_table(s: &AppState, p: Palette) -> El {
         .w_full()
         .gap(10.0)
         .child(head)
-        .child(
-            text("Fix any line, then press Dub it. Empty lines are skipped.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        )
+        .child(text(t("redub.review_hint")).font(ty::CAPTION).color(p.text_dim).wrap())
         .child(cols)
         .child(col().w_full().gap(8.0).children(rows))
         .child(
             row().child(
-                Button::new("Discard review")
+                Button::new(t("redub.discard_review"))
                     .ghost()
                     .small()
                     .key("review-discard")
@@ -2332,19 +2327,19 @@ fn respeak_block(s: &AppState, p: Palette) -> El {
     let mut c = col().key("respeak-block").w_full().gap(12.0);
     if r.segments.is_empty() {
         options = options.child(transcription_choices(s, p, false));
-        c = c.child(text("Transcribes the speech so you can fix or translate the words, then says them again in your voice's own delivery.").font(ty::CAPTION).color(p.text_dim).wrap());
+        c = c.child(text(t("redub.respeak_intro")).font(ty::CAPTION).color(p.text_dim).wrap());
     } else {
         let pinned = matches!(r.job, Job::Transcribing(_)) || unspeakable_lang(s).is_some();
         let heard = heard_label(r);
         let summary = if translating(s) {
-            format!("{heard} · translated to {to_name}")
+            tf("redub.heard_translated", &[("heard", &heard), ("lang", &to_name)])
         } else {
-            format!("{heard} · not translated")
+            tf("redub.heard_not_translated", &[("heard", &heard)])
         };
         options = options.gap(6.0).child(fold_row(
             p,
             "respeak-transcription-head",
-            "Transcription",
+            &t("redub.transcription"),
             &summary,
             r.fold == Some(Fold::Transcription),
             pinned || r.busy(),
@@ -2360,8 +2355,15 @@ fn respeak_block(s: &AppState, p: Palette) -> El {
     }
     c = c.child(options);
     if let Some(l) = unspeakable_lang(s) {
-        c = c.child(kit::notice(&p, Tone::Warning, &format!("This text is {l}, which your voice cannot speak yet. Use Translate & dub, or tick “Translate the transcript” and transcribe again.")))
-            .child(row().child(Button::new("Use Translate & dub").small().key("respeak-use-dub").on_press(|s| set_mode(s, RedubMode::Dub)).build(p)));
+        c = c.child(kit::notice(&p, Tone::Warning, &tf("redub.respeak_foreign", &[("lang", &l)]))).child(
+            row().child(
+                Button::new(t("redub.use_dub"))
+                    .small()
+                    .key("respeak-use-dub")
+                    .on_press(|s| set_mode(s, RedubMode::Dub))
+                    .build(p),
+            ),
+        );
     }
     if !r.segments.is_empty() {
         c = c.child(transcript_list(s, p));
@@ -2383,18 +2385,13 @@ fn subtitles_only_block(s: &AppState, p: Palette) -> El {
     let mut c = col().key("subtitles-mode-block").w_full().gap(12.0);
     if r.segments.is_empty() {
         options = options.child(transcription_choices(s, p, false));
-        c = c.child(
-            text("Transcribes the speech so you can fix the words, then makes a video with the original sound and your text on screen.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        );
+        c = c.child(text(t("redub.subtitles_intro")).font(ty::CAPTION).color(p.text_dim).wrap());
     } else {
         let pinned = matches!(r.job, Job::Transcribing(_));
         options = options.gap(6.0).child(fold_row(
             p,
             "subtitles-transcription-head",
-            "Transcription",
+            &t("redub.transcription"),
             &heard_label(r),
             r.fold == Some(Fold::Transcription),
             pinned || r.busy(),
@@ -2416,14 +2413,15 @@ fn subtitles_only_block(s: &AppState, p: Palette) -> El {
 fn subtitle_position(s: &AppState, p: Palette) -> El {
     let r = &s.redub;
     let caption = if source_is_video(r) && !r.photos.on && r.photos.black {
-        "The sound stays as it is, on a black picture with the words drawn in."
+        t("redub.pos_black")
     } else if r.photos.on {
-        "The sound stays as it is, under your photos with the words drawn in."
+        t("redub.pos_photos")
     } else if source_is_video(r) {
-        "The words are drawn into the picture, which is encoded again. The sound stays as it is."
+        t("redub.pos_video")
     } else {
-        "The sound stays as it is, on a black picture with the words drawn in."
+        t("redub.pos_black")
     };
+    let (at, helps) = ([t("redub.at_bottom"), t("redub.at_top")], [t("redub.at_bottom_help"), t("redub.at_top_help")]);
     row()
         .key("subtitles-position")
         .w_full()
@@ -2435,17 +2433,14 @@ fn subtitle_position(s: &AppState, p: Palette) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(1.0)
-                .child(text("Subtitles position").font(ty::LABEL).color(p.text))
+                .child(text(t("redub.subtitles_position")).font(ty::LABEL).color(p.text))
                 .child(text(caption).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(segmented_help(
             p,
             "subtitles-at",
-            &["Bottom", "Top"],
-            &[
-                "Subtitles at the bottom of the picture",
-                "Subtitles at the top, clear of subtitles the video already has",
-            ],
+            &at.each_ref().map(String::as_str),
+            &helps.each_ref().map(String::as_str),
             usize::from(r.subtitles_top),
             |s, i| {
                 if !s.redub.busy() {
@@ -2458,11 +2453,12 @@ fn subtitle_position(s: &AppState, p: Palette) -> El {
 
 fn transcribe_row(s: &AppState, p: Palette) -> El {
     if let Job::Transcribing(run) = &s.redub.job {
+        let pct = format!("{:.0}", run.pct);
         let (label, frac) = match run.stage.as_str() {
-            "decode" => ("Reading the audio…".to_owned(), None),
-            "load_model" => ("Loading the speech model… (the first time takes longer)".to_owned(), None),
-            "transcribe" => (format!("Transcribing… {:.0}%", run.pct), Some((run.pct / 100.0).max(0.03))),
-            _ => ("Starting…".to_owned(), None),
+            "decode" => (t("redub.stage_decode"), None),
+            "load_model" => (t("redub.stage_load_model"), None),
+            "transcribe" => (tf("redub.stage_transcribe", &[("pct", &pct)]), Some((run.pct / 100.0).max(0.03))),
+            _ => (t("redub.stage_starting"), None),
         };
         let elapsed = (s.shell.now - run.started).max(0.0) as f32;
         return row()
@@ -2486,26 +2482,27 @@ fn transcribe_row(s: &AppState, p: Palette) -> El {
                     .child(progress_bar(p, frac)),
             )
             .child(
-                Button::new("Cancel").small().icon(&icons::STOP).key("cancel-transcribe").on_press(cancel).build(p),
+                Button::new(t("redub.cancel"))
+                    .small()
+                    .icon(&icons::STOP)
+                    .key("cancel-transcribe")
+                    .on_press(cancel)
+                    .build(p),
             );
     }
     let block = transcribe_blocker(s);
     let again = !s.redub.segments.is_empty();
-    let go = Button::new(if again { "Transcribe again" } else { "Transcribe" })
+    let go = Button::new(if again { t("redub.transcribe_again") } else { t("redub.transcribe") })
         .small()
         .icon(&icons::WAVE)
         .key("transcribe")
         .disabled(block.is_some() || s.redub.busy());
     let go = if again { go } else { go.primary() }.on_press(start_transcribe).build(p);
     let hint = match &block {
-        Some(b) => text(b.clone())
+        Some((b, warn)) => text(b.clone()).font(ty::CAPTION).color(if *warn { p.warn } else { p.text_faint }),
+        None => text(if again { t("redub.transcribe_again_hint") } else { t("redub.transcribe_hint") })
             .font(ty::CAPTION)
-            .color(if b == "Choose a file first." || b == "Reading the file…" { p.text_faint } else { p.warn }),
-        None => {
-            text(if again { "Transcribing again replaces your edits." } else { "Turns the speech into editable text." })
-                .font(ty::CAPTION)
-                .color(p.text_faint)
-        }
+            .color(p.text_faint),
     };
     row()
         .key("transcribe-row")
@@ -2519,7 +2516,7 @@ fn transcribe_row(s: &AppState, p: Palette) -> El {
 const SUBTITLES_FILE: &str = "redub-subtitles-file";
 
 fn subtitles_file_button(s: &AppState, p: Palette) -> El {
-    Button::new("Save subtitles…")
+    Button::new(t("redub.save_subtitles"))
         .small()
         .icon(&formats::DOWNLOAD)
         .key(SUBTITLES_FILE)
@@ -2539,14 +2536,14 @@ fn transcript_list(s: &AppState, p: Palette) -> El {
     let r = &s.redub;
     let total: f32 = r.kept_segments().map(|g| (g.end - g.start).max(0.0)).sum();
     let n = r.segments.len();
-    let mut head = row().w_full().gap(10.0).center_y().child(text("Transcript").font(ty::TITLE).color(p.text));
+    let mut head = row().w_full().gap(10.0).center_y().child(text(t("redub.transcript")).font(ty::TITLE).color(p.text));
     if let Some(l) = r.lang_label() {
         head = head.child(badge(p, &l, Tone::Neutral));
     }
     head = head.child(el().grow(1.0));
     if r.mode == RedubMode::Subtitles && r.segments.iter().any(|g| g.heard.is_some()) {
         head = head.child(
-            Button::new("Transcribed times")
+            Button::new(t("redub.transcribed_times"))
                 .small()
                 .icon(&icons::REFRESH)
                 .key("seg-times-reset")
@@ -2556,7 +2553,7 @@ fn transcript_list(s: &AppState, p: Palette) -> El {
         );
     }
     head = head.child(
-        text(format!("{n} segment{} · {} of speech", if n == 1 { "" } else { "s" }, fmt_time(total)))
+        text(tn("redub.segments_of_speech", n as u64, &[("time", &fmt_time(total))]))
             .font(ty::CAPTION)
             .color(p.text_faint),
     );
@@ -2574,7 +2571,7 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
         .key(format!("seg-text-{key}"))
         .w_full()
         .color(p.text)
-        .placeholder("Empty segments are skipped", p.text_faint)
+        .placeholder(t("redub.seg_placeholder"), p.text_faint)
         .caret(p.accent, p.accent.alpha(0.3))
         .on_edit(edit_access(move |s: &mut AppState| {
             let last = s.redub.segments.len().saturating_sub(1);
@@ -2617,25 +2614,25 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
             .key(format!("seg-times-{key}"))
             .gap(4.0)
             .center_y()
-            .child(field(0, "When this line starts"))
+            .child(field(0, &t("redub.seg_starts")))
             .child(icon_el(&icons::ARROW_RIGHT, 14.0, p.text_faint))
-            .child(field(1, "When this line ends"))
+            .child(field(1, &t("redub.seg_ends")))
     } else {
         col()
             .w(84.0)
             .pt(8.0)
             .gap(1.0)
             .child(text(fmt_time(g.start)).font(ty::NUM).color(p.text_dim))
-            .child(text(format!("to {}", fmt_time(g.end))).font(ty::CAPTION).color(p.text_faint))
+            .child(text(tf("redub.seg_to", &[("time", &fmt_time(g.end))])).font(ty::CAPTION).color(p.text_faint))
     };
-    let del = icon_button(p, &format!("seg-del-{key}"), &icons::TRASH, "Remove this segment", move |s| {
+    let del = icon_button(p, &format!("seg-del-{key}"), &icons::TRASH, &t("redub.seg_remove"), move |s| {
         remove_segment(s, key)
     })
     .opacity(if busy { 0.4 } else { 1.0 });
     let line = row().key(format!("seg-{key}")).w_full().gap(10.0);
     let mut line = if timed { line.center_y() } else { line.items_start() }.child(stamp);
     if with_source {
-        let src = if g.source.is_empty() { "(no original text)".to_owned() } else { g.source.clone() };
+        let src = if g.source.is_empty() { t("redub.no_original") } else { g.source.clone() };
         line = line.child(
             col()
                 .key(format!("seg-src-{key}"))
@@ -2655,7 +2652,7 @@ fn segment_row(p: Palette, i: usize, g: &Seg, busy: bool, with_source: bool, tim
 
 fn open_reveal(p: Palette, id: u64, tag: &str, r: &Redub) -> (El, El) {
     let (a, b) = (r.video.as_deref().unwrap_or(&r.path).to_path_buf(), r.path.to_path_buf());
-    let reveal = icon_button(p, &format!("reveal-{tag}{id}"), &icons::FOLDER, "Show in folder", move |s| {
+    let reveal = icon_button(p, &format!("reveal-{tag}{id}"), &icons::FOLDER, &t("redub.show_in_folder"), move |s| {
         if let Err(e) = speak::reveal_file(&a) {
             shell::toast(s, Tone::Danger, e);
         }
@@ -2664,7 +2661,7 @@ fn open_reveal(p: Palette, id: u64, tag: &str, r: &Redub) -> (El, El) {
         p,
         &format!("open-{tag}{id}"),
         &icons::OPEN,
-        if r.video.is_some() { "Open the audio" } else { "Open file" },
+        &if r.video.is_some() { t("redub.open_audio") } else { t("redub.open_file") },
         move |s| {
             if let Err(e) = speak::open_file(&b) {
                 shell::toast(s, Tone::Danger, e);
@@ -2682,49 +2679,54 @@ fn ab_buttons(s: &AppState, p: Palette, r: &Redub, tag: &str) -> El {
         if lead && !on {
             b = b.primary();
         }
-        let (name, what) = (r.name.clone(), if lead { "Redub · result" } else { "Redub · original" });
+        let (name, what) = (r.name.clone(), if lead { t("redub.what_result") } else { t("redub.what_original") });
         match path {
             Some(_) if lead => b.on_press(move |s| play_result(s, id)).build(p),
-            Some(path) => b.on_press(move |s| toggle_play(s, &path, name.clone(), what, None)).build(p),
+            Some(path) => b.on_press(move |s| toggle_play(s, &path, name.clone(), &what, None)).build(p),
             None => b.disabled(true).build(p),
         }
     };
-    row().w_full().gap(8.0).child(mk("Original", format!("ab-orig-{tag}{id}"), r.preview.clone(), false)).child(mk(
-        "Result",
-        format!("ab-res-{tag}{id}"),
-        Some(r.play.clone()),
-        true,
-    ))
+    row()
+        .w_full()
+        .gap(8.0)
+        .child(mk(&t("redub.ab_original"), format!("ab-orig-{tag}{id}"), r.preview.clone(), false))
+        .child(mk(&t("redub.ab_result"), format!("ab-res-{tag}{id}"), Some(r.play.clone()), true))
 }
 
 fn mode_past(r: &Redub) -> String {
     match r.mode {
-        Some(RedubMode::Dub) => format!("dubbed to {}", lang_name(r.to.as_deref().unwrap_or("en"))),
-        Some(RedubMode::Convert) => "converted".to_owned(),
-        Some(RedubMode::Respeak) => "re-spoken".to_owned(),
-        Some(RedubMode::Subtitles) => "subtitled".to_owned(),
-        None => "redubbed".to_owned(),
+        Some(RedubMode::Dub) => tf("redub.past_dub", &[("lang", &lang_name(r.to.as_deref().unwrap_or("en")))]),
+        Some(RedubMode::Convert) => t("redub.past_convert"),
+        Some(RedubMode::Respeak) => t("redub.past_respeak"),
+        Some(RedubMode::Subtitles) => t("redub.past_subtitles"),
+        None => t("redub.past_other"),
     }
 }
 
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map_or_else(String::new, |f| f.to_uppercase().collect::<String>() + c.as_str())
+/// [`mode_past`] at the start of a line.
+fn mode_past_first(r: &Redub) -> String {
+    match r.mode {
+        Some(RedubMode::Dub) => tf("redub.past_dub_first", &[("lang", &lang_name(r.to.as_deref().unwrap_or("en")))]),
+        Some(RedubMode::Convert) => t("redub.past_convert_first"),
+        Some(RedubMode::Respeak) => t("redub.past_respeak_first"),
+        Some(RedubMode::Subtitles) => t("redub.past_subtitles_first"),
+        None => t("redub.past_other_first"),
+    }
 }
 
 fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
     let (reveal, open) = open_reveal(p, r.id, "main", r);
-    let made = r.elapsed_s.map(|e| format!(" · made in {e:.1} s")).unwrap_or_default();
-    let mut meta = format!("{}{made} · {}", fmt_time(r.duration_s), mode_past(r));
-    if let Some(d) = r.drift_s {
-        meta = format!("{meta} · {d:.1} s longer than the original");
-    }
-    let head = row().w_full().gap(10.0).center_y().child(badge(p, "Done", Tone::Success)).child(
+    let mut meta = vec![fmt_time(r.duration_s)];
+    meta.extend(r.elapsed_s.map(|e| tf("redub.made_in", &[("secs", &format!("{e:.1}"))])));
+    meta.push(mode_past(r));
+    meta.extend(r.drift_s.map(|d| tf("redub.longer", &[("secs", &format!("{d:.1}"))])));
+    let meta = meta.join(" · ");
+    let head = row().w_full().gap(10.0).center_y().child(badge(p, &t("redub.done_badge"), Tone::Success)).child(
         col()
             .grow(1.0)
             .min_w(0.0)
             .gap(1.0)
-            .child(text(format!("Your redub of {} is ready", r.name)).font(ty::LABEL).color(p.text).truncate())
+            .child(text(tf("redub.ready_title", &[("name", &r.name)])).font(ty::LABEL).color(p.text).truncate())
             .child(text(meta).font(ty::CAPTION).color(p.text_faint)),
     );
     glass_card(p)
@@ -2736,7 +2738,7 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
             head.child(formats::export_button(p, export_menu(r, format!("export-main{}", r.id)), false))
                 .child(reveal)
                 .children(r.video.is_none().then_some(open))
-                .child(icon_button(p, "result-close", &icons::CLOSE, "Close (it stays in Results)", |s| {
+                .child(icon_button(p, "result-close", &icons::CLOSE, &t("redub.close_result"), |s| {
                     s.redub.result = None;
                 })),
         )
@@ -2745,36 +2747,38 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
 
 fn stage_label(run: &Run, mode: RedubMode) -> (String, Option<f32>) {
     let frac = (run.pct > 0.0).then(|| (run.pct / 100.0).max(0.03));
+    let pct = format!("{:.0}", run.pct);
+    let pct: &[(&str, &dyn std::fmt::Display)] = &[("pct", &pct)];
     match run.stage.as_str() {
-        "decode" => ("Reading the audio…".to_owned(), None),
-        "load_model" => ("Loading the speech models… (the first time takes longer)".to_owned(), None),
-        "transcribe" => (format!("Transcribing… {:.0}%", run.pct), frac),
-        "translate" => ("Translating…".to_owned(), frac),
-        "save" => ("Saving…".to_owned(), frac),
-        "separate" => (format!("Separating the voice from the music… {:.0}%", run.pct), frac),
-        "mix" => ("Mixing your voice with the background…".to_owned(), frac),
-        "mux" => ("Writing the video…".to_owned(), frac),
-        "convert" => (format!("Converting the voice… {:.0}%", run.pct), frac),
-        "subtitles" => ("Preparing the subtitles…".to_owned(), frac),
-        "encode" => (format!("Writing the video… {:.0}%", run.pct), frac),
+        "decode" => (t("redub.stage_decode"), None),
+        "load_model" => (t("redub.stage_load_models"), None),
+        "transcribe" => (tf("redub.stage_transcribe", pct), frac),
+        "translate" => (t("redub.stage_translate"), frac),
+        "save" => (t("redub.stage_save"), frac),
+        "separate" => (tf("redub.stage_separate", pct), frac),
+        "mix" => (t("redub.stage_mix"), frac),
+        "mux" => (t("redub.stage_mux"), frac),
+        "convert" => (tf("redub.stage_convert", pct), frac),
+        "subtitles" => (t("redub.stage_subtitles"), frac),
+        "encode" => (tf("redub.stage_encode", pct), frac),
         _ => match run.segment {
             Some((k, n)) => {
                 let k = k.clamp(1, n.max(1));
                 let by_part = (k.saturating_sub(1)) as f32 / n.max(1) as f32;
                 (
-                    format!("Speaking part {k} of {n}…"),
+                    tf("redub.stage_part", &[("part", &k), ("parts", &n)]),
                     Some(if run.pct > 0.0 { run.pct / 100.0 } else { by_part }.max(0.03)),
                 )
             }
             None if run.pct > 0.0 => (
                 if mode == RedubMode::Convert {
-                    format!("Converting the voice… {:.0}%", run.pct)
+                    tf("redub.stage_convert", pct)
                 } else {
-                    format!("Working… {:.0}%", run.pct)
+                    tf("redub.stage_working", pct)
                 },
                 frac,
             ),
-            None => ("Starting…".to_owned(), None),
+            None => (t("redub.stage_starting"), None),
         },
     }
 }
@@ -2783,12 +2787,11 @@ fn action_bar(s: &AppState, p: Palette) -> El {
     if let Job::Rendering { run, mode, voice, .. } = &s.redub.job {
         let elapsed = (s.shell.now - run.started).max(0.0) as f32;
         let (label, frac) = stage_label(run, *mode);
-        let doing = match mode {
-            RedubMode::Subtitles => "Making the video".to_owned(),
-            RedubMode::Dub => format!("Dubbing as {voice}"),
-            _ => format!("Speaking as {voice}"),
+        let sub = match mode {
+            RedubMode::Subtitles => t("redub.bar_video"),
+            RedubMode::Dub => tf("redub.bar_dub", &[("voice", voice)]),
+            _ => tf("redub.bar_speak", &[("voice", voice)]),
         };
-        let sub = format!("{doing}. Long files take a few minutes; you can use other tabs meanwhile.");
         return row()
             .key("bar-rendering")
             .w_full()
@@ -2810,22 +2813,28 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                     .child(progress_bar(p, frac))
                     .child(text(sub).font(ty::CAPTION).color(p.text_faint).truncate()),
             )
-            .child(Button::new("Cancel").large().icon(&icons::STOP).key("cancel-render").on_press(cancel).build(p));
+            .child(
+                Button::new(t("redub.cancel"))
+                    .large()
+                    .icon(&icons::STOP)
+                    .key("cancel-render")
+                    .on_press(cancel)
+                    .build(p),
+            );
     }
     let block = render_blocker(s);
     let working = s.redub.busy();
     let caption =
         |b: &(String, bool)| text(b.0.clone()).font(ty::CAPTION).color(if b.1 { p.warn } else { p.text_faint });
     let voice_line = match shell::active_voice(s) {
-        _ if s.redub.mode == RedubMode::Subtitles => col()
-            .gap(2.0)
-            .child(text("The original sound, with your text on screen").font(ty::LABEL).color(p.text))
-            .child(
+        _ if s.redub.mode == RedubMode::Subtitles => {
+            col().gap(2.0).child(text(t("redub.subtitles_line")).font(ty::LABEL).color(p.text)).child(
                 block
                     .as_ref()
-                    .map_or_else(|| text("Ready to make the video.").font(ty::CAPTION).color(p.text_faint), caption)
+                    .map_or_else(|| text(t("redub.ready_video")).font(ty::CAPTION).color(p.text_faint), caption)
                     .wrap(),
-            ),
+            )
+        }
         Some(v) => col()
             .gap(2.0)
             .child(
@@ -2833,46 +2842,47 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                     .gap(8.0)
                     .center_y()
                     .child(
-                        text(format!(
-                            "{} as {}",
-                            if s.redub.mode == RedubMode::Dub { "Dubbing" } else { "Redubbing" },
-                            v.name
-                        ))
+                        text(if s.redub.mode == RedubMode::Dub {
+                            tf("redub.dubbing_as", &[("voice", &v.name)])
+                        } else {
+                            tf("redub.redubbing_as", &[("voice", &v.name)])
+                        })
                         .font(ty::LABEL)
                         .color(p.text),
                     )
                     .child(badge(
                         p,
-                        if v.trained { "Trained" } else { "Zero-shot" },
+                        &if v.trained { t("voice.trained") } else { t("voice.zero_shot") },
                         if v.trained { Tone::Success } else { Tone::Accent },
                     )),
             )
             .child(
                 match &block {
                     Some(b) => caption(b),
-                    None if s.shell.preparing_voice() => text("Preparing voice…").font(ty::CAPTION).color(p.text_dim),
+                    None if s.shell.preparing_voice() => {
+                        text(t("redub.preparing_voice")).font(ty::CAPTION).color(p.text_dim)
+                    }
                     None if s.redub.mode == RedubMode::Dub && !s.redub.reviewing => text(if s.redub.review_first {
-                        format!("Ready. You will review the {} before it is spoken.", lang_name(&s.redub.to))
+                        tf("redub.ready_review", &[("lang", &lang_name(&s.redub.to))])
                     } else {
-                        format!("Ready to translate to {} and dub.", lang_name(&s.redub.to))
+                        tf("redub.ready_dub", &[("lang", &lang_name(&s.redub.to))])
                     })
                     .font(ty::CAPTION)
                     .color(p.text_faint),
-                    None => text("Ready to render.").font(ty::CAPTION).color(p.text_faint),
+                    None => text(t("redub.ready_render")).font(ty::CAPTION).color(p.text_faint),
                 }
                 .wrap(),
             ),
-        None => col().gap(2.0).child(text("No voice selected").font(ty::LABEL).color(p.text)).child(
-            text("Add a voice first (from files or by reading aloud), or pick one at the top right.")
-                .font(ty::CAPTION)
-                .color(p.warn),
-        ),
+        None => col()
+            .gap(2.0)
+            .child(text(t("redub.no_voice")).font(ty::LABEL).color(p.text))
+            .child(text(t("redub.add_voice_first")).font(ty::CAPTION).color(p.warn)),
     };
     let label = match (s.redub.mode, s.redub.reviewing) {
-        (RedubMode::Dub, false) => "Translate & dub",
-        (RedubMode::Dub, true) => "Dub it",
-        (RedubMode::Subtitles, _) => "Make video",
-        _ => "Render",
+        (RedubMode::Dub, false) => t("redub.go_dub"),
+        (RedubMode::Dub, true) => t("redub.go_dub_it"),
+        (RedubMode::Subtitles, _) => t("redub.go_video"),
+        _ => t("redub.go_render"),
     };
     let go = Button::new(label)
         .primary()
@@ -2904,16 +2914,16 @@ fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
     let head = speak::results_head(s, p, trash::Kind::Redub, h.len(), more, "redub-outfmt");
     let body = if h.is_empty() {
         let title = match s.redub.mode {
-            RedubMode::Dub => "No dubs yet",
-            RedubMode::Convert => "No converted voices yet",
-            RedubMode::Respeak => "No re-spoken files yet",
-            RedubMode::Subtitles => "No subtitled videos yet",
+            RedubMode::Dub => t("redub.empty_dub"),
+            RedubMode::Convert => t("redub.empty_convert"),
+            RedubMode::Respeak => t("redub.empty_respeak"),
+            RedubMode::Subtitles => t("redub.empty_subtitles"),
         };
         col().key("redubs-empty").w_full().grow(1.0).justify_center().child(empty_state(
             p,
             &ICON,
-            title,
-            "Finished results of this mode appear here.",
+            &title,
+            &t("redub.empty_hint"),
         ))
     } else {
         let list = col()
@@ -2934,7 +2944,14 @@ fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
             col().key("redubs").w_full().child(list)
         }
     };
-    section_panel(p, "Results").key("results-panel").w_full().grow(1.0).min_h(0.0).gap(10.0).child(head).child(body)
+    section_panel(p, &t("redub.results"))
+        .key("results-panel")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(10.0)
+        .child(head)
+        .child(body)
 }
 
 fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
@@ -2946,7 +2963,7 @@ fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|_| r.name.starts_with("redub_"))
         .unwrap_or_else(|| r.name.clone());
-    let mut meta = format!("{} · {}", capitalize(&mode_past(r)), fmt_time(r.duration_s));
+    let mut meta = format!("{} · {}", mode_past_first(r), fmt_time(r.duration_s));
     if let Some(e) = r.elapsed_s {
         meta = format!("{meta} · {e:.0} s");
     }
@@ -2968,7 +2985,7 @@ fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
                         .gap(8.0)
                         .center_y()
                         .child(text(title).font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0))
-                        .children(r.video.is_some().then(|| badge(p, "Video", Tone::Accent))),
+                        .children(r.video.is_some().then(|| badge(p, &t("redub.video_badge"), Tone::Accent))),
                 )
                 .child(text(meta).font(ty::CAPTION).color(p.text_faint).truncate()),
         )
@@ -3898,7 +3915,7 @@ mod tests {
         s.shell.active_voice = None;
         assert_eq!(render_blocker(&s), None);
         s.redub.segments.clear();
-        assert_eq!(render_blocker(&s), Some(("Transcribe the file first, then edit the text.".to_owned(), false)));
+        assert_eq!(render_blocker(&s), Some((t("redub.transcribe_first"), false)));
         assert!(!wants_separation(&s.redub));
     }
 
@@ -3915,8 +3932,8 @@ mod tests {
         .unwrap();
         let r = Redub::from_entry(1, e);
         assert_eq!(
-            (r.mode, mode_past(&r).as_str(), r.name.as_str()),
-            (Some(RedubMode::Subtitles), "subtitled", "talk.mp4")
+            (r.mode, mode_past(&r), r.name.as_str()),
+            (Some(RedubMode::Subtitles), t("redub.past_subtitles"), "talk.mp4")
         );
     }
 }

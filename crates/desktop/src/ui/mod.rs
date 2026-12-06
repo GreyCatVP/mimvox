@@ -9,6 +9,7 @@ pub mod ffmpeg;
 pub mod formats;
 pub mod history;
 pub mod lang;
+pub mod marks;
 pub mod modules;
 pub mod onboarding;
 pub mod photos;
@@ -78,6 +79,8 @@ pub const SCENES: &[Scene] = &[
     ("speak_models", speak::scene_models),
     ("speak_model_menu", speak::scene_model_menu),
     ("speak_model_unsupported", speak::scene_model_unsupported),
+    ("speak_marks", speak::scene_marks),
+    ("speak_marks_menu", speak::scene_marks_menu),
     ("speak_accent_native", speak::scene_accent_native),
     ("speak_accent_own", speak::scene_accent_own),
     ("speak_accent_untrained", speak::scene_accent_untrained),

@@ -88,34 +88,42 @@ def _end_kind(seg: str) -> str:
 
 def segments(title: str | None, text: str, count: Callable[[str], int]) -> list[tuple[str, int, str]]:
     """``(segment, pause_after_ms, kind)``; the ``title``, when given, is a segment of its own."""
-    return [(t, p, k) for t, p, k, _ in voiced_segments(title, text, count)]
+    return [s[:3] for s in voiced_segments(title, text, count)]
 
 
 Split = Callable[[int, str], list[tuple[str, str]]]
 
 
 def voiced_segments(
-    title: str | None, text: str, count: Callable[[str], int], split: Split | None = None
-) -> list[tuple[str, int, str, str]]:
-    """``(segment, pause_after_ms, kind, voice)``: ``split(index, paragraph)`` gives a paragraph's pieces and the voice
-    of each (``cast.pieces``); without it every segment is the narrator's."""
+    title: str | None,
+    text: str,
+    count: Callable[[str], int],
+    split: Split | None = None,
+    supported: frozenset[str] | None = None,
+) -> list[tuple[str, int, str, str, str | None, str | None]]:
+    """``(segment, pause_after_ms, kind, voice, style, speed)``: ``split(index, paragraph)`` gives a paragraph's pieces
+    and the voice of each (``cast.pieces``); without it every segment is the narrator's. ``supported``: the speech marks
+    the model uses (the others are dropped), all when None."""
     pars = [p for p in clean_text(text).split("\n\n") if p.strip()]
     from . import tts
 
-    out: list[tuple[str, int, str, str]] = []
+    out: list[tuple[str, int, str, str, str | None, str | None]] = []
     if title and title.strip():
         t = clean_text(title).replace("\n\n", " ")
         if not re.search(r"[.!?…:;]$", t.rstrip(_CLOSERS)):
             t += "."
-        for seg, _ in tts.segment_text(t, count, fixed=BUDGET_TOKENS):
-            out.append((seg, PAUSES["clause"], "clause", "narrator"))
+        out.extend(
+            (s.text, PAUSES["clause"], "clause", "narrator", s.style, s.speed)
+            for s in tts.segment_text(t, count, fixed=BUDGET_TOKENS, supported=supported)
+        )
         if out:
-            out[-1] = (out[-1][0], PAUSES["title"], "title", "narrator")
+            out[-1] = (out[-1][0], PAUSES["title"], "title", "narrator", *out[-1][4:])
     for j, par in enumerate(pars):
         parts = split(j, par) if split is not None else [(par, "narrator")]
         for n, (piece, voice) in enumerate(parts):
-            segs = tts.segment_text(piece, count, fixed=BUDGET_TOKENS)
-            for i, (seg, _) in enumerate(segs):
+            segs = tts.segment_text(piece, count, fixed=BUDGET_TOKENS, supported=supported)
+            for i, s in enumerate(segs):
+                seg = s.text
                 if i < len(segs) - 1:
                     kind = _end_kind(seg)
                 elif n < len(parts) - 1:
@@ -124,9 +132,9 @@ def voiced_segments(
                     kind = "dialogue" if is_dialogue(pars[j + 1]) else "paragraph"
                 else:
                     kind = "end"
-                out.append((seg, PAUSES[kind], kind, voice))
+                out.append((seg, PAUSES[kind], kind, voice, s.style, s.speed))
     if out and out[-1][2] != "end":
-        out[-1] = (out[-1][0], PAUSES["end"], "end", out[-1][3])
+        out[-1] = (out[-1][0], PAUSES["end"], "end", *out[-1][3:])
     return out
 
 

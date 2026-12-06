@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::engine::EngineMsg;
 use crate::engine::protocol::EngineError;
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use crate::ui::components::{Button, Tone, icon_el, icons, progress_bar, status_dot};
 use crate::ui::errors;
@@ -138,7 +139,7 @@ pub fn drop_files(s: &mut AppState, files: &[PathBuf]) {
         return;
     }
     if shell::active_voice(s).is_none() {
-        shell::toast(s, Tone::Warning, "Create or pick a voice first, then drop its media files.");
+        shell::toast(s, Tone::Warning, t("refmedia.pick_voice_first"));
         return;
     }
     start(s, files.to_vec());
@@ -147,7 +148,7 @@ pub fn drop_files(s: &mut AppState, files: &[PathBuf]) {
 fn start(s: &mut AppState, paths: Vec<PathBuf>) {
     let Some(id) = s.shell.active_voice.clone() else { return };
     if m(s).busy() {
-        shell::toast(s, Tone::Warning, "Media files are already being combined. Wait for them or press Cancel.");
+        shell::toast(s, Tone::Warning, t("refmedia.already_running"));
         return;
     }
     super::refclip::stop_preview(s);
@@ -172,9 +173,7 @@ fn start(s: &mut AppState, paths: Vec<PathBuf>) {
                 ..Default::default()
             };
         }
-        None => {
-            m(s).error = Some("The voice engine is not running: press the status at the top right, then Retry.".into())
-        }
+        None => m(s).error = Some(t("voices.engine_not_running")),
     }
 }
 
@@ -240,11 +239,9 @@ fn outcome(v: &Value) -> Outcome {
 
 fn friendly(e: &EngineError) -> String {
     match e.code.as_str() {
-        "busy" if e.message.contains("generation") => {
-            "A voice is being generated right now. Add media when it has finished.".into()
-        }
-        "not_found" => "That voice could not be found.".into(),
-        _ => errors::say_or(e, "The media files could not be combined. Try again."),
+        "busy" if e.message.contains("generation") => t("refmedia.busy"),
+        "not_found" => t("refmedia.not_found"),
+        _ => errors::say_or(e, &t("refmedia.combine_failed")),
     }
 }
 
@@ -270,9 +267,9 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 Ok(_) => {
                     dismiss(s);
                     s.voices.refclip.mark_stale();
-                    shell::toast(s, Tone::Neutral, "Combined media removed. The reference clip in use stays.");
+                    shell::toast(s, Tone::Neutral, t("refmedia.cleared"));
                 }
-                Err(e) => shell::toast(s, Tone::Danger, errors::say_or(e, "The combined media could not be removed.")),
+                Err(e) => shell::toast(s, Tone::Danger, errors::say_or(e, &t("refmedia.clear_failed"))),
             }
         }
         EngineMsg::Event(ev) if ev.job.is_some() && ev.job == m(s).job => match ev.event.as_str() {
@@ -302,14 +299,16 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     shell::refresh_voices(s);
                 }
                 if applied {
-                    let what = lang_code
-                        .map_or_else(|| "Reference clip".to_owned(), |c| format!("{} reference", lang::name(&c)));
-                    shell::toast(s, Tone::Success, format!("{what} set from your media. The next speech uses it."));
+                    let text = match lang_code {
+                        Some(c) => tf("refmedia.lang_set", &[("lang", &lang::name(&c))]),
+                        None => t("refmedia.set"),
+                    };
+                    shell::toast(s, Tone::Success, text);
                 }
             }
             "voices.media.error" => {
                 let code = ev.data.get("code").and_then(Value::as_str).unwrap_or("internal").to_owned();
-                let text = errors::say_event(&ev.data, "The media files could not be combined. Try again.");
+                let text = errors::say_event(&ev.data, &t("refmedia.combine_failed"));
                 let skipped = skipped_list(&ev.data);
                 let st = m(s);
                 st.phase = Phase::Idle;
@@ -317,7 +316,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 st.cancelling = false;
                 st.skipped = skipped;
                 if code == "cancelled" {
-                    shell::toast(s, Tone::Neutral, "Cancelled. Nothing was changed.");
+                    shell::toast(s, Tone::Neutral, t("refmedia.cancelled"));
                 } else {
                     m(s).error = Some(text);
                 }
@@ -332,7 +331,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 st.phase = Phase::Idle;
                 st.job = None;
                 st.cancelling = false;
-                st.error = Some("The voice engine stopped. Try again when it is back.".into());
+                st.error = Some(t("refclip.engine_stopped"));
             }
         }
         _ => {}
@@ -364,30 +363,26 @@ fn clock(secs: f32) -> String {
     format!("{}:{:02}", t / 60, t % 60)
 }
 
-fn stage_label(stage: &str) -> &'static str {
+fn stage_label(stage: &str) -> String {
     match stage {
-        "decode" => "Cleaning",
-        "separate" => "Removing background music",
-        "combine" => "Combining",
-        "analyse" => "Finding the best clip",
-        "apply" => "Saving the reference",
-        _ => "Starting",
+        "decode" => t("refmedia.stage_decode"),
+        "separate" => t("refmedia.stage_separate"),
+        "combine" => t("refmedia.stage_combine"),
+        "analyse" => t("refmedia.stage_analyse"),
+        "apply" => t("refmedia.stage_apply"),
+        _ => t("refmedia.stage_start"),
     }
 }
 
 fn skipped_lines(p: &Palette, list: &[Skipped]) -> El {
     let mut c = col().key("refmedia-skipped").w_full().gap(2.0);
     let n = list.len();
-    c = c.child(
-        text(if n == 1 { "1 file skipped:".to_owned() } else { format!("{n} files skipped:") })
-            .font(ty::CAPTION)
-            .color(p.warn),
-    );
+    c = c.child(text(tn("refmedia.skipped", n as u64, &[])).font(ty::CAPTION).color(p.warn));
     for x in list.iter().take(6) {
         c = c.child(text(format!("• {} · {}", x.name, x.reason)).font(ty::CAPTION).color(p.text_dim).truncate());
     }
     if n > 6 {
-        c = c.child(text(format!("… and {} more", n - 6)).font(ty::CAPTION).color(p.text_faint));
+        c = c.child(text(tn("refmedia.and_more", (n - 6) as u64, &[])).font(ty::CAPTION).color(p.text_faint));
     }
     c
 }
@@ -395,52 +390,45 @@ fn skipped_lines(p: &Palette, list: &[Skipped]) -> El {
 fn music_line(o: &Outcome) -> Option<String> {
     match (o.music_files, o.music_reason.as_deref()) {
         (0, None | Some("turned off")) => None,
-        (0, Some(why)) => Some(format!("Background music not removed: {why}.")),
+        (0, Some(why)) => Some(tf("refmedia.music_not_removed", &[("why", &why)])),
         (k, why) => {
-            let files = if o.files <= 1 {
-                String::new()
-            } else if k >= o.files {
-                format!(" from all {} files", o.files)
-            } else {
-                format!(" from {k} of {} files", o.files)
-            };
+            let n = o.files as u64;
             Some(match why {
-                Some(w) => format!("Background music removed{files}; then {w}."),
-                None => format!("Background music removed{files}."),
+                Some(w) if o.files <= 1 => tf("refmedia.music_removed_why", &[("why", &w)]),
+                Some(w) if k >= o.files => tn("refmedia.music_removed_all_why", n, &[("why", &w)]),
+                Some(w) => tn("refmedia.music_removed_some_why", n, &[("k", &k), ("why", &w)]),
+                None if o.files <= 1 => t("refmedia.music_removed"),
+                None if k >= o.files => tn("refmedia.music_removed_all", n, &[]),
+                None => tn("refmedia.music_removed_some", n, &[("k", &k)]),
             })
         }
     }
 }
 
 fn summary_line(o: &Outcome) -> String {
-    let files = if o.files == 1 { "1 file combined".to_owned() } else { format!("{} files combined", o.files) };
-    let mut t = format!("{files} · {}", clock(o.duration_s));
+    let mut parts = vec![tn("refmedia.combined", o.files as u64, &[]), clock(o.duration_s)];
     if o.applied {
-        let from = match (o.ref_file, o.ref_title.as_deref()) {
-            (Some(n), _) => format!(" from file {n}"),
-            (None, Some(name)) => format!(" from {name}"),
-            _ => String::new(),
-        };
-        let what = o
-            .language
-            .as_deref()
-            .map_or_else(|| "reference set".to_owned(), |c| format!("{} reference set", lang::name(c)));
-        t.push_str(&format!(" · {what}: {:.1} s{from}", o.ref_duration_s));
+        let secs = format!("{:.1}", o.ref_duration_s);
+        let lang = o.language.as_deref().map(lang::name);
+        parts.push(match (lang, o.ref_file, o.ref_title.as_deref()) {
+            (None, Some(n), _) => tf("refmedia.ref_set_file", &[("secs", &secs), ("file", &n)]),
+            (None, None, Some(name)) => tf("refmedia.ref_set_name", &[("secs", &secs), ("name", &name)]),
+            (None, None, None) => tf("refmedia.ref_set", &[("secs", &secs)]),
+            (Some(l), Some(n), _) => tf("refmedia.lang_ref_set_file", &[("lang", &l), ("secs", &secs), ("file", &n)]),
+            (Some(l), None, Some(name)) => {
+                tf("refmedia.lang_ref_set_name", &[("lang", &l), ("secs", &secs), ("name", &name)])
+            }
+            (Some(l), None, None) => tf("refmedia.lang_ref_set", &[("lang", &l), ("secs", &secs)]),
+        });
     }
-    t
+    parts.join(" · ")
 }
 
 fn drop_well(s: &AppState, p: &Palette, over: bool) -> El {
     let (title, sub) = if over {
-        (
-            "Release to combine these files".to_owned(),
-            "They stay where they are: nothing is copied or changed.".to_owned(),
-        )
+        (t("refmedia.release"), t("refmedia.release_sub"))
     } else {
-        (
-            "Drop recordings or videos of this voice here".to_owned(),
-            format!("Many files are fine (up to 20 minutes are used). {}.", super::formats::import_hint(s)),
-        )
+        (t("refmedia.drop"), tf("refmedia.drop_sub", &[("formats", &super::formats::import_hint(s))]))
     };
     let picking = s.voices.refclip.media.picking;
     row()
@@ -470,7 +458,7 @@ fn drop_well(s: &AppState, p: &Palette, over: bool) -> El {
                 .child(text(sub).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(
-            Button::new(if picking { "Choosing…" } else { "Add media…" })
+            Button::new(if picking { t("refmedia.choosing") } else { t("refmedia.add") })
                 .small()
                 .icon(&icons::PLUS)
                 .key("refmedia-add")
@@ -485,29 +473,32 @@ pub fn block(s: &AppState, p: &Palette, info: &VoiceInfo, has_pool: bool) -> El 
     let mine = st.voice.as_deref() == Some(info.id.as_str());
     let busy = st.busy() && mine;
     let code = st.lang.clone().unwrap_or_else(|| info.lang().to_owned());
-    let chip_label = if st.lang.is_none() { format!("{} (voice)", lang::label(&code)) } else { lang::label(&code) };
+    let chip_label = if st.lang.is_none() {
+        tf("refmedia.voice_lang", &[("lang", &lang::label(&code))])
+    } else {
+        lang::label(&code)
+    };
     let head = row()
         .w_full()
         .gap(10.0)
         .center_y()
         .child(
-            col().gap(1.0).min_w(0.0).grow(1.0).child(
-                text("Many files of the same speaker are combined; the cleanest 8-12 s become the reference clip.")
-                    .font(ty::CAPTION)
-                    .color(p.text_faint)
-                    .wrap(),
-            ),
+            col()
+                .gap(1.0)
+                .min_w(0.0)
+                .grow(1.0)
+                .child(text(t("refmedia.intro")).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(lang::chip(p, "refmedia-lang", &chip_label, lang::Target::MediaRef, !busy));
     let mut c = col().key("refmedia").w_full().gap(10.0).child(head);
 
     if busy {
         let line = if (st.stage == "decode" || st.stage == "separate") && st.file > 0 {
-            format!("File {} of {} · {}", st.file, st.files, st.name)
+            tf("refmedia.file_of", &[("file", &st.file), ("files", &st.files), ("name", &st.name)])
         } else {
-            format!("{} files", st.files)
+            tn("refmedia.files", st.files as u64, &[])
         };
-        let label = if st.cancelling { "Cancelling…" } else { stage_label(&st.stage) };
+        let label = if st.cancelling { t("refmedia.cancelling") } else { stage_label(&st.stage) };
         c = c.child(
             col()
                 .key("refmedia-run")
@@ -533,7 +524,7 @@ pub fn block(s: &AppState, p: &Palette, info: &VoiceInfo, has_pool: bool) -> El 
                         )
                         .child(text(format!("{:.0}%", st.pct)).font(ty::NUM).color(p.text_dim))
                         .child(
-                            Button::new("Cancel")
+                            Button::new(t("refmedia.cancel"))
                                 .ghost()
                                 .small()
                                 .key("refmedia-cancel")
@@ -554,16 +545,10 @@ pub fn block(s: &AppState, p: &Palette, info: &VoiceInfo, has_pool: bool) -> El 
             .key("refmedia-music")
             .w_full()
             .gap(2.0)
-            .child(kit::checkbox(p, remove_music(s), "Remove background music", toggle_music))
-            .child(
-                text("Cleaner reference from videos with music; a little slower.")
-                    .font(ty::CAPTION)
-                    .color(p.text_faint)
-                    .wrap()
-                    .pl(32.0),
-            )
+            .child(kit::checkbox(p, remove_music(s), &t("refmedia.remove_music"), toggle_music))
+            .child(text(t("refmedia.remove_music_note")).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0))
     } else {
-        super::setuprun::install_line(s, *p, "music_removal", "Removing background music")
+        super::setuprun::install_line(s, *p, "music_removal", &t("refmedia.music_install_what"))
     });
     if let Some(o) = st.outcome.as_ref().filter(|_| mine) {
         let mut res = row().key("refmedia-done").w_full().gap(10.0).center_y();
@@ -579,20 +564,16 @@ pub fn block(s: &AppState, p: &Palette, info: &VoiceInfo, has_pool: bool) -> El 
                     .gap(2.0)
                     .child(text(summary_line(o)).font(ty::LABEL).color(p.text).wrap())
                     .child(
-                        text(if o.applied {
-                            "Listen to it, or open Choose… to try other clips from these files."
-                        } else {
-                            "Open Choose… to pick a clip from these files."
-                        })
-                        .font(ty::CAPTION)
-                        .color(p.text_faint)
-                        .wrap(),
+                        text(if o.applied { t("refmedia.done_applied") } else { t("refmedia.done_pick") })
+                            .font(ty::CAPTION)
+                            .color(p.text_faint)
+                            .wrap(),
                     ),
             )
             .child(
                 el().key("refmedia-dismiss")
                     .role("button")
-                    .label("Dismiss")
+                    .label(t("refmedia.dismiss"))
                     .size(28.0, 28.0)
                     .radius(14.0)
                     .center()
@@ -618,7 +599,7 @@ pub fn block(s: &AppState, p: &Palette, info: &VoiceInfo, has_pool: bool) -> El 
         }
         if !o.truncated.is_empty() {
             box_ = box_.child(
-                text(format!("Only the first part of {} was used (20-minute limit).", o.truncated.join(", ")))
+                text(tf("refmedia.truncated", &[("files", &o.truncated.join(&t("common.list_separator")))]))
                     .font(ty::CAPTION)
                     .color(p.text_dim)
                     .wrap(),
@@ -638,7 +619,7 @@ pub fn block(s: &AppState, p: &Palette, info: &VoiceInfo, has_pool: bool) -> El 
     if has_pool {
         c = c.child(
             row().w_full().justify_end().child(
-                Button::new("Remove combined media")
+                Button::new(t("refmedia.clear"))
                     .ghost()
                     .small()
                     .icon(&icons::TRASH)

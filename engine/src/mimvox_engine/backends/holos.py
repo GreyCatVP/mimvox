@@ -11,7 +11,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from .. import components, config
+from .. import components, config, marks
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
@@ -169,6 +169,7 @@ class HolosBackend(TtsBackend):
         if (lang or "").lower() != "uk":
             raise EngineError("bad_request", f"HolosTTS speaks Ukrainian only, not {lang!r}")
         await self._ensure_loaded()
+        text = marks.sounds(text, {})
         ref = _reference_for(reference)
         speed = 1.0 / max(0.5, min(2.0, float(params.duration_factor or 1.0)))
         t0 = time.time()
