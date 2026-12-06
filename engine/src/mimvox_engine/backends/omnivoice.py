@@ -213,7 +213,7 @@ class OmniVoiceBackend(TtsBackend):
             return
         self._status = "loading"
         try:
-            self.last_load = await self._call("load", {}, timeout=LOAD_TIMEOUT_S)
+            self.last_load = await self._call("load", {}, fallback=False, timeout=LOAD_TIMEOUT_S)
         except WorkerError as exc:
             if exc.code in ("no_memory", "no_vram"):
                 self.ran_short, self._status = True, "ready"
@@ -232,14 +232,18 @@ class OmniVoiceBackend(TtsBackend):
         self._status = "ready"
         log.info("OmniVoice ready: %s", self.last_load)
 
-    async def _call(self, op: str, params: dict[str, Any], **limits: Any) -> dict[str, Any]:
-        """On the GPU while it has room after the other models made theirs, else on the processor."""
+    async def _call(self, op: str, params: dict[str, Any], fallback: bool = True, **limits: Any) -> dict[str, Any]:
+        """On the GPU while it has room after the other models made theirs, else on the processor. Without
+        ``fallback`` (a start-up load or warm-up, which would take minutes there) it ends the worker instead."""
         assert self._runtime is not None
         client = self._ensure_client(self._runtime)
         try:
             return await client.call(op, params, **limits)
         except WorkerError as exc:
             if exc.code != "no_vram" or self._cpu:
+                raise
+            if not fallback:
+                await client.stop()
                 raise
         log.warning("OmniVoice does not fit on the GPU: running it on the processor (much slower)")
         await client.stop()
@@ -287,10 +291,10 @@ class OmniVoiceBackend(TtsBackend):
             raise EngineError("not_ready", "the OmniVoice speech model is not loaded")
         return model_lang
 
-    async def _op(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
+    async def _op(self, op: str, params: dict[str, Any], fallback: bool = True) -> dict[str, Any]:
         assert self._client is not None
         try:
-            return await self._call(op, params, **self.limits())
+            return await self._call(op, params, fallback, **self.limits())
         except WorkerCancelled as exc:
             raise EngineError("cancelled", "Generation was cancelled.") from exc
         except WorkerError as exc:
@@ -340,6 +344,7 @@ class OmniVoiceBackend(TtsBackend):
                 **sampling_for(params.temperature),
                 **({"ref_text": params.reference_text} if params.reference_text else {}),
             },
+            fallback=not params.first,
         )
         self._mark_warm(ref)
         log.info(

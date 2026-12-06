@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from mimvox_engine import cast, memguard, registry, training, worker_kit, workerproc
-from mimvox_engine.backends import omnivoice
+from mimvox_engine.backends import SynthParams, omnivoice
 from mimvox_engine.training import handlers
 from mimvox_engine.workerproc import WorkerClient, WorkerError
 
@@ -302,9 +302,25 @@ def test_omnivoice_short_on_both_says_so_and_loads_later(monkeypatch):
     with pytest.raises(WorkerError) as info:
         asyncio.run(b._call("synth", {}))
     assert info.value.code == "no_memory" and "neither the graphics card nor the RAM" in info.value.message
-    b, made = _omnivoice(monkeypatch, cpu_error=WorkerError("no_memory", "out of RAM"))
+
+
+def test_omnivoice_that_does_not_fit_the_card_at_start_stays_off_the_processor(monkeypatch):
+    b, made = _omnivoice(monkeypatch)
     asyncio.run(b.load(b._runtime))
-    assert b.status() == "ready" and b.ran_short and [c.calls for c in made] == [["load"], ["load"]]
+    assert b.status() == "ready" and b.ran_short and not b._cpu
+    assert [c.calls for c in made] == [["load"]] and made[0].stopped
+
+
+def test_omnivoice_warm_up_that_does_not_fit_the_card_stays_off_the_processor(monkeypatch, tmp_path):
+    b, made = _omnivoice(monkeypatch)
+    b._ensure_client(b._runtime)
+    b._status = "ready"
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"")
+    params = SynthParams(out_path=tmp_path / "warm.wav", first=True, reference_text="hi")
+    with pytest.raises(registry.EngineError) as info:
+        asyncio.run(b.synthesize("Hello.", "en", str(ref), params))
+    assert info.value.code == "no_memory" and not b._cpu and len(made) == 1 and made[0].stopped
 
 
 def test_a_model_that_comes_back_after_training_is_waited_for_not_missing(monkeypatch):
