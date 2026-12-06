@@ -354,3 +354,66 @@ def test_windows_counts_only_the_worker_the_watcher_stopped(monkeypatch):
     monkeypatch.setitem(memguard._job, "kills", 1)
     assert memguard.ran_out(0, memguard.WIN_KILL_CODE)
     assert not memguard.ran_out(0, 0)
+
+
+def test_the_language_model_log_loses_its_colour_codes():
+    assert cast._plain(b"\x1b[0;31mllama_model_load: error loading model\x1b[0m\r\n") == (
+        "llama_model_load: error loading model"
+    )
+
+
+def _server_that_runs_out(monkeypatch, tmp_path, card_gb):
+    model = tmp_path / "model.gguf"
+    model.write_bytes(b"\0" * 3000)
+    monkeypatch.setattr(workerproc, "SHARED_MEMORY", False)
+    monkeypatch.setattr(workerproc, "gpu_memory", lambda: (0.5, card_gb))
+    stopped = []
+
+    async def stop_idle(keep):
+        stopped.append(keep)
+        return []
+
+    monkeypatch.setattr(workerproc, "stop_idle", stop_idle)
+    server = cast.Server(tmp_path / "llama-server", model)
+
+    async def start_once():
+        raise cast.LlmError("the language model stopped while loading (failed to allocate CUDA0 buffer)", "no_vram")
+
+    monkeypatch.setattr(server, "_start_once", start_once)
+    return server, stopped
+
+
+def test_a_language_model_larger_than_the_card_says_it_never_fits(monkeypatch, tmp_path):
+    server, stopped = _server_that_runs_out(monkeypatch, tmp_path, card_gb=2000 / 2**30)
+    with pytest.raises(cast.LlmError) as info:
+        asyncio.run(server.start())
+    assert info.value.code == "too_large" and not stopped
+
+
+def test_a_language_model_that_fits_the_card_asks_to_close_programs(monkeypatch, tmp_path):
+    server, stopped = _server_that_runs_out(monkeypatch, tmp_path, card_gb=4.0)
+    with pytest.raises(cast.LlmError) as info:
+        asyncio.run(server.start())
+    assert info.value.code == "no_vram" and stopped == [None]
+
+
+def test_finding_the_speakers_with_a_model_larger_than_the_card(monkeypatch, tmp_path):
+    class TooLarge:
+        def __init__(self, binary, model):
+            self.model = model
+
+        async def start(self):
+            raise cast.LlmError("failed to allocate", "too_large")
+
+        async def stop(self):
+            pass
+
+    monkeypatch.setattr(cast, "Server", TooLarge)
+    monkeypatch.setattr(cast, "installed", lambda root: True)
+    with pytest.raises(registry.EngineError) as info:
+        asyncio.run(cast.analyze(tmp_path, ["“Hello,” said Ruth."], "en", "fast", lambda p: None))
+    assert info.value.code == "no_memory"
+    assert info.value.message == (
+        "Character voices (Gemma) cannot run on this computer: its language model is larger than the graphics card's "
+        "memory. Read the book in one voice."
+    )

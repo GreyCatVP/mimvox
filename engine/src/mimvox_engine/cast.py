@@ -168,13 +168,18 @@ Progress = Callable[[float], None]
 class LlmError(Exception):
     def __init__(self, message: str, code: str | None = None) -> None:
         super().__init__(message)
-        self.code = code  # no_vram or no_memory when the model did not fit
+        self.code = code  # no_vram, no_memory or too_large when the model did not fit
 
 
 LABEL = "Character voices (Gemma)"
+TOO_LARGE = (
+    f"{LABEL} cannot run on this computer: its language model is larger than the graphics card's memory. "
+    "Read the book in one voice."
+)
 NO_ROOM = re.compile(
     r"out of memory|failed to allocate|unable to allocate|alloc_buffer|failed to create context", re.IGNORECASE
 )
+COLOUR = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def server_path(data_root: str | Path) -> Path:
@@ -234,6 +239,8 @@ class Server:
         except LlmError as exc:
             if exc.code is None:
                 raise
+            if exc.code == "no_vram" and await aio.run_io(larger_than_card, self.model):
+                raise LlmError(str(exc), "too_large") from None
             stopped = await workerproc.stop_idle(None)
             if not stopped:
                 raise
@@ -273,7 +280,7 @@ class Server:
         assert self.proc is not None
         assert self.proc.stderr is not None
         while line := await self.proc.stderr.readline():
-            text = line.decode("utf-8", "replace").rstrip()
+            text = _plain(line)
             self.tail.append(text)
             if "listening on" in text or "server is listening" in text:
                 return
@@ -289,7 +296,7 @@ class Server:
 
     async def _read_rest(self, stream: asyncio.StreamReader) -> None:
         while line := await stream.readline():
-            self.tail.append(line.decode("utf-8", "replace").rstrip())
+            self.tail.append(_plain(line))
 
     async def stop(self) -> None:
         proc, self.proc = self.proc, None
@@ -330,6 +337,21 @@ class Server:
             return str(res["choices"][0]["message"]["content"] or "")
         except (KeyError, IndexError, TypeError):
             raise LlmError(f"unexpected answer from the language model: {str(res)[:200]}") from None
+
+
+def _plain(line: bytes) -> str:
+    return COLOUR.sub("", line.decode("utf-8", "replace")).rstrip()
+
+
+def larger_than_card(model: Path) -> bool:
+    """The model alone is larger than the whole graphics card, so it never fits there, whatever else is closed."""
+    if workerproc.SHARED_MEMORY:
+        return False
+    _, total = workerproc.gpu_memory()
+    try:
+        return total is not None and model.stat().st_size >= total * 2**30
+    except OSError:
+        return False
 
 
 def paragraphs(text: str) -> list[str]:
@@ -625,6 +647,8 @@ async def analyze(
         tick()
     except LlmError as exc:
         log.warning("finding the speakers failed: %s", exc)
+        if exc.code == "too_large":
+            raise EngineError("no_memory", TOO_LARGE, str(exc)) from None
         if exc.code is not None:
             raise EngineError("no_memory", workerproc.out_of_memory(LABEL, exc.code, pick=False), str(exc)) from None
         raise EngineError("internal", "Finding the speakers failed. Try again.", str(exc)) from None

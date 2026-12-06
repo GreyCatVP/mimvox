@@ -1449,7 +1449,10 @@ only shows it.
   reads every chapter with speech again, kept results or not
 - Finds who speaks each line of a book before it is read (the optional **Character voices** component, `cast`:
   llama.cpp's `llama-server` and Gemma 4 12B, started only for this). The speech models leave the GPU while it runs and
-  load again after. It holds the generation slot like a book (`busy` for others, the message "the speakers of a book
+  load again after. When the model file alone is larger than the whole card (the total `nvidia-smi` reports; not on
+  Apple silicon), running out of graphics memory is `no_memory` with "Character voices (Gemma) cannot run on this
+  computer: its language model is larger than the graphics card's memory. Read the book in one voice.", and no other
+  model is stopped to make room. It holds the generation slot like a book (`busy` for others, the message "the speakers of a book
   are being found; wait for it or cancel it").
 - The result is kept in `<data>/cast/<key>.json` (`key`: the chapters' texts, the language and the mode), and each
   speech line's in `<data>/cast/lines-<language>-<mode>.json`, found again by its text and its neighbours, so chapters
