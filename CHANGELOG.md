@@ -24,6 +24,10 @@
 * **Character voices say when the graphics card is too small for them:** on a card smaller than the language model,
   finding who speaks said to close programs and try again, though it could never fit. Now it says the card is too
   small and suggests reading the book in one voice.
+* **The app is ready in seconds on a small graphics card:** when OmniVoice did not fit the card at start, the engine
+  moved it to the processor and warmed it up there, so on a 4 GB laptop the app waited 3.5 minutes at every start.
+  Now the start leaves it unloaded and takes 28 seconds there; the first request that needs OmniVoice tries the card
+  again, then the processor.
 * **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
   laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 

@@ -22,7 +22,10 @@ This file is the single source of truth. Rust types live in `crates/engine-clien
   answer requests. Models load in the background (about 20-30 s from a cold start, including a warm-up); `models` in the
   `ready` data is `loading` for both until the `models` event says otherwise. On the CPU there is no warm-up at start
   (one sentence takes minutes there, and a request sent meanwhile would wait behind it): `tts` is `ready` once the
-  model is loaded, and the first generation transcribes the voice's clip and builds its prompt itself.
+  model is loaded, and the first generation transcribes the voice's clip and builds its prompt itself. When OmniVoice
+  does not fit the graphics card at start (its load or the warm-up runs out), it stays unloaded and `tts` is `ready`:
+  the start never moves it to the processor, which takes minutes; the first request that needs it tries the card, then
+  the processor.
 - The engine exits when stdin closes or on `shutdown`. Stdout carries the protocol only; logs go to stderr.
 - Requests are handled concurrently; replies may arrive in any order, match them by `id`.
 - **Process model (event-driven).** The engine runs on one asyncio event loop; nothing in the engine or its workers

@@ -14,7 +14,7 @@ class SynthParams:
     temperature: float = 0.8
     quality: str = "best"
     duration_factor: float = 1.0  # 1 / speed: below 1 is faster
-    first: bool = False
+    first: bool = False  # a warm-up: it never moves the model to the processor
     reference_text: str | None = None
 
 
