@@ -8,6 +8,7 @@ pub mod events;
 pub mod ffmpeg;
 pub mod formats;
 pub mod history;
+pub mod i18n;
 pub mod lang;
 pub mod modules;
 pub mod onboarding;

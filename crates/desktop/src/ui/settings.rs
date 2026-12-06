@@ -136,17 +136,24 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         return None;
     }
     let p = *p;
-    let head =
-        row()
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(
-                col().grow(1.0).min_w(0.0).gap(2.0).child(text("Settings").font(ty::TITLE).color(p.text)).child(
-                    text("Saved on this computer and applied at once.").font(ty::CAPTION).color(p.text_dim).wrap(),
+    let head = row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(super::i18n::t("Settings")).font(ty::TITLE).color(p.text))
+                .child(
+                    text(super::i18n::t("Saved on this computer and applied at once."))
+                        .font(ty::CAPTION)
+                        .color(p.text_dim)
+                        .wrap(),
                 ),
-            )
-            .child(icon_button(p, "settings-close", &icons::CLOSE, "Close", close));
+        )
+        .child(icon_button(p, "settings-close", &icons::CLOSE, super::i18n::t("Close"), close));
     let fold = |which: Section, title: &str, summary: String, content: fn(&AppState, Palette) -> El| {
         let open = s.settings.fold == Some(which);
         col()
@@ -168,8 +175,24 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         .gap(12.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_edge_fade(12.0)
-        .child(fold(Section::Modules, "Modules", super::modules::summary(s), super::modules::section))
-        .child(fold(Section::Data, "Data folder", super::relocate::summary(s), |s, p| super::relocate::section(s, &p)))
+        .child(setting_row(
+            p,
+            super::i18n::t("Language"),
+            super::i18n::t("The interface language. English is the base."),
+            segmented(
+                p,
+                "ui-language",
+                &[super::i18n::Locale::En.name(), super::i18n::Locale::Ru.name()],
+                usize::from(super::i18n::locale() == super::i18n::Locale::Ru),
+                |_, i| {
+                    super::i18n::choose(if i == 1 { super::i18n::Locale::Ru } else { super::i18n::Locale::En });
+                },
+            ),
+        ))
+        .child(fold(Section::Modules, super::i18n::t("Modules"), super::modules::summary(s), super::modules::section))
+        .child(fold(Section::Data, super::i18n::t("Data folder"), super::relocate::summary(s), |s, p| {
+            super::relocate::section(s, &p)
+        }))
         .child(fold(Section::Api, "API", api_summary(s), api_section));
     let card = col()
         .key("settings-dialog")
