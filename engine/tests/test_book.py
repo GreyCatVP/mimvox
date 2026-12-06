@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 import soundfile as sf
 from mimvox_engine import accent, book, config, narration
+from mimvox_engine.backends import TtsBackend
 from mimvox_engine.registry import EngineError
 from mimvox_engine.workerproc import WorkerError
 
@@ -20,7 +21,7 @@ class Crash(BaseException):
     pass
 
 
-class Backend:
+class Backend(TtsBackend):
     def count_tokens(self, s):
         return max(1, len(s) // 4)
 

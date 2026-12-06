@@ -9,11 +9,11 @@ import shutil
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 
-from . import accent, aio, backends, components, config, media, reflang, results, rvc, speech, voices, zsvc
+from . import accent, aio, backends, components, config, marks, media, reflang, results, rvc, speech, voices, zsvc
 from . import audio_util as au
 from .backends import SynthParams, names
 from .backends.holos import HOLOS
@@ -135,13 +135,24 @@ def _split_sentences(par: str) -> list[str]:
     return out
 
 
-def segment_text(text: str, count: Callable[[str], int], fixed: int | None = None) -> list[tuple[str, int]]:
-    """``(segment, pause_after_ms)`` pairs. The first segment is one sentence so the first audio arrives fast; ``fixed``
-    (narration) packs every segment up to ``fixed`` tokens, with no streaming schedule."""
+class Segment(NamedTuple):
+    text: str
+    pause: int  # ms of silence after it
+    style: str | None = None
+    speed: str | None = None
+
+
+def segment_text(
+    text: str, count: Callable[[str], int], fixed: int | None = None, supported: frozenset[str] | None = None
+) -> list[Segment]:
+    """The first segment is one sentence so the first audio arrives fast; ``fixed`` (narration) packs every segment up
+    to ``fixed`` tokens, with no streaming schedule. A style or speed mark starts a segment of its own; marks not in
+    ``supported`` are dropped (None keeps them all)."""
     cap = fixed or LATER_TOKENS
     paragraphs = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n|\r\n\s*\r\n|\n", text)]
     paragraphs = [p for p in paragraphs if p]
-    segs: list[tuple[str, int]] = []
+    segs: list[Segment] = []
+    attr: list[tuple[str | None, str | None]] = [(None, None)]
 
     target = [fixed or FIRST_TOKENS]
 
@@ -157,7 +168,7 @@ def segment_text(text: str, count: Callable[[str], int], fixed: int | None = Non
             target[0] = min(LATER_TOKENS, max(count(seg) + 6, round(count(seg) * GROWTH)))
         else:
             target[0] = min(LATER_TOKENS, max(target[0] + 6, round(target[0] * GROWTH)))
-        segs.append((seg, pause))
+        segs.append(Segment(seg, pause, *attr[0]))
 
     def words_split(words: list[str], parts: int) -> list[str]:
         """About equal runs, never an empty or one-word run when avoidable."""
@@ -251,23 +262,29 @@ def segment_text(text: str, count: Callable[[str], int], fixed: int | None = Non
             if fixed is None and not segs and cur and count(cur) >= MIN_FIRST_TOKENS:  # segment 0: the first sentence
                 add(cur, PAUSE_SENTENCE_MS)
                 cur = ""
-            for piece in pieces(sent, budget()):
-                if not cur:
-                    cur = piece
-                elif (fixed is None and not segs and count(cur) >= MIN_FIRST_TOKENS) or count(
-                    cur + " " + piece
-                ) > budget():
+            for run in marks.runs(sent if supported is None else marks.keep(sent, supported)):
+                if cur and (run.style, run.speed) != attr[0]:
                     add(cur, PAUSE_SENTENCE_MS)
-                    cur = piece
-                else:
-                    cur = f"{cur} {piece}"
+                    cur = ""
+                attr[0] = (run.style, run.speed)
+                for piece in pieces(run.text, budget()):
+                    if not cur:
+                        cur = piece
+                    elif (fixed is None and not segs and count(cur) >= MIN_FIRST_TOKENS) or count(
+                        cur + " " + piece
+                    ) > budget():
+                        add(cur, PAUSE_SENTENCE_MS)
+                        cur = piece
+                    else:
+                        cur = f"{cur} {piece}"
         if cur:
             if (
                 len(segs) > max(par_start, 1)
+                and (segs[-1].style, segs[-1].speed) == attr[0]
                 and count(cur) < MIN_TAIL_TOKENS
-                and count(segs[-1][0]) + count(cur) <= cap + MIN_TAIL_TOKENS
+                and count(segs[-1].text) + count(cur) <= cap + MIN_TAIL_TOKENS
             ):
-                cur = f"{segs.pop()[0]} {cur}"  # no tiny trailing segment: its fixed cost is not worth it
+                cur = f"{segs.pop().text} {cur}"  # no tiny trailing segment: its fixed cost is not worth it
             add(cur, PAUSE_PARAGRAPH_MS)
     return segs
 
@@ -515,7 +532,8 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     zs = zero_shot(ctx, choice, zs_worker, ref, quality)
     # The clip that will speak and its real language (a foreign one carries its accent into `lang`).
     ref_fields = await aio.run_io(reflang.fields, ref, lang, choice.accent == "native-us")
-    segs = segment_text(text, backend.count_tokens)
+    dropped = marks.dropped(text, backend.marks)
+    segs = segment_text(text, backend.count_tokens, supported=backend.marks)
     if not segs:
         raise EngineError("bad_request", "There is nothing to say in this text.")
     # (no await between the busy check in start_exclusive and taking the slot: the loop makes it atomic)
@@ -554,8 +572,9 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     return {
         "job": job,
         "segments": len(segs),
-        "segment_chars": [len(t) for t, _ in segs],
+        "segment_chars": [len(s.text) for s in segs],
         "model": backend.name,
+        "dropped_marks": dropped,
         **choice.fields(),
         **ref_fields,
     }
@@ -612,7 +631,7 @@ async def _generate(
     backend: backends.TtsBackend,
     lang: str,
     ref: str | Path,
-    segs: list[tuple[str, int]],
+    segs: list[Segment],
     temperature: float,
     quality: str,
     pth: str | Path,
@@ -656,7 +675,7 @@ async def _generate(
             len(segs),
             index_rate if worker is not None else "-",
             pitch,
-            [s for s, _ in segs],
+            [s.text for s in segs],
         )
         turn = zs.turn if zs is not None else None
         chunks: list[np.ndarray | None] = [None] * len(segs)
@@ -666,24 +685,25 @@ async def _generate(
         last_ready = [0.0]
 
         async def produce() -> None:
-            for i, (seg, pause) in enumerate(segs):
+            for i, seg in enumerate(segs):
                 t0 = time.time()
                 async with zsvc.gpu_turn(turn):  # a tight GPU: never at the same time as the converter
                     path = await backend.synthesize(
-                        seg,
+                        seg.text,
                         lang,
                         synth_ref,
                         SynthParams(
                             out_path=jobdir / f"s{i}_tts.wav",
                             temperature=temperature,
                             quality=quality,
-                            duration_factor=duration_factor,
+                            duration_factor=duration_factor * marks.speed_factor(seg.speed),
                             first=(i == 0),
                             reference_text=ref_text,
+                            style=seg.style,
                         ),
                     )
                 log.info("job %s seg %d: %s %.2fs", job, i, backend.name, time.time() - t0)
-                await todo.put((i, path, pause))  # waits while two segments are ahead of the consumer
+                await todo.put((i, path, seg.pause))  # waits while two segments are ahead of the consumer
             await todo.put(None)
 
         async def consume() -> None:
@@ -720,7 +740,7 @@ async def _generate(
         await aio.gather_or_cancel(produce(), consume())
         done = [c for c in chunks if c is not None]
         full = np.concatenate(done)
-        lines = _timeline([s for s, _ in segs], done, spoken)
+        lines = _timeline([s.text for s in segs], done, spoken)
         saved = await aio.run_io(media.save_result, data, full, au.OUT_SR, "", out_fmt)
         # Read again: the first synthesis from a new clip has just transcribed it (and detected its language).
         ref_fields = await aio.run_io(reflang.fields, ref, lang, native is not None)

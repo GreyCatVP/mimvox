@@ -305,14 +305,20 @@ def _components(ctx: Server, translators: list[str], zero_shot_vc: bool) -> list
 
 def speech_models(ctx: Server) -> list[dict[str, Any]]:
     """The models a request may name in ``model`` (besides ``auto``), the main one first."""
-    from . import backends
+    from . import backends, marks
 
     for b in backends.all_backends():
         probe = getattr(b, "probe", None)
         if probe is not None:
             probe(ctx.runtime)
     return [
-        {"id": b.name, "name": b.label, "languages": sorted(b.languages), "design": b.designs}
+        {
+            "id": b.name,
+            "name": b.label,
+            "languages": sorted(b.languages),
+            "design": b.designs,
+            "marks": [m for m in marks.ALL if m in b.marks],
+        }
         for b in backends.selectable()
     ]
 

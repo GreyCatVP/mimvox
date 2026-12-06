@@ -128,7 +128,9 @@ pub struct EngineCallArgs {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SpeakArgs {
-    /// The text to speak.
+    /// The text to speak. Speech marks in square brackets: [laugh] [sigh] [oh] [ah] [hmm] make a sound there;
+    /// [whisper] [shout] [sad] [happy] [angry] [slow] [fast] act to the end of the sentence. A mark the model does not
+    /// use is dropped and listed in dropped_marks.
     pub text: String,
     /// Voice id or name (case-insensitive); default: the first voice of list_voices.
     #[serde(default)]
@@ -1218,6 +1220,7 @@ impl Mimvox {
             "format": result["format"],
             "duration_s": result["duration_s"],
             "elapsed_s": result["elapsed_s"],
+            "dropped_marks": started["dropped_marks"],
             "result": result,
         });
         let mut content = vec![ContentBlock::text(summary.to_string())];
