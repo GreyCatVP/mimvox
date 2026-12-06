@@ -205,7 +205,7 @@ updates** asks for the newest version at once, even one you skipped. **Release p
   version is waiting.
 - **Tabs** in the middle of the header: **Record**, **Train**, **Speak**, **Redub**.
 - **Status button** on the right, with a sliders icon: the engine's state, *Ready*, *Loading models…*, *Training ·
-  speech paused*, *Not enough memory*, *Models missing* or *Engine stopped*; hover it for the device and the models.
+  speech paused*, *Models missing* or *Engine stopped*; hover it for the device and the models.
   In a narrow window only its dot and icon stay. Press it to open **Settings**: the app's settings, in folded
   sections: **Modules** (see [First launch](#first-launch-setup-in-the-app)), **Data folder** (see
   [Moving the data folder later](#moving-the-data-folder-later)) and [the local API](#settings-the-local-api). The
