@@ -14,6 +14,7 @@
   its last frame), and keeps even margins at full size.
 * **Train in 15 languages:** the Train screen follows the language picked in the top bar.
 * **Speak in 15 languages:** the Speak screen follows the language picked in the top bar.
+* **Redub in 15 languages:** the Redub screen, its four modes and the results follow the language picked in the top bar.
 
 ## 0.9.4
 
