@@ -1073,9 +1073,6 @@ fn drag_video(s: &mut AppState, d: &mut Drag) {
     }
 }
 
-/// The video's picture, while its sound plays and it is not hidden: a small window that can be dragged anywhere
-/// (it keeps its place in proportion when the window is resized), or the whole screen between the header and the
-/// bar. Its play button and the space bar pause and resume the track.
 fn screen_of(source: Source) -> Screen {
     match source {
         Source::Speak => Screen::Speak,
@@ -1098,6 +1095,9 @@ fn show_video(s: &mut AppState, show: bool) {
     }
 }
 
+/// The video's picture, while its sound plays and it is not hidden: a small window that can be dragged anywhere
+/// (it keeps its place in proportion when the window is resized), or the whole screen between the header and the
+/// bar. Its play button and the space bar pause and resume the track.
 fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
     let n = s.playbar.now.as_ref().filter(|n| n.video.is_some() && video_shown(s))?;
     let pixels = super::video::pixels()?;
@@ -1141,6 +1141,7 @@ fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
         .pixels_fit(&pixels, rune::SurfaceFit::Fit)
         .shadow(14.0, 40.0, p.shadow)
         .motion(rune::Spring::NONE)
+        .transition(rune::Transition::none())
         .focusable(true)
         .on_key(on_key);
     let inset = if big { 10.0 } else { 6.0 };
