@@ -12,6 +12,7 @@
 * **A video's picture stays out of the way:** it draws under menus and dialogs, hides on other screens and comes
   back on its own screen or with the video button at the size it had, shows again at once (a finished video shows
   its last frame), and keeps even margins at full size.
+* **Voices in 15 languages:** the Voices screen, reference clips, voices from media files and voice model import follow the language picked in the top bar.
 
 ## 0.9.4
 
