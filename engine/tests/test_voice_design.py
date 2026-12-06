@@ -153,7 +153,7 @@ def test_it_holds_the_generation_slot_while_it_works(tmp_path, ctx, monkeypatch)
     seen = []
 
     async def design_while_busy(text, lang, description, out_path):
-        seen.append((tts.is_busy(), tts.busy_message("x")))
+        seen.append((tts.is_busy(), tts.busy_error("x").message))
         with pytest.raises(EngineError) as e, tts.holding("other"):
             pass
         seen.append(e.value.code)

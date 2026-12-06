@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextlib
+import contextvars
 import functools
 import logging
 import os
@@ -79,12 +80,17 @@ def spawn_threadsafe(coro_fn: Callable[[], Awaitable[Any]], name: str | None = N
     call_soon(lambda: spawn(coro_fn(), name))
 
 
+def _in_context[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> Callable[[], T]:
+    """``run_in_executor`` does not carry context variables (the client's language) into the thread."""
+    return functools.partial(contextvars.copy_context().run, fn, *args, **kwargs)
+
+
 async def run_gpu[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-    return await asyncio.get_running_loop().run_in_executor(GPU, functools.partial(fn, *args, **kwargs))
+    return await asyncio.get_running_loop().run_in_executor(GPU, _in_context(fn, *args, **kwargs))
 
 
 async def run_io[T](fn: Callable[..., T], *args: Any, **kwargs: Any) -> T:
-    return await asyncio.get_running_loop().run_in_executor(IO, functools.partial(fn, *args, **kwargs))
+    return await asyncio.get_running_loop().run_in_executor(IO, _in_context(fn, *args, **kwargs))
 
 
 def run_sync[T](coro: Awaitable[T]) -> T:

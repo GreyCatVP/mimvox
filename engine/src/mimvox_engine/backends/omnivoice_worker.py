@@ -478,6 +478,7 @@ def op_design(req):
             raise kit.OpError(
                 "bad_request",
                 "The voice model does not understand this description. Describe the voice in other words.",
+                reason="description_unclear",
             ) from None
     op_load()
     if lang:

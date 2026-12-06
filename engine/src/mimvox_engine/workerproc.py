@@ -17,6 +17,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import aio, memguard, paths
+from .i18n import t
 from .registry import EngineError
 
 log = logging.getLogger("mimvox.worker")
@@ -33,11 +34,17 @@ class WorkerDied(Exception):
 
 
 class WorkerError(Exception):
-    def __init__(self, code: str, message: str, permanent: bool = False) -> None:
+    def __init__(self, code: str, message: str, permanent: bool = False, reason: str | None = None) -> None:
         super().__init__(message)
         self.code = code
-        self.message = message
+        self.english = message
         self.permanent = permanent
+        self.reason = reason
+
+    @property
+    def message(self) -> str:
+        """In the language of the request that reads it: the reply is read on the worker's own task."""
+        return worker_sentence(self.reason) or self.english
 
     def engine_error(self, message: str) -> EngineError:
         """Keeps the worker's own sentence where a person can act on it (memory, an unusable clip or text)."""
@@ -48,15 +55,34 @@ class WorkerError(Exception):
         return EngineError("not_found" if self.code == "not_found" else "internal", message, self.message)
 
 
-LABELS = {
-    "omnivoice": "OmniVoice",
-    "voxcpm": "VoxCPM2",
-    "chatterbox": "Chatterbox",
-    "holos": "Ukrainian speech (HolosTTS)",
-    "rvc": "Voice matching (RVC)",
-    "speech": "Speech recognition (Whisper)",
-}
-OP_LABELS = {"translate": "Translation", "separate_vocals": "Music removal"}
+def worker_sentence(reason: str | None) -> str | None:
+    said = {
+        "no_vram": t("worker.no_vram"),
+        "no_ram": t("worker.no_ram"),
+        "no_commit": t("worker.no_commit"),
+        "native_accent_missing": t("worker.native_accent_missing"),
+        "too_short_to_convert": t("worker.too_short_to_convert"),
+        "description_unclear": t("worker.description_unclear"),
+        "translation_missing": t("worker.translation_missing"),
+        "music_removal_missing": t("worker.music_removal_missing"),
+    }
+    return said.get(reason) if reason else None
+
+
+def label(name: str, op: str = "") -> str:
+    """What a person calls the work of worker ``name`` doing ``op``."""
+    ops = {"translate": t("worker.label.translate"), "separate_vocals": t("worker.label.separate_vocals")}
+    names = {
+        "omnivoice": "OmniVoice",
+        "voxcpm": "VoxCPM2",
+        "chatterbox": "Chatterbox",
+        "holos": t("worker.label.holos"),
+        "rvc": t("worker.label.rvc"),
+        "speech": t("worker.label.speech"),
+    }
+    return ops.get(op) or names.get(name, name)
+
+
 NO_PICK = {"rvc", "speech"}  # nothing else to pick for them
 NO_MEMORY_WINERRORS = {8, 14, 1450, 1455}  # not enough memory / resources, the paging file is too small
 # WDDM moves other programs' video memory to system RAM, so after an out-of-memory the card looks free (measured: "3.2
@@ -69,14 +95,11 @@ def out_of_memory(label: str, code: str, pick: bool = True) -> str:
     """The sentence a person sees when ``label`` does not fit now; numbers are what this computer had at that moment."""
     if code == "no_vram" and not SHARED_MEMORY:
         free, total = gpu_memory() if GPU_FIGURES else (None, None)
-        room = f" ({free:.1f} of the card's {total:.1f} GB were free)" if free is not None and total else ""
-        then = ", or pick another model." if pick else " and try again."
-        return (
-            f"{label} cannot run now: the graphics card does not have enough free memory for it{room}. Close "
-            f"programs that use the graphics card{then}"
-        )
-    then = ", or pick another model." if pick else " and try again."
-    return f"{label} cannot run now: there is not enough free RAM for it. Close other programs{then}"
+        if free is not None and total:
+            room = {"label": label, "free": f"{free:.1f}", "total": f"{total:.1f}"}
+            return t("worker.oom.vram_room_pick", **room) if pick else t("worker.oom.vram_room_retry", **room)
+        return t("worker.oom.vram_pick", label=label) if pick else t("worker.oom.vram_retry", label=label)
+    return t("worker.oom.ram_pick", label=label) if pick else t("worker.oom.ram_retry", label=label)
 
 
 def gpu_memory() -> tuple[float | None, float | None]:
@@ -220,8 +243,7 @@ class WorkerClient:
                 raise
             log.warning("%s: %s gave up on %s: %s", self.name, op, code, exc)
             await self.stop(graceful=False)  # whatever part of the model did load goes with the process
-            label = OP_LABELS.get(op) or LABELS.get(self.name, self.name)
-            raise WorkerError(code, out_of_memory(label, code, self.name not in NO_PICK)) from exc
+            raise WorkerError(code, out_of_memory(label(self.name, op), code, self.name not in NO_PICK)) from exc
 
     async def _make_room_and_retry(
         self,
@@ -432,7 +454,10 @@ class WorkerClient:
         else:
             req.done.set_exception(
                 WorkerError(
-                    str(msg.get("code") or "internal"), str(msg.get("error") or "failed"), bool(msg.get("permanent"))
+                    str(msg.get("code") or "internal"),
+                    str(msg.get("error") or "failed"),
+                    bool(msg.get("permanent")),
+                    msg.get("reason") if isinstance(msg.get("reason"), str) else None,
                 )
             )
 

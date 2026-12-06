@@ -429,8 +429,8 @@ fn estimate_segments(text: &str) -> usize {
 
 fn friendly_error(e: &EngineError) -> String {
     match e.code.as_str() {
-        "not_ready" if e.message.is_empty() || e.message.contains("loading") => t("speak.still_loading"),
-        "busy" if e.message.contains("book") => t("speak.book_reading"),
+        "not_ready" if e.message.is_empty() || e.reason_is("loading") => t("speak.still_loading"),
+        "busy" if e.reason_is("book") || e.reason_is("cast") => t("speak.book_reading"),
         "busy" => t("speak.engine_busy"),
         "not_found" => super::errors::say_or(e, &t("speak.voice_not_found")),
         _ => super::errors::say_or(e, &t("speak.generation_failed")),

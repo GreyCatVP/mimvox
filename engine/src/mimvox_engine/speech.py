@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .i18n import t
 from .registry import EngineError
 from .workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 
@@ -45,7 +46,7 @@ class SpeechError(Exception):
             return EngineError("no_memory", self.message)
         if self.code in ("model_missing", "bad_request"):
             return EngineError("not_ready" if self.code == "model_missing" else self.code, self.message)
-        return EngineError("internal", "The speech in this file could not be processed.", self.message)
+        return EngineError("internal", t("speech.unprocessable"), self.message)
 
 
 Progress = Callable[[str, float], None]
@@ -98,7 +99,7 @@ class SpeechWorker:
             raise SpeechError(exc.code, exc.message) from None
         except WorkerDied as exc:
             log.error("the speech worker keeps crashing: %s", exc)
-            raise SpeechError("internal", "Speech recognition keeps stopping. Try again.") from None
+            raise SpeechError("internal", t("speech.keeps_stopping")) from None
 
     async def prepare(self) -> dict[str, Any]:
         return await self.request("load_asr", {"model": ASR_MODEL})

@@ -6,6 +6,7 @@ from typing import Any
 
 import numpy as np
 
+from ..i18n import t
 from ..registry import EngineError, method
 from ._audio import HOP_S, frame_db, read_audio, to_db
 
@@ -65,44 +66,63 @@ def measure(y: np.ndarray, sr: int) -> dict[str, Any]:
 
 
 def assess(m: dict[str, Any], expected_s: float | None = None) -> tuple[str, list[str]]:
+    """The verdict and the issue codes (stored with a part; :func:`issue_texts` words them)."""
     found: list[tuple[str, str]] = []
     dur = m["duration_s"]
     if dur < MIN_DURATION_BAD_S:
-        found.append(("bad", "Too short: this take is only a few seconds, please read the whole text"))
+        found.append(("bad", "too_short"))
     elif dur < MIN_DURATION_WARN_S:
-        found.append(("warn", "Very short take: read the whole text for the best result"))
+        found.append(("warn", "very_short"))
     elif expected_s and dur < 0.6 * expected_s:
-        found.append(("warn", "Shorter than expected: did you read the whole text?"))
+        found.append(("warn", "shorter_than_expected"))
     if m["sample_rate"] < MIN_SAMPLE_RATE:
-        found.append(("warn", "Low sample rate: record at 44.1 kHz or 48 kHz if you can"))
+        found.append(("warn", "low_sample_rate"))
 
     if m["speech_db"] <= -90.0 or m["snr_db"] < 6.0:
-        found.append(("bad", "No clear speech found: check that the right microphone is selected and not muted"))
+        found.append(("bad", "no_speech"))
     else:
         if m["peak"] < PEAK_BAD:
-            found.append(("bad", "Too quiet: move closer to the microphone or raise the input volume"))
+            found.append(("bad", "too_quiet"))
         elif m["peak"] < PEAK_WARN:
-            found.append(("warn", "Very quiet: move closer to the microphone or raise the input volume"))
+            found.append(("warn", "very_quiet"))
         if m["clipping_pct"] > CLIP_BAD_PCT:
-            hint = "Clipping: the sound is distorted, move back from the microphone or lower the input volume"
-            found.append(("bad", hint))
+            found.append(("bad", "clipping"))
         elif m["clipping_pct"] > CLIP_WARN_PCT:
-            found.append(("warn", "Clipping: some peaks are distorted, move back a little or lower the input volume"))
+            found.append(("warn", "some_clipping"))
         if m["snr_db"] < SNR_BAD_DB:
-            hint = "Background noise: the room is too noisy, find a quieter place or switch off fans and music"
-            found.append(("bad", hint))
+            found.append(("bad", "noisy"))
         elif m["snr_db"] < SNR_WARN_DB or m["noise_floor_db"] > NOISE_FLOOR_WARN_DB:
-            found.append(("warn", "Background noise: a quieter room or a closer microphone would help"))
+            found.append(("warn", "some_noise"))
         if m["silence_pct"] > SILENCE_BAD_PCT:
-            found.append(("bad", "Mostly silence: speak continuously and avoid long pauses"))
+            found.append(("bad", "mostly_silence"))
         elif m["silence_pct"] > SILENCE_WARN_PCT:
-            found.append(("warn", "A lot of silence: try to keep a steady reading pace"))
+            found.append(("warn", "much_silence"))
 
     verdict = "ok"
     for sev, _ in found:
         if _SEVERITY[sev] > _SEVERITY[verdict]:
             verdict = sev
     return verdict, [msg for _, msg in found]
+
+
+def issue_texts(issues: list[Any]) -> list[str]:
+    """Each code in the client's language; a part stored before codes keeps its English sentence."""
+    said = {
+        "too_short": t("dataset.issue.too_short"),
+        "very_short": t("dataset.issue.very_short"),
+        "shorter_than_expected": t("dataset.issue.shorter_than_expected"),
+        "low_sample_rate": t("dataset.issue.low_sample_rate"),
+        "no_speech": t("dataset.issue.no_speech"),
+        "too_quiet": t("dataset.issue.too_quiet"),
+        "very_quiet": t("dataset.issue.very_quiet"),
+        "clipping": t("dataset.issue.clipping"),
+        "some_clipping": t("dataset.issue.some_clipping"),
+        "noisy": t("dataset.issue.noisy"),
+        "some_noise": t("dataset.issue.some_noise"),
+        "mostly_silence": t("dataset.issue.mostly_silence"),
+        "much_silence": t("dataset.issue.much_silence"),
+    }
+    return [said.get(i, i) for i in issues if isinstance(i, str)]
 
 
 def public(m: dict[str, Any], verdict: str, issues: list[str]) -> dict[str, Any]:
@@ -115,7 +135,7 @@ def public(m: dict[str, Any], verdict: str, issues: list[str]) -> dict[str, Any]
         "snr_db": round(m["snr_db"], 1),
         "silence_pct": round(m["silence_pct"], 1),
         "verdict": verdict,
-        "issues": issues,
+        "issues": issue_texts(issues),
     }
 
 
@@ -128,7 +148,7 @@ def check_array(y: np.ndarray, sr: int, expected_s: float | None = None) -> dict
 def check_file(path: str, expected_s: float | None = None) -> dict[str, Any]:
     y, sr = read_audio(path)
     if len(y) == 0:
-        raise EngineError("bad_request", "The audio file is empty.")
+        raise EngineError("bad_request", t("dataset.audio_empty"))
     return check_array(y, sr, expected_s)
 
 

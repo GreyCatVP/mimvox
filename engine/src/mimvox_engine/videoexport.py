@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 
 from . import aio, book, config, media, results
+from .i18n import t, tn
 from .redub import langs, subtitles, video
 from .registry import Context, EngineError, failure, method
 
@@ -72,8 +73,6 @@ _REMUX: dict[str, tuple[set[str] | None, set[str] | None]] = {
 }
 _FASTSTART = {"mp4", "mov"}
 _STILL = ["-r", "1000", "-f", "yuv4mpegpipe"]  # the concat demuxer times a still in its rate: 1/25 s steps by default
-
-_NO_LIBASS = "This ffmpeg build cannot draw subtitles (it has no libass)."
 
 _running: set[str] = set()
 
@@ -170,7 +169,7 @@ def parse_images(value: Any, from_zero: bool = True) -> tuple[list[Path], list[f
                 raise EngineError("bad_request", f"image {k} must start after image {k - 1}")
     for p in paths:
         if not p.is_file():
-            raise EngineError("not_found", "A picture is not there any more. Choose it again.", f"image not found: {p}")
+            raise EngineError("not_found", t("video.picture_gone"), f"image not found: {p}")
     return paths, (given or None)
 
 
@@ -209,21 +208,21 @@ def merge_images(
 def timeline(spans: list[tuple[float, float]], cuts: list[float], duration: float) -> list[tuple[int, float]]:
     """(picture, start) of each frame: a frame where the picture or a subtitle changes, and at least one a second."""
     starts = [a for a, _ in spans] or [0.0]
-    marks = sorted({round(t, 3) for t in [*starts, *cuts] if 0 <= t < duration} | {0.0})
+    marks = sorted({round(ts, 3) for ts in [*starts, *cuts] if 0 <= ts < duration} | {0.0})
     frames: list[tuple[int, float]] = []
     for a, b in itertools.pairwise([*marks, duration]):
         n = max(math.ceil((b - a) / MAX_FRAME_S - 1e-9), 1)
         for k in range(n):
-            t = a + k * (b - a) / n
-            frames.append((max(bisect.bisect_right(starts, t + 1e-9) - 1, 0), t))
+            ts = a + k * (b - a) / n
+            frames.append((max(bisect.bisect_right(starts, ts + 1e-9) - 1, 0), ts))
     return frames
 
 
 def concat_list(names: list[str], frames: list[tuple[int, float]], duration: float) -> str:
     lines = ["ffconcat version 1.0"]
-    for k, (pic, t) in enumerate(frames):
+    for k, (pic, ts) in enumerate(frames):
         end = frames[k + 1][1] if k + 1 < len(frames) else duration
-        lines += [f"file '{names[pic]}'", f"duration {end - t:.6f}"]
+        lines += [f"file '{names[pic]}'", f"duration {end - ts:.6f}"]
     lines.append(f"file '{names[frames[-1][0]]}'")  # the concat demuxer drops the last duration unless repeated
     return "\n".join(lines) + "\n"
 
@@ -255,23 +254,23 @@ def fade_frames(
 ) -> list[tuple[str | Blend, float]]:
     """The frames with each fade drawn in ``FADE_FPS`` steps; a frame inside a fade (a subtitle changing) shows the
     step it falls in."""
-    times = [t for _, t in frames]
-    every = {round(t, 6) for t in times}
+    times = [ts for _, ts in frames]
+    every = {round(ts, 6) for ts in times}
     for t0, d, _, _ in windows:
         n = max(round(d * FADE_FPS), 1)
         every.update(round(t0 + k * d / n, 6) for k in range(n + 1))
     out: list[tuple[str | Blend, float]] = []
-    for t in sorted(x for x in every if 0 <= x < duration):
-        if out and t - out[-1][1] < 0.005:  # a subtitle change and a fade step a few ms apart: one frame
+    for ts in sorted(x for x in every if 0 <= x < duration):
+        if out and ts - out[-1][1] < 0.005:  # a subtitle change and a fade step a few ms apart: one frame
             continue
-        shown: str | Blend = frames[max(bisect.bisect_right(times, t + 1e-9) - 1, 0)][0]
+        shown: str | Blend = frames[max(bisect.bisect_right(times, ts + 1e-9) - 1, 0)][0]
         for t0, d, a, b in windows:
-            if t0 <= t < t0 + d - 1e-9:
+            if t0 <= ts < t0 + d - 1e-9:
                 n = max(round(d * FADE_FPS), 1)
-                k = math.floor((t - t0) / d * n + 1e-6)
+                k = math.floor((ts - t0) / d * n + 1e-6)
                 shown = a if k == 0 else (a, b, k, n)
                 break
-        out.append((shown, t))
+        out.append((shown, ts))
     return out
 
 
@@ -461,22 +460,22 @@ def estimate(text: str, regions: list[tuple[float, float]], duration: float) -> 
     targets = [cum[-1] * w / weights[-1] for w in weights]
     gaps = cum[1:-1]
 
-    def at(t: float) -> float:
-        j = min(max(bisect.bisect_right(cum, t) - 1, 0), len(regions) - 1)
-        return regions[j][0] + t - cum[j]
+    def at(ts: float) -> float:
+        j = min(max(bisect.bisect_right(cum, ts) - 1, 0), len(regions) - 1)
+        return regions[j][0] + ts - cum[j]
 
     bounds = [(regions[0][0], regions[0][0])]
     last = 0.0
     for k in range(1, len(parts)):
-        t = targets[k]
-        tol = SNAP * min(t - targets[k - 1], targets[k + 1] - t)
-        i = bisect.bisect_left(gaps, t)
-        near = min((j for j in (i - 1, i) if 0 <= j < len(gaps)), key=lambda j: abs(gaps[j] - t), default=None)
-        if near is not None and abs(gaps[near] - t) <= tol and gaps[near] > last:
+        ts = targets[k]
+        tol = SNAP * min(ts - targets[k - 1], targets[k + 1] - ts)
+        i = bisect.bisect_left(gaps, ts)
+        near = min((j for j in (i - 1, i) if 0 <= j < len(gaps)), key=lambda j: abs(gaps[j] - ts), default=None)
+        if near is not None and abs(gaps[near] - ts) <= tol and gaps[near] > last:
             bounds.append((regions[near][1], regions[near + 1][0]))
             last = gaps[near]
         else:
-            last = max(t, last)
+            last = max(ts, last)
             bounds.append((at(last), at(last)))
     bounds.append((regions[-1][1], regions[-1][1]))
     return [(bounds[k][1], bounds[k + 1][0], p) for k, p in enumerate(parts)]
@@ -514,8 +513,8 @@ def part_lines(part: Part, sidecar: Path | None) -> tuple[list[subtitles.Line], 
     """Blocking. (lines in the part's time, source, language): the lines given, else the sidecar's recorded segments,
     else an estimate from its text over the speech found in the sound."""
     if part.lines is not None:
-        got = [(max(a, 0.0), min(b, part.duration), t) for a, b, t in part.lines]
-        return [(a, b, t) for a, b, t in got if b > a and t.strip()], part.source, None
+        got = [(max(a, 0.0), min(b, part.duration), tx) for a, b, tx in part.lines]
+        return [(a, b, tx) for a, b, tx in got if b > a and tx.strip()], part.source, None
     side = _read_side(sidecar or results.sidecar_path(part.path))
     language = next((v for v in (side.get("language"), side.get("to")) if isinstance(v, str) and v), None)
     lines = recorded(side, part.duration)
@@ -531,7 +530,7 @@ def part_lines(part: Part, sidecar: Path | None) -> tuple[list[subtitles.Line], 
 def subtitle_cues(req: Request) -> Subs:
     """Blocking. Each part's lines, moved to its start."""
     if "subtitles" not in media._ffmpeg_filters():
-        return Subs([], None, _NO_LIBASS, None)
+        return Subs([], None, t("video.no_libass"), None)
     pieces = req.pieces
     lines: list[subtitles.Line] = []
     sources: set[str | None] = set()
@@ -541,28 +540,27 @@ def subtitle_cues(req: Request) -> Subs:
         language = language or lang
         if got:
             sources.add(source)
-            lines += [(a + part.start, b + part.start, t) for a, b, t in got]
+            lines += [(a + part.start, b + part.start, tx) for a, b, tx in got]
         else:
             bare.append(k)
     items = subtitles.cues(lines)
     if not items:
-        return Subs([], None, "This result has no saved text, so the video has no subtitles.", language)
+        return Subs([], None, t("video.no_saved_text"), language)
     source = next(s for s in ("estimated", "recorded", "given") if s in sources)
-    language = language or langs.script_language_guess(" ".join(t for *_, t in lines))
+    language = language or langs.script_language_guess(" ".join(tx for *_, tx in lines))
     note = None
     if bare and len(pieces) > 1:
-        which = f"Part {bare[0]} has" if len(bare) == 1 else f"Parts {', '.join(map(str, bare))} have"
-        note = f"{which} no saved text, so no subtitles."
+        note = tn("video.parts_no_text", len(bare), parts=", ".join(map(str, bare)))
     return Subs(items, source, note, language)
 
 
 def given_cues(lines: list[subtitles.Line], language: str | None, words: list[subtitles.Words] | None = None) -> Subs:
     """Blocking. Cues of lines given with their times (and their words' times, when known)."""
     if "subtitles" not in media._ffmpeg_filters():
-        return Subs([], None, _NO_LIBASS, language)
+        return Subs([], None, t("video.no_libass"), language)
     items = subtitles.cues(lines, words)
     if not items:
-        return Subs([], None, "No line has a length, so the video has no subtitles.", language)
+        return Subs([], None, t("video.no_line_length"), language)
     return Subs(items, "given", None, language)
 
 
@@ -572,7 +570,7 @@ def own_format(path: Path, is_video: bool) -> str:
     fmt = (own if own in FORMATS else "mkv") if is_video else "mp4"
     media.require_ffmpeg()
     if fmt not in containers(media._ffmpeg_lists()[2]):
-        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
+        raise EngineError("not_ready", t("video.no_encoder", format=fmt.upper()))
     return fmt
 
 
@@ -607,7 +605,7 @@ def _segments_file(value: Any, where: str) -> list[subtitles.Line]:
         raise EngineError("bad_request", f"{where}'segments_path' must be a file path")
     path = Path(value)
     if not path.is_file():
-        raise EngineError("not_found", "A file this needs is not there any more.", f"file not found: {path}")
+        raise EngineError("not_found", t("video.file_gone"), f"file not found: {path}")
     side = _read_side(path)
     if not isinstance(side.get("segments"), list):
         raise EngineError("bad_request", f"{where}{path.name} has no 'segments' list")
@@ -645,9 +643,7 @@ def parse_parts(value: Any) -> list[Part]:
         else:
             image = Path(image)
             if not image.is_file():
-                raise EngineError(
-                    "not_found", "A picture is not there any more. Choose it again.", f"image not found: {image}"
-                )
+                raise EngineError("not_found", t("video.picture_gone"), f"image not found: {image}")
         items.append((path, image, *given_lines(item, f"part {k}: ")))
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
         infos = list(pool.map(media.probe, [p for p, *_ in items]))
@@ -685,7 +681,7 @@ def _sidecar(params: dict[str, Any]) -> Path | None:
     if not isinstance(side, str):
         raise EngineError("bad_request", "'sidecar' must be a file path")
     if not Path(side).is_file():
-        raise EngineError("not_found", "A file this needs is not there any more.", f"file not found: {side}")
+        raise EngineError("not_found", t("video.file_gone"), f"file not found: {side}")
     return Path(side)
 
 
@@ -716,7 +712,7 @@ def request(params: dict[str, Any]) -> Request:
             raise EngineError("bad_request", "'dest' must differ from the source files")
         media.require_ffmpeg()
         if fmt not in containers(media._ffmpeg_lists()[2]):
-            raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
+            raise EngineError("not_ready", t("video.no_encoder", format=fmt.upper()))
         duration = sum(p.samples for p in parts) / SR
         shown, spans = merge_images(images, starts, parts, duration)
         return Request(
@@ -739,13 +735,13 @@ def request(params: dict[str, Any]) -> Request:
     sidecar = _sidecar(params)
     media.require_ffmpeg()
     if fmt not in containers(media._ffmpeg_lists()[2]):
-        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
+        raise EngineError("not_ready", t("video.no_encoder", format=fmt.upper()))
     info = media.probe(path)
     if not info["has_audio"]:
-        raise EngineError("bad_request", "This file has no audio track.")
+        raise EngineError("bad_request", t("media.no_audio_track"))
     duration = float(info["duration_s"])
     if duration <= 0:
-        raise EngineError("bad_request", "This file has no length.")
+        raise EngineError("bad_request", t("video.no_length"))
     is_video = bool(info["has_video"])
     spans = [] if is_video else schedule(len(images), starts, duration)
     part = Part(path, 0.0, duration, int(info["channels"] or 1), lines, source)
@@ -834,7 +830,7 @@ async def _write(
             log.warning(
                 "%s could not encode %s (%s); trying %s", picture[0], dest.name, media._tail(err), pictures[k + 1][0]
             )
-    raise EngineError("internal", "The video could not be written.", media._tail(err))
+    raise EngineError("internal", t("video.write_failed"), media._tail(err))
 
 
 def _audio_for(fmt: str, codec: str, encoders: set[str]) -> Encoder | None:
@@ -843,7 +839,7 @@ def _audio_for(fmt: str, codec: str, encoders: set[str]) -> Encoder | None:
         return None
     choice = _pick(_AUDIO[fmt], encoders)
     if choice is None:
-        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
+        raise EngineError("not_ready", t("video.no_encoder", format=fmt.upper()))
     return choice
 
 
@@ -852,7 +848,7 @@ def pictures_for(fmt: str, encoders: set[str]) -> list[Encoder]:
     the hardware)."""
     soft = [c for c in _PICTURE[fmt] if c[0] in encoders]
     if not soft:
-        raise EngineError("not_ready", f"{fmt.upper()} videos cannot be written on this computer.")
+        raise EngineError("not_ready", t("video.no_encoder", format=fmt.upper()))
     hw = media.h264_hardware() if _PICTURE[fmt] is _H264 else None
     return [(hw, media.h264_hardware_args(hw, HW_QUALITY)), *soft] if hw else soft
 
@@ -866,13 +862,11 @@ async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path
         names[None] = "black.y4m"
         res = await aio.run_io(media._run, black_command(exe, work / names[None]), 120)
         if res.returncode != 0:
-            raise EngineError(
-                "internal", "The video could not be written.", f"black picture: {media._tail(res.stderr)}"
-            )
+            raise EngineError("internal", t("video.write_failed"), f"black picture: {media._tail(res.stderr)}")
     for k, img in enumerate(unique):
         res = await aio.run_io(media._run, composite_command(exe, img, work / names[img]), 300)
         if res.returncode != 0 or not (work / names[img]).is_file():
-            raise EngineError("bad_request", f"The picture {img.name} cannot be read.", media._tail(res.stderr))
+            raise EngineError("bad_request", t("video.picture_unreadable", name=img.name), media._tail(res.stderr))
         progress("prepare", 30.0 + 70.0 * (k + 1) / len(unique))
     shown = [names[p] for p in req.images] or [names[None]]
     cuts = subtitles.change_times(subs.cues)
@@ -880,13 +874,13 @@ async def _slideshow(req: Request, work: Path, part: Path, subs: Subs, ass: Path
     frames = timeline(req.spans, cuts, req.duration)
     if req.fade and req.spans:
         windows = fade_windows(shown, req.spans, names[None])
-        faded = fade_frames([(shown[i], t) for i, t in frames], windows, req.duration)
+        faded = fade_frames([(shown[i], at_s) for i, at_s in frames], windows, req.duration)
         blends = {key: f"x{k}.y4m" for k, key in enumerate(dict.fromkeys(x for x, _ in faded if isinstance(x, tuple)))}
         await aio.run_io(blend_stills, work, blends)
         named = [blends[x] if isinstance(x, tuple) else x for x, _ in faded]
         shown = list(dict.fromkeys(named))
         at = {n: k for k, n in enumerate(shown)}
-        frames = [(at[n], t) for n, (_, t) in zip(named, faded, strict=True)]
+        frames = [(at[n], at_s) for n, (_, at_s) in zip(named, faded, strict=True)]
     await aio.run_io(listing.write_text, concat_list(shown, frames, req.duration), "utf-8")
     pictures = await aio.run_io(pictures_for, req.fmt, encoders)
     joined = list(req.parts) if len(req.parts) > 1 else None
@@ -979,9 +973,9 @@ async def _run(ctx: Context, job: str, req: Request) -> None:
             done["subtitle_note"] = subs.note
         end("video.done", done)
     except asyncio.CancelledError:
-        end("video.error", {"code": "cancelled", "message": "The video export was cancelled."})
+        end("video.error", {"code": "cancelled", "message": t("video.cancelled")})
     except Exception as exc:
-        end("video.error", failure(exc, "The video could not be made because of an error."))
+        end("video.error", failure(exc, t("video.failed")))
     finally:
         _running.discard(job)
         await aio.run_io(_clean, part, work)
@@ -991,7 +985,7 @@ async def _run(ctx: Context, job: str, req: Request) -> None:
 async def video_export(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     req = await aio.run_io(request, params)
     if _running:
-        raise EngineError("busy", "A video is being made. Wait for it or cancel it.")
+        raise EngineError("busy", t("video.busy"))
 
     async def run(job: str) -> None:
         await _run(ctx, job, req)
@@ -1037,10 +1031,10 @@ def save_subtitles(params: dict[str, Any]) -> dict[str, Any]:
         duration = float(media.probe(path)["duration_s"])
         lines, source, _ = part_lines(Part(path, 0.0, duration), sidecar)
         if not lines:
-            raise EngineError("bad_request", "This file has no saved text, so it has no subtitles.")
+            raise EngineError("bad_request", t("video.file_no_saved_text"))
     items = subtitles.cues(lines, words)
     if not items:
-        raise EngineError("bad_request", "No line has a text and a length, so there are no subtitles.")
+        raise EngineError("bad_request", t("video.no_line_text_length"))
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(f"{dest.name}.part-{os.getpid()}")
     part.write_text(subtitles.WRITERS[fmt](items), encoding="utf-8")

@@ -227,6 +227,7 @@ pub fn command(args: &[OsString]) -> Result<Command, String> {
         // No __pycache__ next to the installed sources.
         .env("PYTHONPYCACHEPREFIX", super::onboarding::data_dir().join("cache").join("pycache"))
         .env("PYTHONIOENCODING", "utf-8")
+        .env("MIMVOX_LANG", crate::i18n::lang().code())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

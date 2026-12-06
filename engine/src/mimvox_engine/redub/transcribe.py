@@ -12,6 +12,7 @@ import numpy as np
 
 from .. import aio, media, speech
 from ..backends import names
+from ..i18n import t
 from ..registry import EngineError
 from . import langs
 
@@ -35,7 +36,8 @@ class Emit:
         order = sorted(self.first.items(), key=lambda kv: kv[1])
         now = time.time()
         return {
-            name: round((order[k + 1][1] if k + 1 < len(order) else now) - t, 2) for k, (name, t) in enumerate(order)
+            name: round((order[k + 1][1] if k + 1 < len(order) else now) - start, 2)
+            for k, (name, start) in enumerate(order)
         }
 
     def stage(self, name: str, pct: float, **extra: Any) -> None:
@@ -49,7 +51,7 @@ class Emit:
 def decode_16k(path: str | Path) -> tuple[np.ndarray, float]:
     audio, sr = media.read_audio(path, sr=16000)
     if len(audio) < 1600:
-        raise EngineError("bad_request", "This file has no audible audio to transcribe.")
+        raise EngineError("bad_request", t("redub.no_audible_audio"))
     return audio, len(audio) / float(sr)
 
 
@@ -111,24 +113,21 @@ async def translate(
     """(the text of every segment in ``target_language``, the model). ``translator`` None: the best installed."""
     src = langs.nllb_code(source_language)
     if src is None:
-        raise EngineError(
-            "bad_request",
-            f"Translation from {names.name(source_language)} is not supported.",
-        )
+        raise EngineError("bad_request", t("redub.translation_from_unsupported", language=names.name(source_language)))
     tgt = langs.nllb_code(target_language)
     if tgt is None:
-        raise EngineError("bad_request", f"Translation to {names.name(target_language)} is not supported.")
+        raise EngineError("bad_request", t("redub.translation_to_unsupported", language=names.name(target_language)))
     t0 = time.time()
     gaps = [max(0.0, float(b["start"]) - float(a["end"])) for a, b in itertools.pairwise(segments)]
     try:
         res = await worker.translate([s["text"] for s in segments], src, emit.stage, tgt, translator, gaps)
     except speech.SpeechError as exc:
         raise exc.engine_error() from exc
-    out = [str(t) for t in res["texts"]]
+    out = [str(text) for text in res["texts"]]
     if len(out) != len(segments):
         raise EngineError(
             "internal",
-            "The translation came back incomplete. Try again.",
+            t("redub.translation_incomplete"),
             "the translation returned a different number of segments",
         )
     if res.get("untranslated"):

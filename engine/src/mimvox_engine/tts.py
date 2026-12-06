@@ -19,6 +19,7 @@ from .backends import SynthParams, names
 from .backends.holos import HOLOS
 from .backends.omnivoice import OMNIVOICE
 from .backends.omnivoice import installed as omnivoice_installed
+from .i18n import t
 from .registry import Context, EngineError, failure, method
 
 log = logging.getLogger("mimvox.tts")
@@ -37,7 +38,7 @@ MIN_TAIL_TOKENS = 10  # a paragraph never ends in a segment shorter than this (m
 # Loop-thread state (only the event loop changes it, so no locks).
 _RVC_STATUS = ["loading"]
 _ACTIVE: list[str | None] = [None]  # the job holding the one generation slot (tts.generate, Redub GPU jobs, books)
-_HOLDER: list[str | None] = [None]  # what a busy answer says while that job runs, when it says more than the caller's
+_HOLDER: list[str | None] = [None]  # the ``reason`` of a busy answer while that job runs (book, cast, design)
 _WARMING: set[str] = set()
 _SETTLED: asyncio.Event | None = None  # set while no model is "loading"
 
@@ -441,7 +442,7 @@ def speech_language(params: dict[str, Any], key: str = "language") -> tuple[str,
     if backend is None:
         raise EngineError(
             "bad_request",
-            f"No installed voice model speaks {names.name(lang)}. Install one in Settings > Modules.",
+            t("tts.no_model_for_language", language=names.name(lang)),
             f"no voice model speaks {lang!r} (available: {', '.join(sorted(backends.languages()))})",
         )
     return lang, backend
@@ -456,9 +457,9 @@ def named_model(model: Any, lang: str) -> backends.TtsBackend:
             f"{', '.join(b.name for b in backends.all_backends() if b.name != 'holos')}",
         )
     if backend.status() == "missing":
-        raise EngineError("not_ready", f"{backend.label} is not installed. Install it in Settings > Modules.")
+        raise EngineError("not_ready", t("tts.model_not_installed", model=backend.label))
     if lang not in backend.languages:
-        raise EngineError("bad_request", f"{backend.label} does not speak {names.name(lang)}. Choose another model.")
+        raise EngineError("bad_request", t("tts.model_wrong_language", model=backend.label, language=names.name(lang)))
     backend.ran_short = False
     return backend
 
@@ -473,14 +474,11 @@ def check_speech_ready() -> None:
 
 def _check_state(state: str) -> None:
     if state not in ("ready", "idle"):
-        raise EngineError(
-            "not_ready",
-            "The speech model is still loading. Try again in a moment."
-            if state == "loading"
-            else "Speech is paused while a voice trains."
-            if state == "paused"
-            else "The speech model is not available.",
-        )
+        if state == "loading":
+            raise EngineError("not_ready", t("tts.loading"), reason="loading")
+        if state == "paused":
+            raise EngineError("not_ready", t("tts.paused"), reason="paused")
+        raise EngineError("not_ready", t("tts.unavailable"))
 
 
 @method("text.stress")
@@ -493,7 +491,7 @@ async def text_stress(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if len(text) > 200_000:
         raise EngineError("bad_request", "text.stress takes at most 200,000 characters at a time")
     if not HOLOS.available():
-        raise EngineError("not_ready", "Ukrainian speech is not installed. Install it in Settings > Modules.")
+        raise EngineError("not_ready", t("tts.ukrainian_not_installed"))
     res = await HOLOS.stress(text)
     return {"stressed": res.get("stressed", ""), "unsure": res.get("unsure", [])}
 
@@ -521,11 +519,11 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     pth, idx = data.rvc_model(voice_id)
     has_ref, has_pth = await aio.run_io(lambda: (ref.is_file(), pth.is_file()))
     if not has_ref:
-        raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
+        raise EngineError("not_found", t("tts.no_recording"))
     use_rvc = has_pth and index_rate > 0
     worker = rvc.get(ctx.runtime) if use_rvc else None
     if use_rvc and (worker is None or models_status()["rvc"] != "ready"):
-        raise EngineError("not_ready", "The trained voice is still loading. Try again in a moment.")
+        raise EngineError("not_ready", t("tts.trained_voice_loading"), reason="loading")
     zs_worker = await aio.run_io(zsvc.get, ctx.runtime, data.root) if requested == "native-us" else None
     # native-us: RVC for a trained voice, else the zero-shot converter; without either the voice's own reference
     choice = accent.choose(requested, native_voice, lang, has_pth, index_rate, zs_worker is not None)
@@ -535,7 +533,7 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     dropped = marks.dropped(text, backend.marks)
     segs = segment_text(text, backend.count_tokens, supported=backend.marks)
     if not segs:
-        raise EngineError("bad_request", "There is nothing to say in this text.")
+        raise EngineError("bad_request", t("tts.nothing_to_say"))
     # (no await between the busy check in start_exclusive and taking the slot: the loop makes it atomic)
     about = {
         "kind": "speak",
@@ -775,9 +773,9 @@ async def _generate(
             first_chunk_at[0] if first_chunk_at else -1,
         )
     except asyncio.CancelledError:
-        finish("tts.error", {"code": "cancelled", "message": "Generation was cancelled."})
+        finish("tts.error", {"code": "cancelled", "message": t("tts.cancelled")})
     except Exception as exc:
-        finish("tts.error", failure(exc, "Generation failed because of an error."))
+        finish("tts.error", failure(exc, t("tts.failed")))
     finally:
         release_job(job)
 
@@ -790,13 +788,13 @@ def _prepare_jobdir(data: config.DataDir, jobdir: Path) -> None:
 def start_exclusive(
     ctx: Context,
     fn: Callable[[str], Awaitable[None]],
-    busy_message: str = "another generation or Redub job is running",
+    busy_message: str | None = None,
     holder: str | None = None,
 ) -> str:
     """Take the one generation slot for ``fn(job)``, which should call :func:`release_job` before its final event. Loop
-    thread only (the check-and-take is atomic there). Raises ``busy`` with the holder's text, else ``busy_message``."""
+    thread only (the check-and-take is atomic there). Raises :func:`busy_error`."""
     if _ACTIVE[0] is not None:
-        raise EngineError("busy", _HOLDER[0] or busy_message)
+        raise busy_error(busy_message or t("busy.generation_or_redub"))
 
     async def body(job: str) -> None:
         try:
@@ -811,11 +809,11 @@ def start_exclusive(
 
 
 @contextlib.contextmanager
-def holding(holder: str, busy_message: str = "another generation or Redub job is running") -> Iterator[None]:
+def holding(holder: str, busy_message: str | None = None) -> Iterator[None]:
     """The one generation slot for work that is no job (``voices.design``); others are refused with ``holder``. Loop
     thread only, entered with no await before it (the check-and-take is atomic there)."""
     if _ACTIVE[0] is not None:
-        raise EngineError("busy", _HOLDER[0] or busy_message)
+        raise busy_error(busy_message or t("busy.generation_or_redub"))
     token = f"hold-{time.monotonic_ns()}"
     _ACTIVE[0], _HOLDER[0] = token, holder
     try:
@@ -834,8 +832,13 @@ def is_busy() -> bool:
     return _ACTIVE[0] is not None
 
 
-def busy_message(default: str) -> str:
-    return _HOLDER[0] or default
+def busy_error(message: str) -> EngineError:
+    """``busy`` while the generation slot is taken: the holder's sentence, else ``message`` (reason ``generation``)."""
+    holder = _HOLDER[0]
+    said = {"book": t("busy.book"), "cast": t("busy.cast"), "design": t("busy.design")}
+    if holder in said:
+        return EngineError("busy", said[holder], reason=holder)
+    return EngineError("busy", message, reason="generation")
 
 
 def _gc_tmp(data: config.DataDir) -> None:
@@ -865,7 +868,7 @@ async def voices_warm(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     pth, idx = data.rvc_model(vid)
     has_ref, has_pth = await aio.run_io(lambda: (ref.is_file(), pth.is_file()))
     if not has_ref:
-        raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
+        raise EngineError("not_found", t("tts.no_recording"))
     check_speech_ready()
     if OMNIVOICE.status() == "missing":
         if (await aio.run_io(reflang.detected, ref))[0] is not None:
@@ -959,10 +962,10 @@ async def _warm(
             },
         )
     except asyncio.CancelledError:
-        ctx.emit("voice.warm", {"id": vid, "ok": False, "message": "The voice was not prepared: it was cancelled."})
+        ctx.emit("voice.warm", {"id": vid, "ok": False, "message": t("tts.warm_cancelled")})
     except Exception as exc:
         log.warning("warm-up of voice %s failed: %s", vid, exc)
-        ctx.emit("voice.warm", {"id": vid, "ok": False, **failure(exc, "The voice could not be prepared.")})
+        ctx.emit("voice.warm", {"id": vid, "ok": False, **failure(exc, t("tts.warm_failed"))})
     finally:
         _WARMING.discard(vid)
         await aio.run_io(shutil.rmtree, warm_dir, ignore_errors=True)
@@ -973,7 +976,7 @@ async def release_gpu(ctx: Context, holder: str | None = None) -> None:
     than ``holder``'s; until :func:`reacquire_gpu` finishes, the models report ``paused`` and ``tts.generate`` answers
     ``not_ready``."""
     if _ACTIVE[0] is not None and _ACTIVE[0] != holder:
-        raise EngineError("busy", busy_message("a generation is running; wait for it or cancel it before training"))
+        raise busy_error(t("busy.before_training"))
     _set_status(ctx, tts="paused", rvc="paused")
     for b in backends.all_backends():
         try:

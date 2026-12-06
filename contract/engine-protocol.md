@@ -62,9 +62,9 @@ Command line helper (no running engine needed, prints the `voices.import` result
 
 | Direction | Shape |
 | --- | --- |
-| app -> engine request | `{"id":"<string>","method":"<name>","params":{...}}` (`params` may be omitted) |
+| app -> engine request | `{"id":"<string>","method":"<name>","params":{...},"client"?:"<name>"}` (`params` may be omitted) |
 | engine -> app success | `{"id":"<same>","result":{...}}` |
-| engine -> app failure | `{"id":"<same>","error":{"code":"<snake_case>","message":"<human text>","detail"?:"<technical text>"}}` |
+| engine -> app failure | `{"id":"<same>","error":{"code":"<snake_case>","message":"<human text>","reason"?:"<word>","detail"?:"<technical text>"}}` |
 | engine -> app event | `{"event":"<name>","job":"<job id or null>","data":{...}}` |
 
 Requests may be sent while others run. Long work (`tts.generate`, `train.start`) answers at once with a `job` id
@@ -111,6 +111,13 @@ card shares the RAM, so an MPS out-of-memory error says "not enough free RAM" to
 
 `message` is one plain sentence for a person, with no exception names, file paths or tool output. Those go in the
 optional `detail` (on errors and on every `*.error` event), which the HTTP API and MCP pass on and the app only logs.
+
+`message` and the other sentences for people (notes, recording tips, reasons, preset titles, setup's step labels) are
+in the language set with [`engine.language`](#enginelanguage), English until then; `detail`, codes and protocol words
+never change. A client that acts on the cause reads `reason`, never the words: `not_ready` with `loading` (a model is
+still loading) or `paused` (a voice trains), and `busy` from the one generation slot with `generation` (a generation
+or Redub job), `book` (a book is being read), `cast` (the speakers of a book are being found) or `design` (Design is
+making a voice). Other errors have no `reason`.
 
 ### Events that are not tied to a request
 
@@ -210,7 +217,9 @@ refuses when the drive has under 34 GB free unless `--force`. `--no-zero-shot-vc
 versions, ~19 GB) is deleted only with `--remove-indextts` or a "y" at the prompt in an interactive terminal; with `--yes`
 setup only prints a hint. Without `--yes` it asks (interactive; the app opens a terminal running plain
 `setup.cmd`/`setup.sh`, so this prompt is what the user sees); with `--yes` it needs `--data-dir` (or
-`MIMVOX_DATA`) and never picks a place silently.
+`MIMVOX_DATA`) and never picks a place silently. The app runs it with `MIMVOX_LANG` set to its language: the step
+labels setup shows in the app come from the engine's texts in that language (see [`engine.language`](#enginelanguage)),
+its log lines stay English.
 
 Moving an existing install, run by the app as a subprocess **after stopping the engine** (it refuses while the engine or
 anything started from the old runtime is running):
@@ -337,6 +346,18 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
 - `components_off`: installed parts the user turned off (`<data>/components.json`, `{"off":[...]}`). They are left
   out of `components`, `translators` and `zero_shot_vc`, and the engine does not use them: no HolosTTS, no Seed-VC,
   no RVC worker, no translator, no music removal. Read at engine start.
+
+### `engine.language`
+`{"language":"<code>"}` -> `{}`: the language of the engine's sentences for this client, one of the app's `en uk ru de
+fr es it ja zh-Hans pt-BR ko hi tr pl id` (a locale such as `uk-UA` counts as `uk`; any other code is English). It
+belongs to the client that sent it: requests that carry the same `client` (none for the app), the jobs they start and
+their events. The engine is one process with one stdin, so clients sharing it tell themselves apart with `client`: the
+HTTP API sends `"client":"api"` with every request, so its clients read English, also in the app's own engine, until
+one of them calls `engine.language`. The app sends it after every `ready` and whenever its language changes; an error
+goes to its log only. The reading texts themselves stay in the language being recorded. The texts are
+`engine/src/mimvox_engine/locales/<code>.json`, one flat object per language (`{name}` placeholders; a count has the
+forms `.one`, `.few`, `.many`, `.other` picked by the same CLDR rules as the app); a text missing in one falls back to
+English.
 
 ### `components.set`
 `{"id":"<optional component>","on":true|false}` -> `{"off":[...],"restart":true}`: turns an installed part on or off
@@ -554,7 +575,7 @@ speaks. Needs 3-40 s of speech after trimming (`bad_request` otherwise; about 10
 
 `media.combine {"paths":["...",...],"remove_music"?,"language"?,"voice_id"?}` -> `{"path","duration_s","files":[{"name",
 "duration_s","truncated","music_removed"}],"skipped":[{"name","path","reason"}],"unused":["name",...],"language",
-"language_set","music_removed","music_files","music_reason","music_device"}`. Joins many audio / video files of one
+"language_set","music_removed","music_files","music_reason","music_reason_code","music_device"}`. Joins many audio / video files of one
 speaker into one mono 16-bit 44.1 kHz WAV under `<data>/tmp/combined/`, cleaned like the media pool below (background music removed when
 `remove_music` says so, DC removed, trimmed, long pauses shortened, loudness normalised, 0.4 s between files, at most 20
 minutes; files past that are `unused`). `remove_music` and the `music_*` fields are as in
@@ -615,12 +636,14 @@ events.
   `voices.media.done {"id","files":<used>,"duration_s":<pool>,"language":null|"<code>","target","applied":bool,
   "reference":{...as in set_reference...}|null,"warming":bool,"preview_path":<the target>|null,"skipped":[{"name","path",
   "reason"}],"unused":["<name>"],"truncated":["<name>"],"message":null|"<text>","elapsed_s","music_removed":bool,
-  "music_files":<files separated>,"music_reason":null|"<text>","music_device":null|"cuda"|"cpu"}` or
+  "music_files":<files separated>,"music_reason":null|"<text>","music_reason_code":null|"<code>","music_device":null|"cuda"|"cpu"}` or
   `voices.media.error {"code","message","skipped"?,"music_*"?}` (`cancelled`; `bad_request` "None of the files has usable
   speech." with `skipped` and the `music_*` fields; `not_found`, `internal`). `music_reason` says why no file was
   separated: `"turned off"`, `"no background sound found under the voice"` (auto), `"no GPU for it (tick Remove
   background music to run it on the CPU)"` (auto), `"Music removal is not installed; install it in Settings > Modules"`,
-  `"music removal failed"` (also set when some files were separated before the worker failed). Each
+  `"music removal failed"` (also set when some files were separated before the worker failed), `"music removal was
+  interrupted"`, in the client's language. `music_reason_code` is the same as a word for programs: `off`,
+  `no_background`, `no_gpu`, `not_installed`, `failed`, `interrupted`. Each
   `meta.json` `media.files[]` entry has `music_removed` and `media.music_removed` counts the separated files. `applied` is false (with a `message`) when a generation started meanwhile
   (pick a clip with `voices.set_reference` later) or no 8-12 s window was found.
 - Errors at start: `bad_request` (`paths` not a non-empty list of strings, more than 500 files, `language` not a speech
@@ -2060,7 +2083,8 @@ mimvox serve [the same arguments]
   `settings.json`): off by default; the first turn-on shows a notice (own or permitted voices only, CC BY-NC weights,
   whoever reaches the address can use the voices and files) to confirm. The app serves the API in-process with its
   own engine, never a second one: every engine message goes to the API's hub first (answers to the API's requests,
-  events to `/events`), then to the UI as before; requests from both share the engine's ids, and each side takes only
+  events to `/events`), then to the UI as before; requests from both share the engine's ids (the API's carry `"client":"api"`, so the engine
+  keeps their language apart from the app's: see [`engine.language`](#enginelanguage)), and each side takes only
   the answers to its own. The hub follows the app's engine (restarts included); `engine.exited` reaches `/events`,
   but the app does not start the engine again by itself (`shutdown` through `/rpc` stops it until **Retry**).
   Address: `127.0.0.1` or the local network (`0.0.0.0`), port 8765 by default. **Require token** asks for it on

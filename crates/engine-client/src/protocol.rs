@@ -32,7 +32,11 @@ mod de {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct EngineError {
     pub code: String,
+    /// In the language set with [`engine_language`]: match on `code` and `reason`, never on this.
     pub message: String,
+    /// A stable word for the cause (`loading`, `generation`, `book`, ...), where a client acts on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// Technical text for programs and the log, never for the screen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -40,7 +44,11 @@ pub struct EngineError {
 
 impl EngineError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
-        Self { code: code.to_string(), message: message.into(), detail: None }
+        Self { code: code.to_string(), message: message.into(), reason: None, detail: None }
+    }
+
+    pub fn reason_is(&self, reason: &str) -> bool {
+        self.reason.as_deref() == Some(reason)
     }
 
     pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
@@ -854,6 +862,11 @@ pub type Request = (&'static str, Value);
 
 pub fn hello() -> Request {
     ("hello", json!({}))
+}
+
+/// The language of the engine's sentences for this client (one of the app's language codes; others mean English).
+pub fn engine_language(code: &str) -> Request {
+    ("engine.language", json!({ "language": code }))
 }
 
 pub fn voices_list() -> Request {
