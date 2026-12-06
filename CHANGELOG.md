@@ -13,6 +13,7 @@
   back on its own screen or with the video button at the size it had, shows again at once (a finished video shows
   its last frame), and keeps even margins at full size.
 * **Train in 15 languages:** the Train screen follows the language picked in the top bar.
+* **Book in 15 languages:** the Book screen follows the language picked in the top bar.
 
 ## 0.9.4
 
