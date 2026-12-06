@@ -348,7 +348,7 @@ async def _warm_up(data: config.DataDir) -> None:
             _WARM_TEXT.get(lang, _WARM_TEXT["en"]),
             lang,
             ref,
-            SynthParams(out_path=warm_dir / "warm_tts.wav", first=True),
+            SynthParams(out_path=warm_dir / "warm_tts.wav", first=True, warm_up=True),
         )
         log.info("speech model warm-up %.1fs", time.time() - t1)
     except EngineError as exc:
@@ -911,7 +911,7 @@ async def _warm(
                     _WARM_TEXT.get(lang, _WARM_TEXT["en"]),
                     speak_lang,
                     ref,
-                    SynthParams(out_path=warm_dir / "in.wav", first=True),
+                    SynthParams(out_path=warm_dir / "in.wav", first=True, warm_up=True),
                 )
                 if worker is not None:  # load the voice's RVC model and index too (about 16 s cold, 1.7 s warm)
                     await worker.convert(src, warm_dir / "out.wav", pth, idx, 1.0)
