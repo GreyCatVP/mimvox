@@ -296,6 +296,7 @@ pub fn active_voice(s: &AppState) -> Option<&VoiceInfo> {
 }
 
 pub fn set_screen(s: &mut AppState, screen: Screen) {
+    let was = s.screen;
     s.screen = if screen != Screen::Onboarding && !s.shell.scripted && super::onboarding::needed(s) {
         Screen::Onboarding
     } else {
@@ -303,6 +304,9 @@ pub fn set_screen(s: &mut AppState, screen: Screen) {
     };
     s.shell.voice_menu_open = false;
     s.shell.language_menu_open = false;
+    if s.screen != was {
+        super::playbar::forget_shown_away(s);
+    }
 }
 
 pub fn stop_audio(s: &mut AppState) {
