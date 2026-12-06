@@ -735,6 +735,11 @@ fn total(n: &Now) -> String {
     if n.live { "…".to_owned() } else { clock(n.len_s.round()) }
 }
 
+/// At the end it reads as the total, which is rounded where the position is not (a 2.99 s take ended at "0:02 / 0:03").
+fn elapsed(n: &Now) -> String {
+    if !n.live && n.pos_s >= n.len_s { total(n) } else { clock(n.pos_s) }
+}
+
 fn speed_label(v: f32) -> String {
     let t = format!("{v:.2}");
     let t = t.trim_end_matches('0').trim_end_matches('.');
@@ -867,7 +872,7 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .on_key(on_key)
         .child(play)
         .child(title)
-        .child(text(clock(n.pos_s)).font(ty::NUM).color(p.text_dim))
+        .child(text(elapsed(n)).font(ty::NUM).color(p.text_dim))
         .child(seek_bar(p, n, native))
         .child(text(total).font(ty::NUM).color(p.text_dim).min_w(24.0))
         .children(video)
@@ -1338,6 +1343,32 @@ mod tests {
             }
             k -= 1;
         }
+    }
+
+    fn track(pos_s: f32, len_s: f32, live: bool) -> Now {
+        Now {
+            path: PathBuf::from("a.wav"),
+            title: String::new(),
+            what: String::new(),
+            source: Source::Speak,
+            status: Status::Ended,
+            pos_s,
+            len_s,
+            live,
+            loaded: None,
+            track: 1,
+            video: None,
+        }
+    }
+
+    #[test]
+    fn an_ended_track_shows_its_total_as_the_time_played() {
+        assert_eq!(
+            (elapsed(&track(2.99, 2.99, false)), total(&track(2.99, 2.99, false))),
+            ("0:03".into(), "0:03".into())
+        );
+        assert_eq!(elapsed(&track(2.5, 2.99, false)), "0:02");
+        assert_eq!(elapsed(&track(2.99, 2.99, true)), "0:02");
     }
 
     fn truth(t: f32, stall: Option<(f32, f32)>) -> f32 {
