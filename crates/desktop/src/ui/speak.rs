@@ -1008,14 +1008,15 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
         .justify_between()
         .gap(10.0)
         .child(
-            col().gap(1.0).child(text(t("speak.quality")).font(ty::LABEL).color(p.text)).child(
+            col().grow(1.0).min_w(0.0).gap(1.0).child(text(t("speak.quality")).font(ty::LABEL).color(p.text)).child(
                 text(if s.speak.quality == Quality::Best {
                     t("speak.quality_best_caption")
                 } else {
                     t("speak.quality_fast_caption")
                 })
                 .font(ty::CAPTION)
-                .color(p.text_faint),
+                .color(p.text_faint)
+                .wrap(),
             ),
         )
         .child(segmented_help(
