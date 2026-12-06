@@ -2,10 +2,10 @@
 does. Linux: while the kernel's pressure stall information says tasks wait for memory and Mimvox's workers grow, the
 largest worker is stopped and reported as out of memory; a systemd scope without swap is the kernel's backstop.
 Windows has no such information, and its low-memory notification fires on ordinary paging (measured on an 8 GB laptop,
-where Chatterbox and Whisper still finished at that point); so the watcher keeps a small canary buffer it touches every
-cycle, and when touching it takes longer than a cycle, Windows is evicting memory in use, which is the computer
-freezing. A Job Object caps the engine and its workers at the commit the other programs leave (under WDDM GPU memory is
-charged to commit too). macOS: while the system's own memory pressure level is "warning" or worse and Mimvox's
+where Chatterbox and Whisper still finished at that point); so the watcher keeps a ring of small buffers, touching one
+per cycle, and when Windows has evicted the one touched a ring ago, it is evicting memory in use, which is the computer
+starting to freeze. A Job Object caps the engine and its workers at the commit the other programs leave (under WDDM GPU
+memory is charged to commit too). macOS: while the system's own memory pressure level is "warning" or worse and Mimvox's
 footprint grows, the worker that grew most is stopped; there is no kernel limit an unprivileged process could set
 instead.
 """
@@ -32,8 +32,10 @@ WATCH_S = 0.2
 # Share of the last second in which some task waited for memory (PSI). Measured on Debian with 13 GB: a normal 5 GB
 # model load peaked at 0.12, a real shortage stayed at 0.7-0.9 while 5.5 GB went to swap.
 STALL_WINDOW_S, STALL_SHARE = 1.0, 0.3
-# Measured on an 8 GB laptop filling its RAM: touching it took 0.002-0.06 s, then 2 s when memory in use was evicted.
-CANARY_BYTES, CANARY_S = 32 * 2**20, WATCH_S
+# Measured on an 8 GB laptop: pages used 2 s before were evicted 5-10 s before the computer stalled, and never while
+# Windows only paged out an idle program; pages used 4 s before were evicted then too.
+RING_S, SLICE_BYTES, EVICTED_SHARE = 2.0, 2**20, 0.5
+PAGE = 4096
 WIN_KILL_CODE = 0xC0000017  # STATUS_NO_MEMORY
 LINUX_OOM_SCORE_ADJ = 500  # raising it needs no privileges
 SCOPED = "MIMVOX_MEMORY_SCOPE"
@@ -49,7 +51,8 @@ _job: dict[str, object] = {"kills": 0}
 _wake = threading.Event()
 _psi: collections.deque[tuple[float, int]] = collections.deque()
 _stopped: set[int] = set()  # stopped by the watcher and not gone yet
-_canary = bytearray()
+_ring: list[int] = []
+_turn = [0]
 
 
 def enter_scope() -> None:
@@ -73,7 +76,7 @@ def setup() -> None:
     try:
         if sys.platform == "win32":
             _setup_windows()
-            _canary.extend(bytes(CANARY_BYTES))
+            _ring.extend(_alloc(SLICE_BYTES) for _ in range(round(RING_S / WATCH_S)))
         elif sys.platform.startswith("linux"):
             _setup_linux()
         elif sys.platform == "darwin":
@@ -166,7 +169,8 @@ def _watch() -> None:
         _stopped.intersection_update(pids)
         if not pids:
             _wake.wait()
-            _canary_s()  # pages of an idle canary may be out; the first touch after a pause measures nothing
+            for addr in _ring:  # pages of an idle ring may be out; a pause is not memory pressure
+                _touch(addr)
             continue
         try:
             sizes = {p: _size(p) for p in pids if p not in _stopped}
@@ -189,18 +193,55 @@ def _watch() -> None:
 
 
 def _short() -> bool:
-    """The operating system's sign that memory runs short: Linux's pressure stall information, or on Windows a canary
-    that takes longer than a watch cycle to touch."""
+    """The operating system's sign that memory runs short: Linux's pressure stall information, or on Windows memory
+    used RING_S ago already evicted."""
     if sys.platform == "win32":
-        return _canary_s() >= CANARY_S
+        return _ring_evicted() >= EVICTED_SHARE
     return _stall() >= STALL_SHARE
 
 
-def _canary_s() -> float:
-    t0 = time.monotonic()
-    for i in range(0, len(_canary), 4096):
-        _canary[i] ^= 1
-    return time.monotonic() - t0
+def _ring_evicted() -> float:
+    """Share of the pages of the slice touched a ring ago that are out of the working set; touches it again."""
+    if not _ring:
+        return 0.0
+    addr = _ring[_turn[0] % len(_ring)]
+    _turn[0] += 1
+    out = _nonresident(addr, SLICE_BYTES)
+    _touch(addr)
+    return out
+
+
+def _alloc(size: int) -> int:
+    ctypes, _, _, _ = _structs()
+    addr = _k32().VirtualAlloc(None, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE)
+    if not addr:
+        raise OSError(ctypes.get_last_error(), "VirtualAlloc failed")
+    _touch(addr, size)
+    return int(addr)
+
+
+def _touch(addr: int, size: int = SLICE_BYTES) -> None:
+    ctypes, _, _, _ = _structs()
+    for off in range(0, size, PAGE):
+        byte = ctypes.c_ubyte.from_address(addr + off)
+        byte.value ^= 1
+
+
+def _nonresident(addr: int, size: int) -> float:
+    ctypes, _, _, _ = _structs()
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("va", ctypes.c_void_p), ("attributes", ctypes.c_size_t)]  # noqa: RUF012
+
+    n = size // PAGE
+    entries = (Entry * n)()
+    for i in range(n):
+        entries[i].va = addr + i * PAGE
+    psapi = ctypes.WinDLL("psapi", use_last_error=True)
+    psapi.QueryWorkingSetEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
+    if not psapi.QueryWorkingSetEx(_k32().GetCurrentProcess(), entries, ctypes.sizeof(entries)):
+        return 0.0
+    return sum(1 for e in entries if not e.attributes & 1) / n
 
 
 def _kill(pid: int) -> None:
@@ -341,6 +382,7 @@ PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 JOB_OBJECT_LIMIT_JOB_MEMORY = 0x200
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 PROCESS_TERMINATE = 0x0001
+MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE = 0x1000, 0x2000, 0x04
 
 
 @functools.cache
@@ -363,6 +405,8 @@ def _k32() -> Any:
     k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     k32.CloseHandle.argtypes = [wintypes.HANDLE]
     k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.VirtualAlloc.restype = ctypes.c_void_p
+    k32.VirtualAlloc.argtypes = [ctypes.c_void_p, ctypes.c_size_t, wintypes.DWORD, wintypes.DWORD]
     return k32
 
 
