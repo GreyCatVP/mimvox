@@ -63,14 +63,14 @@ def test_rvc_models_pass(tmp_path):
 @pytest.mark.parametrize(
     ("make", "message"),
     [
-        (lambda p: (p.write_bytes(b"IwFl" + b"\x00" * 100), str(p))[1], rvcfile.NOT_TORCH),
-        (lambda p: torch_zip(p, MODEL, member="other.pkl"), rvcfile.NOT_TORCH),
-        (lambda p: (p.write_bytes(pickle.dumps(MODEL)), str(p))[1], rvcfile.NOT_TORCH),
+        (lambda p: (p.write_bytes(b"IwFl" + b"\x00" * 100), str(p))[1], rvcfile.not_torch()),
+        (lambda p: torch_zip(p, MODEL, member="other.pkl"), rvcfile.not_torch()),
+        (lambda p: (p.write_bytes(pickle.dumps(MODEL)), str(p))[1], rvcfile.not_torch()),
         (
             lambda p: torch_zip(p, {"model": MODEL["weight"], "optimizer": {}, "iteration": 3, "learning_rate": 1e-4}),
-            rvcfile.CHECKPOINT,
+            rvcfile.checkpoint(),
         ),
-        (lambda p: torch_zip(p, {"state_dict": {"encoder.weight": [0.0]}}), rvcfile.NOT_RVC),
+        (lambda p: torch_zip(p, {"state_dict": {"encoder.weight": [0.0]}}), rvcfile.not_rvc()),
     ],
 )
 def test_other_files_are_named(tmp_path, make, message):

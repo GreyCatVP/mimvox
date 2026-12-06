@@ -9,6 +9,9 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 const EVENT_CAPACITY: usize = 4096;
 /// The engine reads stdin lines of up to 64 MiB and treats a longer one as the end of its input.
 pub const MAX_REQUEST_LINE: usize = 32 << 20;
+/// The engine keeps the API's language apart from the app's, which shares the engine: English until a client of the
+/// API calls `engine.language`.
+const API_CLIENT: &str = "api";
 
 /// One engine event, with the JSON line `/events` sends for it.
 #[derive(Debug)]
@@ -119,7 +122,7 @@ impl Hub {
             rx
         };
         let _abandon = Abandon { hub: self, key };
-        client.request_with_id(key.1, method, params);
+        client.request_as(key.1, Some(API_CLIENT), method, params);
         drop(client);
         rx.await.unwrap_or_else(|_| Err(exited_error()))
     }

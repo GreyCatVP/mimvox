@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+from ..i18n import t
 from ..registry import EngineError, method
 from . import pace, store
 from ._audio import read_audio, write_wav
@@ -209,18 +210,16 @@ def set_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         nums.append(float(v))
     start_s, end_s = nums
     if not store._part_path(vdir, part).is_file():
-        raise EngineError("not_found", f"Recording {part} is not there any more.")
+        raise EngineError("not_found", t("reference.recording_gone", part=part))
     if tts.is_busy():
-        raise EngineError(
-            "busy", tts.busy_message("a generation is running; change the reference clip when it has finished")
-        )
+        raise tts.busy_error(t("busy.change_reference"))
     with store._LOCK:
         meta = store._load_meta(vdir)
         y, sr = read_audio(store._part_path(vdir, part))
         total = len(y) / sr
         start_s, end_s = max(0.0, start_s), min(total, end_s)
         if not SET_MIN_S <= end_s - start_s <= SET_MAX_S:
-            raise EngineError("bad_request", f"The clip must be {SET_MIN_S:g}-{SET_MAX_S:g} s long.")
+            raise EngineError("bad_request", t("reference.clip_length", min=f"{SET_MIN_S:g}", max=f"{SET_MAX_S:g}"))
         an = pace.PartAnalysis(y, sr)
         a, b = int(start_s / pace.HOP_S), min(int(end_s / pace.HOP_S), len(an.fdb))
         m = an.measure(a, b) if an.ok and b > a else {"rate": 0.0, "pauses": 0.0}
@@ -262,18 +261,16 @@ def _set_from_media(ctx: Any, vid: str, vdir: Path, params: dict[str, Any]) -> d
     start_s, end_s = _times(params)
     pool = vdir / store.MEDIA_POOL
     if tts.is_busy():
-        raise EngineError(
-            "busy", tts.busy_message("a generation is running; change the reference clip when it has finished")
-        )
+        raise tts.busy_error(t("busy.change_reference"))
     with store._LOCK:
         meta = store._load_meta(vdir)
         mm = meta.get("media")
         if not isinstance(mm, dict) or not pool.is_file():
-            raise EngineError("not_found", "This voice has no media yet. Add media files first.")
+            raise EngineError("not_found", t("dataset.no_media"))
         total = float(sf.info(pool).duration)
         start_s, end_s = max(0.0, start_s), min(total, end_s)
         if not SET_MIN_S <= end_s - start_s <= SET_MAX_S:
-            raise EngineError("bad_request", f"The clip must be {SET_MIN_S:g}-{SET_MAX_S:g} s long.")
+            raise EngineError("bad_request", t("reference.clip_length", min=f"{SET_MIN_S:g}", max=f"{SET_MAX_S:g}"))
         code = mm.get("language") or None
         clip, sr = store.cut_media(vdir, start_s, end_s)
         an = pace.PartAnalysis(clip, sr)
@@ -308,7 +305,7 @@ def _speech_language(value: Any) -> str:
     if not code or backends.for_language(code) is None:
         raise EngineError(
             "bad_request",
-            "No installed voice model speaks this language. Install one in Settings > Modules.",
+            t("reference.no_model_for_language"),
         )
     return code
 
@@ -338,10 +335,10 @@ def add_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(path, str) or not path:
         raise EngineError("bad_request", "'path' must be an audio file path")
     if tts.is_busy():
-        raise EngineError("busy", tts.busy_message("a generation is running; add the reference when it has finished"))
+        raise tts.busy_error(t("busy.add_reference"))
     y, sr = read_audio(Path(path).absolute())
     if len(y) == 0:
-        raise EngineError("bad_request", "The audio file is empty.")
+        raise EngineError("bad_request", t("dataset.audio_empty"))
     if sr > store.MAX_RATE:
         y, sr = store.resample(y, sr, 44100), 44100
     y = y - float(np.mean(y))
@@ -351,12 +348,10 @@ def add_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if duration < LANG_REF_MIN_S:
         raise EngineError(
             "bad_request",
-            f"The clip has only {duration:.1f} s of speech; record at least {LANG_REF_MIN_S:g} s (about 10 s is best).",
+            t("reference.too_short", seconds=f"{duration:.1f}", min=f"{LANG_REF_MIN_S:g}"),
         )
     if duration > LANG_REF_MAX_S:
-        raise EngineError(
-            "bad_request", f"The clip is {duration:.0f} s long; use at most {LANG_REF_MAX_S:g} s (about 10 s is best)."
-        )
+        raise EngineError("bad_request", t("reference.too_long", seconds=f"{duration:.0f}", max=f"{LANG_REF_MAX_S:g}"))
     write_wav(vdir / f"reference_{code}.wav", store._fade(clip, sr), sr)
     tts.forget_reference()
     return {"language": code, "duration_s": round(duration, 2), "references": language_references(vdir)}
@@ -370,11 +365,9 @@ def remove_reference(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     code = _speech_language(params.get("language"))
     path = vdir / f"reference_{code}.wav"
     if not path.is_file():
-        raise EngineError("not_found", "This voice has no clip for this language.", f"no reference for {code!r}")
+        raise EngineError("not_found", t("reference.no_clip_for_language"), f"no reference for {code!r}")
     if tts.is_busy():
-        raise EngineError(
-            "busy", tts.busy_message("a generation is running; remove the reference when it has finished")
-        )
+        raise tts.busy_error(t("busy.remove_reference"))
     path.unlink()
     sidecar = vdir / f"reference_{code}.omnivoice.json"
     if sidecar.is_file():

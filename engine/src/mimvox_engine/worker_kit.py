@@ -20,10 +20,11 @@ class Cancelled(Exception):
 class OpError(Exception):
     """``permanent``: trying again later cannot help (a computer with too little RAM in all)."""
 
-    def __init__(self, code, message, permanent=False):
+    def __init__(self, code, message, permanent=False, reason=None):
         super().__init__(message)
         self.code = code
         self.permanent = permanent
+        self.reason = reason
 
 
 # On Windows the NVIDIA "CUDA sysmem fallback" (default since driver 536.40) moves an allocation that does not fit
@@ -335,17 +336,20 @@ class Worker:
                     "code": exc.code,
                     "error": str(exc),
                     **({"permanent": True} if exc.permanent else {}),
+                    **({"reason": exc.reason} if exc.reason else {}),
                 }
             )
         except MemoryError:
             gpu_cleanup()
             self.log(f"op {req.get('op')} ran out of RAM: {traceback.format_exc()}")
-            self.send({"id": rid, "ok": False, "code": "no_memory", "error": NO_RAM})
+            self.send({"id": rid, "ok": False, "code": "no_memory", "error": NO_RAM, "reason": "no_ram"})
         except BaseException as exc:
             if is_vram_error(exc):
                 gpu_cleanup()
                 self.log(f"op {req.get('op')} ran out of GPU memory: {exc}")
-                self.send({"id": rid, "ok": False, "code": "no_vram", "error": vram_message(exc)})
+                said = vram_message(exc)
+                reason = "no_commit" if said is NO_COMMIT else "no_vram"
+                self.send({"id": rid, "ok": False, "code": "no_vram", "error": said, "reason": reason})
                 return
             self.log(f"op {req.get('op')} failed: {traceback.format_exc()}")
             self.send({"id": rid, "ok": False, "code": "internal", "error": f"{type(exc).__name__}: {exc}"})

@@ -7,8 +7,10 @@ import argparse
 import contextlib
 import email.utils
 import errno
+import functools
 import hashlib
 import http.client
+import importlib.util
 import io
 import json
 import os
@@ -30,6 +32,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 
 APP_DIR_NAME = "mimvox"
 
@@ -3204,7 +3207,20 @@ def remove_components(setup: Setup, value: str) -> int:
         "cast": "Character voices",
         **{name: f"{spec['label']} voice cloning" for name, spec in CLONE_MODELS.items()},
     }
-    plan = [(f"remove_{c}", f"Removing {labels[c].lower()}") for c in items] + [("runtime_toml", "Finishing")]
+    removing = {
+        "training": t("setup.step.remove_training"),
+        "omnivoice": t("setup.step.remove_omnivoice"),
+        "translation": t("setup.step.remove_translation"),
+        "better_translation": t("setup.step.remove_better_translation"),
+        "native_accent": t("setup.step.remove_native_accent"),
+        "music_removal": t("setup.step.remove_music_removal"),
+        "ukrainian": t("setup.step.remove_ukrainian"),
+        "cast": t("setup.step.remove_cast"),
+    }
+    plan = [
+        (f"remove_{c}", removing.get(c) or t("setup.step.remove_clone", model=CLONE_MODELS[c]["label"].lower()))
+        for c in items
+    ] + [("runtime_toml", t("setup.step.runtime_toml"))]
     event(event="plan", steps=[{"id": i, "label": label} for i, label in plan])
     failed: list[str] = []
     for component in items:
@@ -3235,6 +3251,22 @@ def remove_components(setup: Setup, value: str) -> int:
         event(event="step", id="runtime_toml", state="fail", message=str(error))
     event(event="done", ok=not failed, **({"failed": failed} if failed else {}))
     return 1 if failed else 0
+
+
+@functools.cache
+def _texts() -> ModuleType:
+    """The engine's texts (its ``i18n.py``, standard library only) in the app's language, ``MIMVOX_LANG``."""
+    path = Path(__file__).resolve().parents[2] / "engine" / "src" / "mimvox_engine" / "i18n.py"
+    spec = importlib.util.spec_from_file_location("mimvox_i18n", path)
+    texts = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(texts)  # type: ignore[union-attr]
+    texts.set_language(os.environ.get("MIMVOX_LANG"))
+    return texts
+
+
+def t(key: str, **values: object) -> str:
+    """A step label in the app's language."""
+    return _texts().t(key, **values)
 
 
 def build_setup(args: argparse.Namespace) -> Setup:
@@ -3367,47 +3399,48 @@ def main(argv: Sequence[str] | None = None) -> int:
     better = models and has("better_translation")
     zero_shot = has("native_accent")
     training = has("training")
-    plan = [("toolchain", "System tools")]
+    plan = [("toolchain", "System tools", t("setup.step.toolchain"))]
     if training:
-        plan.append(("applio_source", "Voice training: source"))
-    plan.append(("engine_env", "Speech engine"))
+        plan.append(("applio_source", "Voice training: source", t("setup.step.applio_source")))
+    plan.append(("engine_env", "Speech engine", t("setup.step.engine_env")))
     if models:
         if has("omnivoice"):
-            plan.append(("omnivoice", "OmniVoice: model"))
-        plan.append(("whisper", "Speech recognition (Whisper)"))
+            plan.append(("omnivoice", "OmniVoice: model", t("setup.step.omnivoice")))
+        plan.append(("whisper", "Speech recognition (Whisper)", t("setup.step.whisper")))
         if has("translation"):
-            plan.append(("speech_models", "Translation model"))
+            plan.append(("speech_models", "Translation model", t("setup.step.speech_models")))
         if better:
-            plan.append(("better_translation", "Better translation model"))
+            plan.append(("better_translation", "Better translation model", t("setup.step.better_translation")))
         if has("music_removal"):
-            plan.append(("separation", "Music removal model"))
+            plan.append(("separation", "Music removal model", t("setup.step.separation")))
     if has("cast"):
-        plan.append(("cast_runtime", "Character voices: runtime"))
+        plan.append(("cast_runtime", "Character voices: runtime", t("setup.step.cast_runtime")))
         if models:
-            plan.append(("cast_model", "Character voices: model"))
+            plan.append(("cast_model", "Character voices: model", t("setup.step.cast_model")))
     if zero_shot:
-        plan.append(("zero_shot_vc", "Native accent converter"))
+        plan.append(("zero_shot_vc", "Native accent converter", t("setup.step.zero_shot_vc")))
     ukrainian = has("ukrainian")
     if ukrainian:
-        plan.append(("holos_env", "Ukrainian speech: environment"))
+        plan.append(("holos_env", "Ukrainian speech: environment", t("setup.step.holos_env")))
         if models:
-            plan.append(("holos_models", "Ukrainian speech: models"))
+            plan.append(("holos_models", "Ukrainian speech: models", t("setup.step.holos_models")))
     clones = [name for name in CLONE_MODELS if has(name)]
     for name in clones:
-        plan.append((f"{name}_env", f"{CLONE_MODELS[name]['label']}: environment"))
+        model = CLONE_MODELS[name]["label"]
+        plan.append((f"{name}_env", f"{model}: environment", t("setup.step.clone_env", model=model)))
         if models:
-            plan.append((f"{name}_models", f"{CLONE_MODELS[name]['label']}: model"))
+            plan.append((f"{name}_models", f"{model}: model", t("setup.step.clone_models", model=model)))
     if training:
-        plan.append(("applio_env", "Voice training: environment"))
+        plan.append(("applio_env", "Voice training: environment", t("setup.step.applio_env")))
         if models:
-            plan.append(("applio_models", "Voice training: models"))
-    plan.append(("runtime_toml", "Finishing"))
-    labels = dict(plan)
+            plan.append(("applio_models", "Voice training: models", t("setup.step.applio_models")))
+    plan.append(("runtime_toml", "Finishing", t("setup.step.runtime_toml")))
+    labels = {i: english for i, english, _shown in plan}
     event(
         event="plan",
         steps=[
-            {"id": i, "label": label, "gb": 0.0 if setup.step_present(i) else round(setup.step_gb(i), 2)}
-            for i, label in plan
+            {"id": i, "label": shown, "gb": 0.0 if setup.step_present(i) else round(setup.step_gb(i), 2)}
+            for i, _english, shown in plan
         ],
     )
 

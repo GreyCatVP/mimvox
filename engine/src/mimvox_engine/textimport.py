@@ -27,6 +27,7 @@ from xml.etree import ElementTree as ET
 from . import autoparts, config
 from .dataset import lang
 from .dataset.text import WPM, count_units, count_words, est_seconds
+from .i18n import t, tn
 from .registry import EngineError, method
 
 log = logging.getLogger("mimvox.textimport")
@@ -783,7 +784,7 @@ def _plain_text_book(text: str) -> _Book:
     if not heads:
         book.chapters = [_Ch("", _lines_to_paras(lines, wrapped, width, indent_breaks))]
         if count_words(text) > 5000:
-            book.warnings.append("No chapter headings were found, so the text is one chapter.")
+            book.warnings.append(t("textimport.warn.no_headings"))
         return book
     book.preamble = _lines_to_paras(lines[: heads[0][0]], wrapped, width, indent_breaks)
     first = next((x.strip() for x in book.preamble if x.strip()), "")
@@ -1132,9 +1133,7 @@ def _xml(data: bytes) -> ET.Element:
 def _read_member(zf: zipfile.ZipFile, name: str) -> bytes:
     info = zf.getinfo(name)
     if info.file_size > MAX_MEMBER:
-        raise EngineError(
-            "bad_request", f"The file is too large to read (it unpacks to {info.file_size // (1024 * 1024)} MB).", name
-        )
+        raise EngineError("bad_request", t("textimport.unpacks_too_large", mb=info.file_size // (1024 * 1024)), name)
     return zf.read(info)
 
 
@@ -1389,18 +1388,14 @@ def _epub_book(path: str) -> _Book:
         if enc:
             refs = [_attr(c, "URI") for c in _all(_xml(enc), "CipherReference")]
             if any(re.search(r"\.(x?html?|xml)$", r, re.IGNORECASE) for r in refs):
-                raise EngineError(
-                    "bad_request",
-                    "This EPUB is protected by DRM (its text is encrypted). Mimvox can "
-                    "only read EPUB files without DRM.",
-                )
+                raise EngineError("bad_request", t("textimport.epub_drm"))
         container = get("META-INF/container.xml")
         rootfile = next((r.get("full-path", "") for r in _all(_xml(container), "rootfile")), "") if container else ""
         if not rootfile:
             rootfile = next((n for n in zf.namelist() if n.lower().endswith(".opf")), "")
         opf_data = get(rootfile) if rootfile else None
         if not opf_data:
-            raise EngineError("bad_request", "This EPUB is damaged.")
+            raise EngineError("bad_request", t("textimport.epub_damaged"))
         opf = _xml(opf_data)
         base = posixpath.dirname(rootfile)
         book.title = _text_of(_find(opf, "metadata", "title"))
@@ -1450,7 +1445,7 @@ def _epub_book(path: str) -> _Book:
         for doc in spine:
             data = get(doc)
             if data is None:
-                book.warnings.append(f"A part of the book is missing from the EPUB ({posixpath.basename(doc)}).")
+                book.warnings.append(t("textimport.warn.epub_part_missing", file=posixpath.basename(doc)))
                 continue
             p = _html_blocks(_decode(data, _markup_charset(data))[0])
             start[doc] = len(blocks)
@@ -1489,10 +1484,7 @@ def _epub_book(path: str) -> _Book:
         book.title = book.title or title
         book.chapters, book.preamble = chapters, preamble
         if len(chapters) < 2 and toc:
-            book.warnings.append(
-                "The table of contents of this EPUB could not be matched to its text, so chapters "
-                "come from its headings."
-            )
+            book.warnings.append(t("textimport.warn.epub_toc_unmatched"))
         return book
     book.preamble = [t for _, _, t in blocks[: cuts[0][0]]]
     for k, (p, title, part) in enumerate(cuts):
@@ -1509,7 +1501,7 @@ def _docx_book(path: str) -> _Book:
     with zipfile.ZipFile(path) as zf:
         names = _zip_names(zf)
         if "word/document.xml" not in names:
-            raise EngineError("bad_request", "This is not a Word document.")
+            raise EngineError("bad_request", t("textimport.not_docx"))
         doc = _xml(_read_member(zf, names["word/document.xml"]))
         styles: dict[str, tuple[str, int | None, str]] = {}
         if "word/styles.xml" in names:
@@ -1640,7 +1632,7 @@ def _odt_book(path: str) -> _Book:
     with zipfile.ZipFile(path) as zf:
         names = _zip_names(zf)
         if "content.xml" not in names:
-            raise EngineError("bad_request", "This is not an OpenDocument text file.")
+            raise EngineError("bad_request", t("textimport.not_odt"))
         content = _xml(_read_member(zf, names["content.xml"]))
         if "meta.xml" in names:
             meta_xml = _xml(_read_member(zf, names["meta.xml"]))
@@ -1759,7 +1751,7 @@ def _fb2_book(path: str) -> _Book:
         with zipfile.ZipFile(path) as zf:
             member = next((n for n in zf.namelist() if n.lower().endswith(".fb2")), None)
             if not member:
-                raise EngineError("bad_request", "This ZIP file does not contain an .fb2 book.")
+                raise EngineError("bad_request", t("textimport.zip_no_fb2"))
             data = _read_member(zf, member)
     else:
         data = Path(path).read_bytes()
@@ -1919,7 +1911,7 @@ class _RtfState:
 
 def _rtf_book(data: bytes) -> _Book:
     if not data.lstrip().startswith(b"{\\rtf"):
-        raise EngineError("bad_request", "This is not an RTF file.")
+        raise EngineError("bad_request", t("textimport.not_rtf"))
     src = data.decode("latin-1")
     book = _Book()
     default_cp = "cp1252"
@@ -2156,16 +2148,12 @@ def _pdf_book(path: str) -> _Book:
     except ImportError as e:
         raise EngineError(
             "not_ready",
-            "PDF files cannot be read here: a part of Mimvox is missing. Reinstall Mimvox to add it.",
+            t("textimport.pdf_missing_part"),
             "the pypdf package is not installed in the engine environment",
         ) from e
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     book = _Book()
-    aes = EngineError(
-        "bad_request",
-        "This PDF is encrypted with AES, which Mimvox cannot open. Print it to a new PDF "
-        "or save it in another format, then import that.",
-    )
+    aes = EngineError("bad_request", t("textimport.pdf_aes"))
     try:
         reader = PdfReader(path, strict=False)  # opens a PDF with an empty user password by itself
         ok = 1
@@ -2179,14 +2167,10 @@ def _pdf_book(path: str) -> _Book:
     except DependencyError as e:  # AES needs the optional `cryptography` package
         raise aes from e
     if reader.is_encrypted and not ok:
-        raise EngineError(
-            "bad_request",
-            "This PDF is password-protected. Remove the password (for example by "
-            "printing it to a new PDF) and import it again.",
-        )
+        raise EngineError("bad_request", t("textimport.pdf_password"))
     n_pages = len(reader.pages)
     if n_pages == 0:
-        raise EngineError("bad_request", "This PDF has no pages.")
+        raise EngineError("bad_request", t("textimport.pdf_no_pages"))
     pages: list[list[str]] = []
     failed = 0
     for page in reader.pages:
@@ -2200,17 +2184,11 @@ def _pdf_book(path: str) -> _Book:
     chars = [sum(len(s.replace(" ", "")) for s in p) for p in pages]
     textless = sum(1 for c in chars if c < 40)
     if sum(chars) < 15 * n_pages or textless == n_pages:
-        raise EngineError(
-            "bad_request",
-            "This PDF has no text layer (it is a scanned image). Mimvox cannot read "
-            "scanned PDFs; run it through OCR first or use another format.",
-        )
+        raise EngineError("bad_request", t("textimport.pdf_no_text"))
     if failed:
-        book.warnings.append(f"{failed} page(s) of the PDF could not be read and were skipped.")
+        book.warnings.append(tn("textimport.warn.pdf_pages_failed", failed))
     if n_pages >= 4 and textless >= max(2, n_pages // 10):
-        book.warnings.append(
-            f"{textless} of {n_pages} pages have no text layer (scanned images or pictures) and were skipped."
-        )
+        book.warnings.append(tn("textimport.warn.pdf_pages_textless", textless, total=n_pages))
     # running headers/footers: first/last two lines of a page repeated (numbers ignored) on many pages
     if n_pages >= 4:
         seen: dict[str, int] = {}
@@ -2273,11 +2251,11 @@ def _pdf_book(path: str) -> _Book:
     # (first line, title, is_part, heading lines to skip)
     cuts: list[tuple[int, str, bool, int]] = []
     for depth in sorted({d for d, _, _ in entries}):
-        level = [(t, pg) for d, t, pg in entries if d == depth]
+        level = [(head, pg) for d, head, pg in entries if d == depth]
         if len({pg for _, pg in level}) >= 2:
-            for t, pg in level:
+            for head, pg in level:
                 at, skip = (page_start[pg] if pg < len(page_start) else total), 0
-                tk = f" {_key(t)} "
+                tk = f" {_key(head)} "
                 lines = pages[pg] if pg < len(pages) else []
                 for i, s in enumerate(lines[:12]):
                     sk = _key(s)
@@ -2292,7 +2270,7 @@ def _pdf_book(path: str) -> _Book:
                         ):
                             skip += 1
                         break
-                cuts.append((at, t, False, skip))
+                cuts.append((at, head, False, skip))
             break
     if len({c[0] for c in cuts}) < 2:
         cuts = []
@@ -2317,7 +2295,7 @@ def _pdf_book(path: str) -> _Book:
     if not cuts:
         book.chapters = [_Ch("", paras(flat))]
         if count_words(" ".join(flat[:20000])) > 5000:
-            book.warnings.append("No bookmarks or chapter headings were found, so the text is one chapter.")
+            book.warnings.append(t("textimport.warn.no_bookmarks"))
     else:
         book.preamble = paras(flat[: cuts[0][0]])
         for k, (at, title, part, skip) in enumerate(cuts):
@@ -2390,22 +2368,40 @@ def _format_of(path: str) -> str:
     return Path(low).suffix
 
 
-def _bad_file(label: str, what: str, detail: str | None = None) -> EngineError:
-    return EngineError("bad_request", f"This {label} file could not be read: {what}.", detail)
+def _format_label(ext: str) -> str:
+    said = {
+        ".txt": t("textimport.format.plain_text"),
+        ".docx": t("textimport.format.word"),
+        ".odt": t("textimport.format.odt"),
+        ".rtf": t("textimport.format.rtf"),
+        ".fb2.zip": t("textimport.format.fb2_zip"),
+        ".srt": t("textimport.format.srt"),
+        ".vtt": t("textimport.format.vtt"),
+    }
+    return said.get(ext) or SUPPORTED[ext]
+
+
+def _bad_file(message: str, detail: str | None = None) -> EngineError:
+    return EngineError("bad_request", message, detail)
 
 
 def extract(path: str) -> dict[str, Any]:
     ext = _format_of(path)
     if ext not in SUPPORTED:
-        kind = f"{ext} files" if ext else "files without an extension"
-        raise EngineError("bad_request", f"Mimvox cannot read {kind}. It reads {', '.join(SUPPORTED)}.")
-    fmt, label = _FORMAT[ext], SUPPORTED[ext]
+        formats = ", ".join(SUPPORTED)
+        raise EngineError(
+            "bad_request",
+            t("textimport.unsupported", ext=ext, formats=formats)
+            if ext
+            else t("textimport.unsupported_no_ext", formats=formats),
+        )
+    fmt, label = _FORMAT[ext], _format_label(ext)
     file = Path(path)
     stem = file.name[: -len(ext)] if ext else file.name
     fallback = _clean(stem.replace("_", " ")) or "Untitled"
     try:
         if file.stat().st_size > MAX_BYTES:
-            raise EngineError("bad_request", f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.")
+            raise EngineError("bad_request", t("textimport.too_large", mb=MAX_BYTES // (1024 * 1024)))
         if fmt in ("txt", "md", "html", "srt", "vtt", "rtf"):
             data = file.read_bytes()
             if fmt == "rtf":
@@ -2433,22 +2429,20 @@ def extract(path: str) -> dict[str, Any]:
     except EngineError:
         raise
     except zipfile.BadZipFile as e:
-        raise _bad_file(label, "it is damaged or not really this format") from e
+        raise _bad_file(t("textimport.bad_file.wrong_format", format=label)) from e
     except ET.ParseError as e:
-        raise _bad_file(label, "it is damaged", str(e)) from e
+        raise _bad_file(t("textimport.bad_file.damaged", format=label), str(e)) from e
     except (MemoryError, RecursionError) as e:
-        raise _bad_file(label, "it is too large or too deeply nested") from e
+        raise _bad_file(t("textimport.bad_file.too_nested", format=label)) from e
     except OSError as e:
         log.warning("text.import cannot open %s: %s", path, e)
-        raise EngineError(
-            "bad_request", "The file could not be opened. Check that it is still there and try again.", str(e)
-        ) from e
+        raise EngineError("bad_request", t("textimport.cannot_open"), str(e)) from e
     except Exception as e:
         log.warning("text.import failed for %s", path, exc_info=True)
-        raise _bad_file(label, "it is damaged or in a form Mimvox does not know", f"{type(e).__name__}: {e}") from e
+        raise _bad_file(t("textimport.bad_file.unknown_form", format=label), f"{type(e).__name__}: {e}") from e
     title, chapters = _finish(book, fallback)
     if not chapters:
-        raise EngineError("bad_request", "No readable text was found in this file.")
+        raise EngineError("bad_request", t("textimport.no_text"))
     return {
         "format": fmt,
         "format_label": label,
@@ -2498,9 +2492,9 @@ def text_import(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     if not given.is_absolute():
         raise EngineError("bad_request", "'path' must be an absolute path")
     if not given.exists():
-        raise EngineError("bad_request", "The file is not there any more. Choose it again.", f"not found: {path}")
+        raise EngineError("bad_request", t("textimport.file_gone"), f"not found: {path}")
     if given.is_dir():
-        raise EngineError("bad_request", "This is a folder; choose a text file.")
+        raise EngineError("bad_request", t("textimport.is_folder"))
     raw = params.get("language")
     detected = raw is None or (isinstance(raw, str) and raw.strip().lower() in ("", "auto"))
     code: str | None = None

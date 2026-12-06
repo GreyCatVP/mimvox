@@ -43,6 +43,7 @@ from . import (
 )
 from . import audio_util as au
 from .backends import SynthParams
+from .i18n import t
 from .registry import Context, EngineError, failure, method
 from .workerproc import WorkerDied
 
@@ -55,8 +56,6 @@ ENCODE_QUALITY = "standard"
 M4B_BITRATE = "96k"
 MAX_CHARS = 20_000_000
 WAV_LIMIT = 0xFFFFFFFF - 1024  # a RIFF WAV cannot pass 4 GB: RF64 above that
-HOLDER = "a book is being read; pause it (Speak, Book) to use speech, Redub or training"
-CAST_HOLDER = "the speakers of a book are being found; wait for it or cancel it"
 ROLES = ("men", "women")
 CAST_LIST = 30
 EMPTY_S = 0.05  # OmniVoice now and then gives no audio for a two-word piece such as "he said."
@@ -115,7 +114,7 @@ def _load(data: config.DataDir, book_id: str) -> tuple[dict[str, Any], dict[str,
     d = book_dir(data, book_id)
     book = _read_json(d / "book.json")
     if book is None:
-        raise EngineError("not_found", "This book is not there any more.", f"book {book_id!r} does not exist")
+        raise EngineError("not_found", t("book.not_found"), f"book {book_id!r} does not exist")
     state = _read_json(d / "state.json") or _new_state(book)
     n = len(book.get("chapters") or [])
     chs = state.setdefault("chapters", [])
@@ -202,7 +201,7 @@ def _heading_token(token: str) -> str:
 
 def _heading_key(s: str) -> str:
     """Case, punctuation, compatibility forms (Ⅻ, ｉ) and how a number is written (1, I, Ⅰ) do not count."""
-    return " ".join(_heading_token(t) for t in re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", s).casefold()))
+    return " ".join(_heading_token(w) for w in re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", s).casefold()))
 
 
 def heading_in_text(title: str, text: str) -> bool:
@@ -409,11 +408,11 @@ async def _voice(ctx: Context, data: config.DataDir, st: dict[str, Any], voice_i
     pth, idx = data.rvc_model(voice_id)
     has_ref, has_pth = await aio.run_io(lambda: (ref.is_file(), pth.is_file()))
     if not has_ref:
-        raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
+        raise EngineError("not_found", t("book.no_recording"))
     use_rvc = has_pth and voice_match > 0
     worker = rvc.get(ctx.runtime) if use_rvc else None
     if use_rvc and (worker is None or tts.models_status()["rvc"] != "ready"):
-        raise EngineError("not_ready", "The trained voice is still loading. Try again in a moment.")
+        raise EngineError("not_ready", t("book.trained_voice_loading"), reason="loading")
     requested = st.get("accent") or "own"
     zs_worker = await aio.run_io(zsvc.get, ctx.runtime, data.root) if requested == "native-us" else None
     choice = accent.choose(
@@ -459,11 +458,9 @@ def _clean_chapters(raw: Any) -> list[dict[str, Any]]:
             row["number"] = c["number"]
         out.append(row)
     if not out:
-        raise EngineError("bad_request", "There is nothing to read: every chapter is empty.")
+        raise EngineError("bad_request", t("book.nothing_to_read"))
     if total > MAX_CHARS:
-        raise EngineError(
-            "bad_request", f"The book is too long: it has {total:,} characters, and at most {MAX_CHARS:,} can be read."
-        )
+        raise EngineError("bad_request", t("book.too_long", total=f"{total:,}", limit=f"{MAX_CHARS:,}"))
     return out
 
 
@@ -578,7 +575,7 @@ async def book_start(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(ref, str) or not ref.strip():
         raise EngineError("bad_request", "'ref' must be a non-empty string")
     if ref in _STARTING:
-        raise EngineError("busy", "This book is being started.")
+        raise EngineError("busy", t("book.being_started"))
     _STARTING.add(ref)
     try:
         bid = await aio.run_io(find_ref, data, ref)
@@ -610,11 +607,11 @@ async def _start_new(ctx: Context, data: config.DataDir, params: dict[str, Any],
     chapters = _clean_chapters(params.get("chapters"))
     title = re.sub(r"\s+", " ", str(params.get("title") or "")).strip() or "Book"
     if settings["cast"] and not cast.installed(data.root):
-        raise EngineError("not_ready", "Character voices are not installed. Install them in Settings > Modules.")
+        raise EngineError("not_ready", t("cast.not_installed"))
     vs = await _voices(ctx, data, settings)
     v = vs["narrator"]
     if tts.is_busy():
-        raise EngineError("busy", tts.busy_message("another generation is running"))
+        raise tts.busy_error(t("busy.another_generation"))
     settings["output_format"] = v.out_fmt
     source = params.get("source") if isinstance(params.get("source"), str) else None
     fmt = params.get("format") if isinstance(params.get("format"), str) else None
@@ -665,17 +662,17 @@ async def book_cast(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if found is not None:
         return {"key": key, "job": None, **_cast_summary(found)}
     if not cast.installed(data.root):
-        raise EngineError("not_ready", "Character voices are not installed. Install them in Settings > Modules.")
+        raise EngineError("not_ready", t("cast.not_installed"))
     book = {"settings": {"language": lang, "cast": mode}}
     if again:
-        todo = [t for t in texts if any(cast.has_speech(p) for p in cast.paragraphs(t))]
+        todo = [tx for tx in texts if any(cast.has_speech(p) for p in cast.paragraphs(tx))]
     else:
         todo = await aio.run_io(_unsearched, data, texts, lang, mode)
     job = tts.start_exclusive(
         ctx,
         lambda j: _cast_job(ctx, j, data, texts, todo, book, key, again),
-        "another generation is running",
-        CAST_HOLDER,
+        t("busy.another_generation"),
+        "cast",
     )
     _CASTING[0] = job
     return {"key": key, "job": job}
@@ -704,9 +701,9 @@ async def _cast_job(
         found = await _search(ctx, data, texts, todo, book, progress, job, again=again)
         end("book.cast_done", _cast_summary(found))
     except asyncio.CancelledError:
-        end("book.cast_error", {"code": "cancelled", "message": "Finding the speakers was cancelled."})
+        end("book.cast_error", {"code": "cancelled", "message": t("cast.cancelled")})
     except Exception as exc:
-        end("book.cast_error", failure(exc, "Finding the speakers failed because of an error."))
+        end("book.cast_error", failure(exc, t("cast.failed_error")))
     finally:
         _CASTING[0] = None
         tts.release_job(job)
@@ -724,8 +721,8 @@ async def book_cast_status(ctx: Context, params: dict[str, Any]) -> dict[str, An
     mode = _cast_mode(params)
     texts = [str(c.get("text") or "").strip() if isinstance(c, dict) else "" for c in raw]
     index = await aio.run_io(_load_index, data, lang, mode)
-    speech = [any(cast.has_speech(p) for p in cast.paragraphs(t)) for t in texts]
-    return {"searched": [_chapter_cast(index, t) is not None for t in texts], "speech": speech}
+    speech = [any(cast.has_speech(p) for p in cast.paragraphs(tx)) for tx in texts]
+    return {"searched": [_chapter_cast(index, tx) is not None for tx in texts], "speech": speech}
 
 
 @method("book.cast_cancel")
@@ -762,7 +759,7 @@ async def _overrides(data: config.DataDir, params: dict[str, Any]) -> dict[str, 
         if vid:
             await aio.run_io(voices.read_meta, data, vid)
             if not await aio.run_io(data.reference(vid).is_file):
-                raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
+                raise EngineError("not_found", t("book.no_recording"))
     return out
 
 
@@ -792,12 +789,12 @@ async def book_add(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     data = config.data_dir(ctx)
     bid = str(params.get("id") or "")
     if bid in _RUNNING or bid in _REREADING:
-        raise EngineError("busy", "This book is being read. Pause it first.")
+        raise EngineError("busy", t("book.reading_pause_first"))
     chapters = _clean_chapters(params.get("chapters"))
     overrides = await _overrides(data, params)
     added = await aio.run_io(_add_chapters, data, bid, chapters, overrides)
     if not added:
-        raise EngineError("bad_request", "These chapters are in the book already.")
+        raise EngineError("bad_request", t("book.chapters_already_in"))
     book, state = await aio.run_io(_load, data, bid)
     return {**summary(data, book, state), "settings": book.get("settings"), "chapter_list": _chapter_rows(book, state)}
 
@@ -820,9 +817,9 @@ async def book_resume(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     bid = str(params.get("id") or "")
     book, state = await aio.run_io(_load, data, bid)
     if bid in _RUNNING:
-        raise EngineError("busy", "This book is being read already.")
+        raise EngineError("busy", t("book.reading_already"))
     if state.get("status") == "done":
-        raise EngineError("bad_request", "This book is finished.")
+        raise EngineError("bad_request", t("book.finished"))
     overrides = await _overrides(data, params)
     if overrides:
         book = await aio.run_io(_set_settings, data, bid, overrides)
@@ -843,10 +840,10 @@ async def _resume(ctx: Context, data: config.DataDir, bid: str, book: dict[str, 
 def _start(ctx: Context, data: config.DataDir, bid: str, vs: dict[str, _Voice]) -> str:
     """Loop thread, with no await since the busy checks."""
     if bid in _RUNNING:
-        raise EngineError("busy", "This book is being read already.")
+        raise EngineError("busy", t("book.reading_already"))
     if bid in _REREADING:
-        raise EngineError("busy", "This book is being read again.")
-    job = tts.start_exclusive(ctx, lambda j: _run(ctx, j, data, bid, vs), "another generation is running", HOLDER)
+        raise EngineError("busy", t("book.reading_again"))
+    job = tts.start_exclusive(ctx, lambda j: _run(ctx, j, data, bid, vs), t("busy.another_generation"), "book")
     _RUNNING[bid] = job
     _STOP.pop(bid, None)
     return job
@@ -857,7 +854,7 @@ async def book_pause(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     bid = str(params.get("id") or "")
     job = _RUNNING.get(bid)
     if job is None:
-        raise EngineError("bad_request", "This book is not being read.")
+        raise EngineError("bad_request", t("book.not_reading"))
     _STOP[bid] = "pause"
     ctx.cancel(job)
     return {}
@@ -931,9 +928,9 @@ async def book_delete(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     bid = str(params.get("id") or "")
     d = book_dir(data, bid)
     if bid in _RUNNING:
-        raise EngineError("busy", "This book is being read. Pause or cancel it first.")
+        raise EngineError("busy", t("book.reading_pause_or_cancel"))
     if not await aio.run_io(d.is_dir):
-        raise EngineError("not_found", "This book is not there any more.", f"book {bid!r} does not exist")
+        raise EngineError("not_found", t("book.not_found"), f"book {bid!r} does not exist")
     await aio.run_io(shutil.rmtree, d, ignore_errors=True)
     return {}
 
@@ -943,9 +940,9 @@ async def book_reread(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     data = config.data_dir(ctx)
     bid = str(params.get("id") or "")
     if bid in _RUNNING:
-        raise EngineError("busy", "This book is being read. Pause it first.")
+        raise EngineError("busy", t("book.reading_pause_first"))
     if bid in _REREADING:
-        raise EngineError("busy", "This book is being read again.")
+        raise EngineError("busy", t("book.reading_again"))
     _REREADING.add(bid)
     try:
         return await _reread_checked(data, bid, params)
@@ -1019,7 +1016,7 @@ async def book_play(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     _book, state = await aio.run_io(_load, data, bid)
     chs = state.get("chapters") or []
     if not 0 <= k < len(chs) or chs[k].get("status") != "done" or not chs[k].get("path"):
-        raise EngineError("not_found", "This chapter is not finished yet.")
+        raise EngineError("not_found", t("book.chapter_not_finished"))
     path = str(chs[k]["path"])
     return {"path": path, "path_play": await aio.run_io(_playable, data, bid, k, path)}
 
@@ -1027,7 +1024,7 @@ async def book_play(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
 def _playable(data: config.DataDir, bid: str, k: int, path: str | Path) -> Path:
     path = Path(path)
     if not path.is_file():
-        raise EngineError("not_found", "The audio of this chapter is not there any more.")
+        raise EngineError("not_found", t("book.chapter_audio_gone"))
     if path.name.lower().endswith(".wav"):
         return path
     dst = data.tmp / media.PLAY_DIR / f"book-{bid}-{k + 1:03d}.wav"
@@ -1333,15 +1330,21 @@ def _make_m4b(
     work = _work(data, bid)
     work.mkdir(parents=True, exist_ok=True)
     lst, meta = work / "m4b.txt", work / "m4b.meta"
-    rows, t = [], 0
+    rows, at_ms = [], 0
     lines = [";FFMETADATA1", f"title={_ffmeta(str(book.get('title') or 'Book'))}", "genre=Audiobook"]
     for c, cs in sorted(zip(book["chapters"], state["chapters"]), key=lambda p: str(p[0].get("file") or "")):
         if cs.get("status") != "done" or not cs.get("path"):
             continue
         rows.append("file '" + str(cs["path"]).replace("'", "'\\''") + "'")
         dur = round(float(cs.get("duration_s") or cs.get("audio_s") or 0.0) * 1000)
-        lines += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={t}", f"END={t + dur}", f"title={_ffmeta(str(c['title']))}"]
-        t += dur
+        lines += [
+            "[CHAPTER]",
+            "TIMEBASE=1/1000",
+            f"START={at_ms}",
+            f"END={at_ms + dur}",
+            f"title={_ffmeta(str(c['title']))}",
+        ]
+        at_ms += dur
     if not rows:
         return None
     lst.write_text("\n".join(rows) + "\n", encoding="utf-8", newline="\n")
@@ -1383,7 +1386,7 @@ def _make_m4b(
         "mp4",
         part,
     ]
-    code, err = _ffmpeg_with_progress(cmd, t / 1000.0, on_progress, stop)
+    code, err = _ffmpeg_with_progress(cmd, at_ms / 1000.0, on_progress, stop)
     if code != 0 or not part.is_file():
         with contextlib.suppress(OSError):
             part.unlink()
@@ -1549,7 +1552,7 @@ def _chapter_cast(index: dict[str, Any], text: str) -> dict[str, Any] | None:
 
 def _unsearched(data: config.DataDir, texts: list[str], language: str, mode: str) -> list[str]:
     index = _load_index(data, language, mode)
-    return [t for t in texts if _chapter_cast(index, t) is None]
+    return [tx for tx in texts if _chapter_cast(index, tx) is None]
 
 
 def _merged_characters(books: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1638,7 +1641,7 @@ async def _search(
             await aio.run_io(lambda: _cast_path(data, cast.key(texts, lang, mode)).unlink(missing_ok=True))
     whole = await aio.run_io(_cached_cast, data, texts, lang, mode)
     if whole is None:
-        raise EngineError("internal", "The speakers found could not be put together. Try again.")
+        raise EngineError("internal", t("cast.merge_failed"))
     return whole
 
 
@@ -1977,7 +1980,7 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[
         why = _STOP.pop(bid, None)
         if state is not None and why == "cancel":
             await aio.run_io(_drop_partial, data, bid, state, "cancelled")
-            end("book.error", {"code": "cancelled", "message": "the book was cancelled"})
+            end("book.error", {"code": "cancelled", "message": t("book.cancelled")})
         elif state is not None and why == "pause":
             state["status"] = "paused"
             await aio.run_io(_save_state, data, bid, state)
@@ -1988,7 +1991,7 @@ async def _run(ctx: Context, job: str, data: config.DataDir, bid: str, vs: dict[
             tts.release_job(job)
             raise
     except Exception as exc:
-        error = failure(exc, "The book stopped because of an error.")
+        error = failure(exc, t("book.failed_error"))
         await _failed(data, bid, state, error)
         end("book.error", error)
     finally:

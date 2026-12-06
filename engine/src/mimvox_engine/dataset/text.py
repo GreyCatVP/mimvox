@@ -5,6 +5,7 @@ import sys
 import unicodedata
 from typing import Any
 
+from ..i18n import t, tn
 from ..registry import EngineError, method
 from . import lang
 from .levels import level_for, message_for
@@ -125,13 +126,19 @@ def split_parts(
     parts = []
     for i, g in enumerate(groups, 1):
         text_out = ""
-        for j, (t, _, para_end) in enumerate(g):
-            text_out += t
+        for j, (piece, _, para_end) in enumerate(g):
+            text_out += piece
             if j < len(g) - 1:
                 text_out += "\n\n" if para_end else " "
         words = sum(x[1] for x in g)
         parts.append(
-            {"index": i, "title": f"Part {i}", "text": text_out, "words": words, "est_seconds": est_seconds(words, wpm)}
+            {
+                "index": i,
+                "title": t("dataset.part_title", n=i),
+                "text": text_out,
+                "words": words,
+                "est_seconds": est_seconds(words, wpm),
+            }
         )
     return parts
 
@@ -139,9 +146,10 @@ def split_parts(
 def _coverage_note(missing: list[str], code: str) -> str:
     if not missing:
         return ""
-    shown = ", ".join(f'{p} (as in "{lang.example(code, p)}")' for p in missing[:4])
-    more = f" and {len(missing) - 4} more" if len(missing) > 4 else ""
-    return f"Missing sounds: {shown}{more}. Add words that use them."
+    shown = ", ".join(t("dataset.sound_example", sound=p, example=lang.example(code, p)) for p in missing[:4])
+    if len(missing) > 4:
+        return tn("dataset.missing_sounds_more", len(missing) - 4, sounds=shown)
+    return t("dataset.missing_sounds", sounds=shown)
 
 
 def analyze(text: str, language: str | None = None) -> dict[str, Any]:
@@ -164,7 +172,7 @@ def analyze(text: str, language: str | None = None) -> dict[str, Any]:
             "phoneme_coverage": 0.0 if inv else None,
             "missing_phonemes": inv,
             "level": "too_short",
-            "message": "Type or paste the text you want to read aloud.",
+            "message": t("dataset.empty_text"),
             "parts": [],
         }
     minutes = words / info.wpm
@@ -172,7 +180,7 @@ def analyze(text: str, language: str | None = None) -> dict[str, Any]:
     level = level_for(minutes, cov, info.low_coverage)
     note = _coverage_note(missing, code) if cov is not None and cov < info.hint_coverage else ""
     if note and cov is not None and cov < info.low_coverage:
-        note = "Low sound variety. " + note
+        note = t("dataset.low_variety", note=note)
     parts = [{k: v for k, v in p.items() if k != "words"} for p in split_parts(text, code=code)]
     return {
         **base,

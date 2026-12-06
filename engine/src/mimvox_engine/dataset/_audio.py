@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import soundfile as sf
 
+from ..i18n import t
 from ..registry import EngineError
 
 FRAME_S = 0.025
@@ -20,9 +21,9 @@ def read_audio(path: str | Path) -> tuple[np.ndarray, int]:
     from .. import media
 
     if not isinstance(path, (str, Path)) or not path:
-        raise EngineError("bad_request", "Missing audio file path.")
+        raise EngineError("bad_request", t("dataset.audio_path_missing"))
     if not Path(path).is_file():
-        raise EngineError("not_found", "The audio file is not there any more.", f"Audio file not found: {path}")
+        raise EngineError("not_found", t("dataset.audio_gone"), f"Audio file not found: {path}")
     return media.read_audio(path)
 
 

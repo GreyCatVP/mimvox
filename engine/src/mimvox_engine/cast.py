@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from . import aio, components, memguard, narration, workerproc
+from .i18n import t
 from .registry import EngineError
 
 log = logging.getLogger("mimvox.cast")
@@ -171,11 +172,10 @@ class LlmError(Exception):
         self.code = code  # no_vram, no_memory or too_large when the model did not fit
 
 
-LABEL = "Character voices (Gemma)"
-TOO_LARGE = (
-    f"{LABEL} cannot run on this computer: its language model is larger than the graphics card's memory. "
-    "Read the book in one voice."
-)
+def _label() -> str:
+    return t("cast.label")
+
+
 NO_ROOM = re.compile(
     r"out of memory|failed to allocate|unable to allocate|alloc_buffer|failed to create context", re.IGNORECASE
 )
@@ -289,7 +289,7 @@ class Server:
             "no_memory"
             if memguard.ran_out(self._mark, code)
             else "no_vram"
-            if any(NO_ROOM.search(t) for t in self.tail)
+            if any(NO_ROOM.search(line) for line in self.tail)
             else None
         )
         raise LlmError(f"the language model stopped while loading ({' / '.join(list(self.tail)[-4:])})", short)
@@ -493,7 +493,7 @@ def _sample(chapters: Sequence[Sequence[str]], chars: int) -> str:
     text: list[str] = []
     for paras in chapters:
         for p in paras:
-            if sum(len(t) for t in text) >= chars:
+            if sum(len(piece) for piece in text) >= chars:
                 return "\n\n".join(text)
             text.append(p)
     return "\n\n".join(text)
@@ -597,8 +597,8 @@ async def analyze(
     if mode not in MODES:
         raise EngineError("bad_request", f"'cast' must be one of {', '.join(MODES)}")
     if not installed(data_root):
-        raise EngineError("not_ready", "Character voices are not installed. Install them in Settings > Modules.")
-    pars = [paragraphs(t) for t in chapters]
+        raise EngineError("not_ready", t("cast.not_installed"))
+    pars = [paragraphs(ch) for ch in chapters]
     passes = [(PROMPTS[0], 0)] + ([(PROMPTS[1], 1)] if mode == "careful" else [])
     plan = [[windows(p, offset) for p in pars] for _, offset in passes]
     dashed = [(k, i) for k, p in enumerate(pars) for i, par in enumerate(p) if DASH.match(par)]
@@ -648,10 +648,10 @@ async def analyze(
     except LlmError as exc:
         log.warning("finding the speakers failed: %s", exc)
         if exc.code == "too_large":
-            raise EngineError("no_memory", TOO_LARGE, str(exc)) from None
+            raise EngineError("no_memory", t("cast.too_large", label=_label()), str(exc)) from None
         if exc.code is not None:
-            raise EngineError("no_memory", workerproc.out_of_memory(LABEL, exc.code, pick=False), str(exc)) from None
-        raise EngineError("internal", "Finding the speakers failed. Try again.", str(exc)) from None
+            raise EngineError("no_memory", workerproc.out_of_memory(_label(), exc.code, pick=False), str(exc)) from None
+        raise EngineError("internal", t("cast.failed"), str(exc)) from None
     finally:
         await server.stop()
     counts = Counter(r for ch in chapter_roles for r in ch.values())
@@ -708,8 +708,8 @@ def _loose_parts(body: str, voice: str) -> list[tuple[str, str]]:
     cuts = list(DASH_LOOSE.finditer(body))
     texts = [body[a:b] for a, b in zip([0] + [m.end() for m in cuts], [m.start() for m in cuts] + [len(body)])]
     parts: list[tuple[str, str]] = []
-    for i, t in enumerate(texts):
-        text = t.strip()
+    for i, piece in enumerate(texts):
+        text = piece.strip()
         if not text:
             continue
         nxt = texts[i + 1].lstrip() if i + 1 < len(texts) else ""
@@ -739,7 +739,7 @@ def _dash_parts(body: str, voice: str, language: str) -> list[tuple[str, str]]:
             out.append((m.group(2) + (m.group(3) if m.group(3) != "," else ""), "narrator"))
             last = m.end()
         return [*out, (body[last:], voice)]
-    return [(t, voice if k % 2 == 0 else "narrator") for k, t in enumerate(DASH_SPLIT.split(body))]
+    return [(piece, voice if k % 2 == 0 else "narrator") for k, piece in enumerate(DASH_SPLIT.split(body))]
 
 
 def pieces(par: str, role: str, remarks: Sequence[str] = (), language: str = "") -> list[tuple[str, str]]:
@@ -756,7 +756,9 @@ def pieces(par: str, role: str, remarks: Sequence[str] = (), language: str = "")
         if cut is None:
             parts = _dash_parts(body, voice, language)
         else:
-            parts = [p for t, v in cut for p in (_dash_parts(t, voice, language) if v == voice else [(t, v)])]
+            parts = [
+                p for piece, v in cut for p in (_dash_parts(piece, voice, language) if v == voice else [(piece, v)])
+            ]
     else:
         last = 0
         for k, m in enumerate(QUOTE.finditer(par)):
@@ -767,8 +769,8 @@ def pieces(par: str, role: str, remarks: Sequence[str] = (), language: str = "")
             last = m.end()
         parts.append((par[last:], "narrator"))
     merged: list[tuple[str, str]] = []
-    for t, v in parts:
-        text = t.strip().lstrip(",;: ") if v == "narrator" else t.strip()
+    for piece, v in parts:
+        text = piece.strip().lstrip(",;: ") if v == "narrator" else piece.strip()
         if not re.search(r"\w", text):
             continue
         if merged and merged[-1][1] == v:

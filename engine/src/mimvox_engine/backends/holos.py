@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import components, config, marks
+from ..i18n import t
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
@@ -107,7 +108,7 @@ class HolosBackend(TtsBackend):
             return
         if not installed(self._runtime):
             self._status = "missing"
-            raise EngineError("not_ready", "Ukrainian speech is not installed. Install it in Settings > Modules.")
+            raise EngineError("not_ready", t("tts.ukrainian_not_installed"))
         self._status = "loading"
         try:
             self.last_load = await self._call("load", {}, timeout=LOAD_TIMEOUT_S)
@@ -128,11 +129,11 @@ class HolosBackend(TtsBackend):
                     raise
                 return await self._on_cpu(op, params, timeout)
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "Generation was cancelled.") from exc
+            raise EngineError("cancelled", t("tts.cancelled")) from exc
         except WorkerError as exc:
-            raise exc.engine_error("Ukrainian speech could not be made.") from exc
+            raise exc.engine_error(t("backends.ukrainian_failed")) from exc
         except WorkerDied as exc:
-            raise EngineError("internal", "Ukrainian speech stopped while making the speech.", str(exc)) from exc
+            raise EngineError("internal", t("backends.ukrainian_stopped"), str(exc)) from exc
 
     async def _on_cpu(self, op: str, params: dict[str, Any], timeout: float) -> dict[str, Any]:
         log.warning("HolosTTS does not fit on the GPU: running it on the processor (slower)")
@@ -150,8 +151,7 @@ class HolosBackend(TtsBackend):
                 raise
             raise WorkerError(
                 "no_memory",
-                "Ukrainian speech (HolosTTS) cannot run now: neither the graphics card nor the RAM has enough free "
-                "memory for it. Close other programs, or pick another model.",
+                t("worker.oom.neither", label=t("worker.label.holos")),
             ) from exc
 
     async def release(self) -> None:
@@ -198,7 +198,7 @@ class HolosBackend(TtsBackend):
         except EngineError as exc:
             if exc.code == "cancelled":
                 raise
-            raise EngineError("internal", "The stress marks could not be placed.", exc.message) from exc
+            raise EngineError("internal", t("backends.stress_failed"), exc.message) from exc
 
     def _mark_warm(self, ref: str | Path) -> None:
         sig = _sig(ref)

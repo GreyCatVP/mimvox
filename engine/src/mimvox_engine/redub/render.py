@@ -19,6 +19,7 @@ import numpy as np
 from .. import aio, backends, marks, media, rvc, tts, zsvc
 from .. import audio_util as au
 from ..backends import SynthParams, names
+from ..i18n import t
 from ..registry import EngineError
 
 log = logging.getLogger("mimvox.redub.render")
@@ -271,7 +272,7 @@ async def respeak(
     if backend is None:
         raise EngineError(
             "bad_request",
-            f"No installed voice model speaks {names.name(lang)}. Install one in Settings > Modules.",
+            t("redub.no_model_for_language", language=names.name(lang)),
             f"no voice model speaks {lang!r}",
         )
     if timing not in TIMINGS:
