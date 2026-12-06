@@ -32,9 +32,9 @@ WATCH_S = 0.2
 # Share of the last second in which some task waited for memory (PSI). Measured on Debian with 13 GB: a normal 5 GB
 # model load peaked at 0.12, a real shortage stayed at 0.7-0.9 while 5.5 GB went to swap.
 STALL_WINDOW_S, STALL_SHARE = 1.0, 0.3
-# Measured on an 8 GB laptop: pages used 2 s before were evicted 5-10 s before the computer stalled, and never while
-# Windows only paged out an idle program; pages used 4 s before were evicted then too.
-RING_S, SLICE_BYTES, EVICTED_SHARE = 2.0, 2**20, 0.5
+# Measured on an 8 GB laptop: memory used 2 s before and trimmed took at most 10x as long to touch again while Windows
+# kept it in RAM, and 21-870x once it came back from disk, before the computer stalled.
+RING_S, SLICE_BYTES, EVICTED_SHARE, SLOW_RATIO = 2.0, 2**20, 0.5, 20
 PAGE = 4096
 WIN_KILL_CODE = 0xC0000017  # STATUS_NO_MEMORY
 LINUX_OOM_SCORE_ADJ = 500  # raising it needs no privileges
@@ -169,8 +169,7 @@ def _watch() -> None:
         _stopped.intersection_update(pids)
         if not pids:
             _wake.wait()
-            for addr in _ring:  # pages of an idle ring may be out; a pause is not memory pressure
-                _touch(addr)
+            _refresh()  # pages of an idle ring may be out; a pause is not memory pressure
             continue
         try:
             sizes = {p: _size(p) for p in pids if p not in _stopped}
@@ -181,6 +180,7 @@ def _watch() -> None:
                 _stopped.add(pid)
                 _kill(pid)
                 _job["base"] = ours - sizes[pid]
+                _refresh()  # pages evicted before the stop would stop the next worker too
                 log.warning(
                     "stopped pid %d (%.1f GB) for want of memory: the computer ran short while Mimvox grew to %.1f GB",
                     pid,
@@ -194,21 +194,29 @@ def _watch() -> None:
 
 def _short() -> bool:
     """The operating system's sign that memory runs short: Linux's pressure stall information, or on Windows memory
-    used RING_S ago already evicted."""
+    used RING_S ago coming back from disk."""
     if sys.platform == "win32":
-        return _ring_evicted() >= EVICTED_SHARE
+        return _ring_slow()
     return _stall() >= STALL_SHARE
 
 
-def _ring_evicted() -> float:
-    """Share of the pages of the slice touched a ring ago that are out of the working set; touches it again."""
+def _ring_slow() -> bool:
+    """Whether the slice touched a ring ago is out of the working set and came back from disk: touching it takes
+    SLOW_RATIO times longer than touching it again. A trimmed page that is still in memory comes back at little cost."""
     if not _ring:
-        return 0.0
+        return False
     addr = _ring[_turn[0] % len(_ring)]
     _turn[0] += 1
-    out = _nonresident(addr, SLICE_BYTES)
-    _touch(addr)
-    return out
+    if _nonresident(addr, SLICE_BYTES) < EVICTED_SHARE:
+        _touch(addr)
+        return False
+    aged, fresh = _touch(addr), _touch(addr)
+    return aged > SLOW_RATIO * fresh
+
+
+def _refresh() -> None:
+    for addr in _ring:
+        _touch(addr)
 
 
 def _alloc(size: int) -> int:
@@ -220,11 +228,12 @@ def _alloc(size: int) -> int:
     return int(addr)
 
 
-def _touch(addr: int, size: int = SLICE_BYTES) -> None:
+def _touch(addr: int, size: int = SLICE_BYTES) -> float:
+    """Writes every page, without the GIL so no other thread's turn counts; returns the seconds it took."""
     ctypes, _, _, _ = _structs()
-    for off in range(0, size, PAGE):
-        byte = ctypes.c_ubyte.from_address(addr + off)
-        byte.value ^= 1
+    start = time.perf_counter()
+    ctypes.memset(addr, _turn[0] & 0xFF, size)
+    return time.perf_counter() - start
 
 
 def _nonresident(addr: int, size: int) -> float:
