@@ -1,3 +1,4 @@
+use crate::i18n::tf;
 use crate::state::AppState;
 use crate::ui::components::{self, Button, ButtonKind};
 use crate::ui::theme;
@@ -75,5 +76,9 @@ pub fn fmt_dur(secs: f32) -> String {
 }
 
 pub fn fmt_min(minutes: f32) -> String {
-    if minutes < 1.0 { format!("{} s", (minutes * 60.0).round() as u32) } else { format!("{minutes:.1} min") }
+    if minutes < 1.0 {
+        tf("record.seconds", &[("value", &((minutes * 60.0).round() as u32))])
+    } else {
+        tf("record.minutes", &[("value", &format!("{minutes:.1}"))])
+    }
 }
