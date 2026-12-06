@@ -107,7 +107,7 @@ optional `detail` (on errors and on every `*.error` event), which the HTTP API a
 | Event | Data | When |
 | --- | --- | --- |
 | `ready` | the `hello` result | once, at start |
-| `models` | `{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing","tts_message"?}` | every time a model state changes (start-up, training hand-over, reload) |
+| `models` | `{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing"}` | every time a model state changes (start-up, training hand-over, reload) |
 | `voice.warm` | `{"id","ok":true,"elapsed_s","reference_language"}` or `{"id","ok":false,"message"}` | a `voices.warm` finished (`reference_language`: see [Reference language](#reference-language)) |
 
 `paused` means the models were unloaded on purpose while a voice trains (the GPU and host RAM are handed to Applio); `tts.generate` and redub answer `not_ready` until both are `ready` again after `train.done`/`train.error`.
@@ -289,7 +289,7 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
 
 ### `hello` -> engine info
 `{}` -> `{"version":"0.1.0","device":{"backend":"cuda|mps|cpu","name":"NVIDIA GeForce RTX 4070","vram_gb":12.0,"vendor":"nvidia"},
-"models":{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing","tts_message"?},
+"models":{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing"},
 "languages":[{"code":"en","name":"English","native":"English","common":true},{"code":"uk","name":"Ukrainian",
 "native":"Українська","common":true},...],"translators":["nllb-1.3b","nllb-600m"],"zero_shot_vc":true,
 "components":["speech","training","translation","better_translation","native_accent","music_removal","ukrainian"],
@@ -1678,14 +1678,12 @@ importable format, also video) and convert it themselves: the app never has to.
   still running when a GPU job starts is asked to stop first). Models load on demand and stay warm: they are dropped after **3 minutes idle**, and the
   process exits after **10 minutes idle**. It never hogs the GPU: before speech-model / RVC work starts (`tts.generate`,
   `redub.render`, the speak stage of `redub.dub`) the engine tells it to release its GPU memory (the models are dropped
-  and load again from the disk cache in a few seconds, no download), and a training stops it altogether. Whisper turbo
-  runs on the GPU with fp16 weights (about 1.6 GB) when about 2.6 GB of VRAM are free (OmniVoice and RVC
-  hold about 7 GB of a 12 GB card); NLLB (fp16: the 600M 1.3 GB, needs 2 GB; the 1.3B 2.7 GB, needs 3.4 GB,
-  `MIMVOX_NLLB_NEED_GB` / `MIMVOX_NLLB_BIG_NEED_GB`) is never loaded next to Whisper unless both fit,
-  otherwise Whisper is dropped from the GPU first; with too little VRAM, or without CUDA, the model runs on the CPU
-  (correct, slower; at most one model is then resident). The separator (Hybrid Demucs, fp32, 335 MB file) goes on the
-  GPU when 1.2 GB are free (`MIMVOX_DEMUCS_NEED_GB`; Whisper and NLLB are dropped from the GPU first when that makes
-  it fit), else on the CPU, retries on the CPU after a CUDA out-of-memory error, and is dropped by `release_gpu` /
+  and load again from the disk cache in a few seconds, no download), and a training stops it altogether. Each model
+  (Whisper turbo with fp16 weights, about 1.6 GB; NLLB in fp16: the 600M 1.3 GB, the 1.3B 2.7 GB and only while the
+  600M is there to fall back to; the separator, Hybrid Demucs, fp32, 335 MB file) tries the GPU first; when the card is
+  out of memory the other models on it leave one by one and it is tried again, then it runs on the CPU (correct,
+  slower; at most one model is then resident) (`speech_worker.place`). A transcription, translation or separation that
+  runs out of GPU memory midway continues on the CPU. The separator is dropped by `release_gpu` /
   idleness like the others. Its op: `separate_vocals {"audio":"<.npy 44.1 kHz mono float32>","out":"<.npy>",
   "allow_cuda"}` -> `{"device","seconds","elapsed_s","peak_vram_gb"}`, progress stages `load_model` then `separate`
   (per 10 s segment; segments overlap by 25 % and are cross-faded, so memory does not grow with the length; cancel is

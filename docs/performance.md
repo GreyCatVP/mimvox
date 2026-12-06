@@ -197,16 +197,15 @@ first segment (16 steps took 40-75 s there, 32 steps 77 s, the transcription 24 
 7.5 GB at its peak, and Windows, the engine and the app about 3.5 GB beside it: **speech on the CPU needs 12 GB of RAM
 or more, 16 GB to keep other programs open**. On the 8 GB laptop one request passed the old check and ran 558 s while
 others were refused: that check looks at the free RAM and the weights' residency at one moment only, and both change
-by the second (Whisper's 3.8 GB coming and going, a fresh load with all its pages in). Now every model pass first compares the RAM in all with 11 GB
-(`MIMVOX_CPU_RAM_NEED_GB`), which does not change from one request to the next, so below it the engine does not load
-the model at all (the worker held 3.6 GB until its idle exit otherwise), `models` reports `tts: no_memory` and every
-request gets `no_memory` at once; the momentary check still runs above it. There is no warm-up at start on the CPU (it
-took 321 s with the threshold lowered, and a request sent meanwhile waited behind it).
+by the second (Whisper's 3.8 GB coming and going, a fresh load with all its pages in). Fixed RAM thresholds were
+tried next and dropped in 0.9.4: they were right on one computer and wrong on the next. Now nothing is checked up front:
+when RAM runs short is the operating system's call (Linux: its pressure stall information; Windows: memory in use being
+evicted; macOS: its memory pressure level), and the model that grows into it is stopped with a plain `no_memory`
+sentence (see [the protocol](../contract/engine-protocol.md)). There is no warm-up at start on the CPU (it took 321 s,
+and a request sent meanwhile waited behind it).
 
-With the threshold lowered to 6 GB on the 8 GB laptop, the first request's voice-clone prompt took the worker from 3.6
-to 6.8 GB of private memory in about 6 s and the available RAM to 9 MB; the check after it refused the segment, and the
-worker then held 6.4 GB until it was stopped. Now a refusal with the model loaded releases it, and the first prompt
-after a load first needs about 3.2 GB available above the low mark (`MIMVOX_CPU_PROMPT_GB`).
+On the 8 GB laptop the first request's voice-clone prompt took the worker from 3.6 to 6.8 GB of private memory in about
+6 s.
 
 - **The working set is the model.** The worker used to trim its working set after loading and after Whisper, which on a
   GPU gives back pages that only carried the weights to the card. On the CPU they are the weights, read in full at
@@ -484,10 +483,10 @@ the clearest symptom), which is why the app does not use them.
   Python environments with their own PyTorch), Whisper and NLLB 600M for Redub ~4.5 GB, Hybrid Demucs for music removal
   ~0.3 GB, Seed-VC for the native accent of untrained voices ~2 GB. With an NVIDIA GPU setup adds NLLB 1.3B (2.7 GB in
   fp16, a 5.5 GB download): about 33 GB.
-- OmniVoice needs about 4-5 GB of VRAM with the 7-12 s reference cut; the RVC worker adds ~1-2 GB, the zero-shot
-  converter (Seed-VC, only while an untrained voice uses the native accent) ~1.6 GB. Below 10 GB of VRAM OmniVoice and
-  the converter take turns instead of overlapping. 8 GB or more is
-  recommended and 12 GB was used in testing.
+- OmniVoice peaks at 4.5 GB of VRAM with the 7-12 s reference cut; the RVC worker adds ~1-2 GB, the zero-shot
+  converter (Seed-VC, only while an untrained voice uses the native accent) ~1.6 GB. On a graphics card OmniVoice and
+  the converter take turns instead of overlapping. 8 GB or more is recommended and 12 GB was used in testing; what
+  each model takes is in the README's table.
 - Without a GPU the speech model works from RAM: the worker holds 5 GB after loading and 7-12 GB of committed memory
-  while speaking (see [Speech on the processor](#speech-on-the-processor-cpu)); an 8 GB laptop ran out of RAM. Speech
-  on the CPU needs 12 GB of RAM or more (16 GB recommended); below 11 GB the engine refuses it with `no_memory`.
+  while speaking (see [Speech on the processor](#speech-on-the-processor-cpu)). Nothing refuses it up front: on a
+  computer where it does not fit, it is stopped with `no_memory` when the system runs short.
