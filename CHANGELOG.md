@@ -12,6 +12,7 @@
 * **A video's picture stays out of the way:** it draws under menus and dialogs, hides on other screens and comes
   back on its own screen or with the video button at the size it had, shows again at once (a finished video shows
   its last frame), and keeps even margins at full size.
+* **Design in 15 languages:** the Design screen follows the language picked in the top bar; descriptions for VoxCPM2 stay in English, as the model reads them.
 
 ## 0.9.4
 
