@@ -171,6 +171,7 @@
   "settings.data": "Тека даних",
   "settings.engine": "Рушій: {state}",
   "language.choose": "Мова",
+  "language.system": "Мова системи",
   "settings.modules": "Модулі",
   "settings.retry": "Повторити",
   "settings.subtitle": "Зберігаються на цьому комп'ютері й діють одразу.",

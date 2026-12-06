@@ -168,6 +168,7 @@
   "settings.data": "Carpeta de datos",
   "settings.engine": "Motor: {state}",
   "language.choose": "Idioma",
+  "language.system": "Idioma del sistema",
   "settings.modules": "Módulos",
   "settings.retry": "Reintentar",
   "settings.subtitle": "Se guardan en este ordenador y se aplican al instante.",

@@ -165,6 +165,7 @@
   "settings.data": "数据文件夹",
   "settings.engine": "引擎：{state}",
   "language.choose": "语言",
+  "language.system": "跟随系统",
   "settings.modules": "模块",
   "settings.retry": "重试",
   "settings.subtitle": "保存在这台电脑上，立即生效。",

@@ -168,6 +168,7 @@
   "settings.data": "Cartella dei dati",
   "settings.engine": "Motore: {state}",
   "language.choose": "Lingua",
+  "language.system": "Lingua di sistema",
   "settings.modules": "Moduli",
   "settings.retry": "Riprova",
   "settings.subtitle": "Salvate su questo computer e applicate subito.",

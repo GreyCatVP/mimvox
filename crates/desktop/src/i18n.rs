@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::fmt::Display;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -190,14 +191,31 @@ pub fn lang() -> Lang {
     texts().lang
 }
 
+static FOLLOWS_SYSTEM: AtomicBool = AtomicBool::new(true);
+
+/// The system's language, English if it is none of ours.
+pub fn system() -> Lang {
+    sys_locale::get_locale().map_or(Lang::En, |l| Lang::from_locale(&l))
+}
+
+pub fn follows_system() -> bool {
+    FOLLOWS_SYSTEM.load(Ordering::Relaxed)
+}
+
 /// The language at start: `MIMVOX_LANG`, else the saved choice, else the system's.
 pub fn chosen(saved: Option<&str>) -> Lang {
     if let Ok(forced) = std::env::var("MIMVOX_LANG") {
         return Lang::from_locale(&forced);
     }
-    saved
-        .and_then(Lang::from_code)
-        .unwrap_or_else(|| sys_locale::get_locale().map_or(Lang::En, |l| Lang::from_locale(&l)))
+    let saved = saved.and_then(Lang::from_code);
+    FOLLOWS_SYSTEM.store(saved.is_none(), Ordering::Relaxed);
+    saved.unwrap_or_else(system)
+}
+
+/// `None` follows the system's language.
+pub fn choose(choice: Option<Lang>) {
+    FOLLOWS_SYSTEM.store(choice.is_none(), Ordering::Relaxed);
+    set(choice.unwrap_or_else(system));
 }
 
 pub fn t(key: &str) -> String {

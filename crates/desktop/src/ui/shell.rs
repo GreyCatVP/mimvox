@@ -686,9 +686,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.shell.voice_menu_open && s.screen != Screen::Onboarding {
         overlays.push(voice_menu(s, p));
     }
-    if s.shell.language_menu_open {
-        overlays.push(language_menu(s, p));
-    }
     overlays.extend(super::update::overlay(s, &p));
     overlays.extend(super::settings::overlay(s, &p));
     overlays.extend(super::relocate::overlay(s, &p));
@@ -721,6 +718,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     for layer in super::playbar::overlay(s, p, cx.layout_with("root", |r| [r[2], r[3]])) {
         root = root.child(layer);
+    }
+    if s.shell.language_menu_open {
+        root = root.child(language_menu(s, p));
     }
     let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));
     if rounded {
@@ -1199,23 +1199,19 @@ fn flag(s: &ShellState, lang: Lang) -> El {
 
 fn language_pill(s: &AppState, p: Palette) -> El {
     let open = s.shell.language_menu_open;
-    let chip = row()
+    row()
         .key("language-pill")
         .role("button")
         .label(t("language.choose"))
+        .help(i18n::lang().name().to_owned())
         .h(32.0)
-        .px(11.0)
+        .px(8.0)
         .center()
         .radius(16.0)
-        .fill(if open { p.lens } else { p.glass })
-        .gradient(p.glass_top, p.glass_bottom)
-        .border_gradient(1.0, p.rim_top, if open { p.accent.alpha(0.4) } else { p.rim_bottom })
-        .shadow(3.0, 10.0, p.shadow_soft);
-    glass_edge(p, chip)
+        .fill(if open { p.glass_hover } else { Color::TRANSPARENT })
         .hover(p.glass_hover)
         .focusable(true)
         .motion(motion::UI)
-        .help(i18n::lang().name().to_owned())
         .on_press(|s: &mut AppState| s.shell.language_menu_open = !s.shell.language_menu_open)
         .child(flag(&s.shell, i18n::lang()))
 }
@@ -1225,13 +1221,13 @@ fn language_menu(s: &AppState, p: Palette) -> El {
         .key("language-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .on_press(|s: &mut AppState| s.shell.language_menu_open = false);
+    let system = i18n::follows_system();
     let chosen = i18n::lang();
-    let item = |lang: Lang| {
-        let on = lang == chosen;
+    let item = |key: String, choice: Option<Lang>, name: String, on: bool, lead: El, note: Option<String>| {
         row()
-            .key(format!("language-{}", lang.code()))
+            .key(key)
             .role("radio")
-            .label(lang.name().to_owned())
+            .label(name.clone())
             .checked(on)
             .w_full()
             .h(34.0)
@@ -1243,30 +1239,46 @@ fn language_menu(s: &AppState, p: Palette) -> El {
             .hover(p.glass_hover)
             .focusable(true)
             .on_press(move |s: &mut AppState| {
-                i18n::set(lang);
-                super::onboarding::save_setting(i18n::SAVED_KEY, json!(lang.code()));
+                i18n::choose(choice);
+                let saved = choice.map_or("system", Lang::code);
+                super::onboarding::save_setting(i18n::SAVED_KEY, json!(saved));
                 s.shell.language_menu_open = false;
             })
-            .child(flag(&s.shell, lang))
-            .child(text(lang.name()).font(ty::LABEL).color(p.text).grow(1.0).truncate().a11y_hidden())
+            .child(lead)
+            .child(text(name).font(ty::LABEL).color(p.text).grow(1.0).truncate().a11y_hidden())
+            .children(note.map(|n| text(n).font(ty::CAPTION).color(p.text_faint).a11y_hidden()))
             .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent))))
     };
+    let globe = el().w(21.0).center().child(icon_el(&super::lang::GLOBE, 15.0, p.text_dim)).a11y_hidden();
+    let follow = item(
+        "language-system".into(),
+        None,
+        t("language.system"),
+        system,
+        globe,
+        Some(i18n::system().name().to_owned()),
+    );
+    let langs = Lang::ALL.map(|lang| {
+        let on = !system && lang == chosen;
+        item(format!("language-{}", lang.code()), Some(lang), lang.name().to_owned(), on, flag(&s.shell, lang), None)
+    });
     let panel = col()
         .key("language-menu")
         .role("radiogroup")
         .label(t("language.choose"))
-        .w(240.0)
+        .w(260.0)
         .padding(6.0)
         .gap(2.0)
         .radius(radius::PANEL + 4.0)
-        .fill(rune::oklcha(0.2, 0.03, 255.0, 0.88))
+        .fill(rune::oklcha(0.2, 0.03, 255.0, 1.0))
         .gradient(p.glass_top, p.glass_bottom)
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
-        .backdrop_blur(28.0)
         .anchored("language-pill", Side::Bottom, Align::End, 8.0)
         .transition(rune::Transition::scale(0.98))
-        .children(Lang::ALL.map(item));
+        .child(follow)
+        .child(el().w_full().h(1.0).my(4.0).fill(p.rim_bottom.alpha(0.3)))
+        .children(langs);
     el().key("language-menu-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim).child(panel)
 }
 

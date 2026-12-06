@@ -165,6 +165,7 @@
   "settings.data": "데이터 폴더",
   "settings.engine": "엔진: {state}",
   "language.choose": "언어",
+  "language.system": "시스템 언어",
   "settings.modules": "모듈",
   "settings.retry": "다시 시도",
   "settings.subtitle": "이 컴퓨터에 저장되며 바로 적용됩니다.",

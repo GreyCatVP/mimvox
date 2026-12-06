@@ -168,6 +168,7 @@
   "settings.data": "Pasta de dados",
   "settings.engine": "Mecanismo: {state}",
   "language.choose": "Idioma",
+  "language.system": "Idioma do sistema",
   "settings.modules": "Módulos",
   "settings.retry": "Tentar novamente",
   "settings.subtitle": "Salvas neste computador e aplicadas na hora.",

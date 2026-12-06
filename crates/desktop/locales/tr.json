@@ -168,6 +168,7 @@
   "settings.data": "Veri klasörü",
   "settings.engine": "Motor: {state}",
   "language.choose": "Dil",
+  "language.system": "Sistem dili",
   "settings.modules": "Modüller",
   "settings.retry": "Yeniden dene",
   "settings.subtitle": "Bu bilgisayarda saklanır ve hemen uygulanır.",

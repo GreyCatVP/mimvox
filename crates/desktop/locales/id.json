@@ -165,6 +165,7 @@
   "settings.data": "Folder data",
   "settings.engine": "Mesin: {state}",
   "language.choose": "Bahasa",
+  "language.system": "Bahasa sistem",
   "settings.modules": "Modul",
   "settings.retry": "Coba lagi",
   "settings.subtitle": "Disimpan di komputer ini dan langsung diterapkan.",

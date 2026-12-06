@@ -168,6 +168,7 @@
   "settings.data": "Datenordner",
   "settings.engine": "Engine: {state}",
   "language.choose": "Sprache",
+  "language.system": "Systemsprache",
   "settings.modules": "Module",
   "settings.retry": "Erneut versuchen",
   "settings.subtitle": "Auf diesem Computer gespeichert und sofort wirksam.",

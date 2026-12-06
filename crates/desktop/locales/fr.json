@@ -168,6 +168,7 @@
   "settings.data": "Dossier de données",
   "settings.engine": "Moteur : {state}",
   "language.choose": "Langue",
+  "language.system": "Langue du système",
   "settings.modules": "Modules",
   "settings.retry": "Réessayer",
   "settings.subtitle": "Enregistrés sur cet ordinateur et appliqués aussitôt.",

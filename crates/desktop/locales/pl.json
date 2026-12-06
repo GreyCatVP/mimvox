@@ -171,6 +171,7 @@
   "settings.data": "Folder danych",
   "settings.engine": "Silnik: {state}",
   "language.choose": "Język",
+  "language.system": "Język systemu",
   "settings.modules": "Moduły",
   "settings.retry": "Ponów",
   "settings.subtitle": "Zapisywane na tym komputerze i stosowane od razu.",

@@ -168,6 +168,7 @@
   "settings.data": "Data folder",
   "settings.engine": "Engine: {state}",
   "language.choose": "Language",
+  "language.system": "System language",
   "settings.modules": "Modules",
   "settings.retry": "Retry",
   "settings.subtitle": "Saved on this computer and applied at once.",
