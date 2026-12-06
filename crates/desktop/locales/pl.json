@@ -170,7 +170,7 @@
   "settings.close": "Zamknij",
   "settings.data": "Folder danych",
   "settings.engine": "Silnik: {state}",
-  "settings.language": "Język",
+  "language.choose": "Język",
   "settings.modules": "Moduły",
   "settings.retry": "Ponów",
   "settings.subtitle": "Zapisywane na tym komputerze i stosowane od razu.",

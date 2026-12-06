@@ -7,7 +7,7 @@ use super::theme::{self, Palette, motion, radius, ty};
 use crate::audio::Player;
 use crate::engine::protocol::PausedTraining;
 use crate::engine::{EngineClient, EngineConfig, EngineMsg};
-use crate::i18n::{t, tf};
+use crate::i18n::{self, Lang, t, tf};
 use crate::state::{AppState, Screen};
 use rune::{Align, ChromeInsets, Color, Cx, El, Side, Tx, col, el, row, text};
 use serde_json::{Value, json};
@@ -127,6 +127,7 @@ pub struct ShellState {
     pub components_off: Vec<String>,
     pub active_voice: Option<String>,
     pub voice_menu_open: bool,
+    pub language_menu_open: bool,
     /// Headless previews only (`caption::scenes`); `None` in the real app.
     pub caption_preview: Option<rune::CaptionView>,
     pub icon: Option<rune::Image>,
@@ -208,6 +209,7 @@ impl Default for ShellState {
             components_off: Vec::new(),
             active_voice: None,
             voice_menu_open: false,
+            language_menu_open: false,
             caption_preview: None,
             icon: None,
             flags: Vec::new(),
@@ -300,6 +302,7 @@ pub fn set_screen(s: &mut AppState, screen: Screen) {
         screen
     };
     s.shell.voice_menu_open = false;
+    s.shell.language_menu_open = false;
 }
 
 pub fn stop_audio(s: &mut AppState) {
@@ -683,6 +686,9 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if s.shell.voice_menu_open && s.screen != Screen::Onboarding {
         overlays.push(voice_menu(s, p));
     }
+    if s.shell.language_menu_open {
+        overlays.push(language_menu(s, p));
+    }
     overlays.extend(super::update::overlay(s, &p));
     overlays.extend(super::settings::overlay(s, &p));
     overlays.extend(super::relocate::overlay(s, &p));
@@ -822,6 +828,7 @@ fn header(s: &AppState, p: Palette, insets: ChromeInsets, fit: HeaderFit) -> El 
         .gap(8.0)
         .center_y()
         .window_drag()
+        .child(language_pill(s, p))
         .child(engine_pill(s, p, fit.tight))
         .children((s.screen != Screen::Onboarding).then(|| voice_pill(s, p)));
     col()
@@ -1180,6 +1187,92 @@ fn voice_pill(s: &AppState, p: Palette) -> El {
                 .a11y_hidden(),
         )
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim))
+}
+
+fn flag(s: &ShellState, lang: Lang) -> El {
+    let flag = el().size(21.0, 14.0).radius(3.0).border(1.0, Color::WHITE.alpha(0.27)).a11y_hidden();
+    match s.flags.get(lang as usize) {
+        Some(image) => flag.pixels(image.pixels()),
+        None => flag,
+    }
+}
+
+fn language_pill(s: &AppState, p: Palette) -> El {
+    let open = s.shell.language_menu_open;
+    let chip = row()
+        .key("language-pill")
+        .role("button")
+        .label(t("language.choose"))
+        .h(32.0)
+        .px(11.0)
+        .center()
+        .radius(16.0)
+        .fill(if open { p.lens } else { p.glass })
+        .gradient(p.glass_top, p.glass_bottom)
+        .border_gradient(1.0, p.rim_top, if open { p.accent.alpha(0.4) } else { p.rim_bottom })
+        .shadow(3.0, 10.0, p.shadow_soft);
+    glass_edge(p, chip)
+        .hover(p.glass_hover)
+        .focusable(true)
+        .motion(motion::UI)
+        .help(i18n::lang().name().to_owned())
+        .on_press(|s: &mut AppState| s.shell.language_menu_open = !s.shell.language_menu_open)
+        .child(flag(&s.shell, i18n::lang()))
+}
+
+fn language_menu(s: &AppState, p: Palette) -> El {
+    let scrim = el()
+        .key("language-scrim")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .on_press(|s: &mut AppState| s.shell.language_menu_open = false);
+    let chosen = i18n::lang();
+    let item = |lang: Lang| {
+        let on = lang == chosen;
+        row()
+            .key(format!("language-{}", lang.code()))
+            .role("radio")
+            .label(lang.name().to_owned())
+            .checked(on)
+            .w_full()
+            .h(34.0)
+            .px(12.0)
+            .gap(10.0)
+            .center_y()
+            .radius(17.0)
+            .fill(if on { p.accent.alpha(0.14) } else { Color::TRANSPARENT })
+            .hover(p.glass_hover)
+            .focusable(true)
+            .on_press(move |s: &mut AppState| {
+                i18n::set(lang);
+                super::onboarding::save_setting(i18n::SAVED_KEY, json!(lang.code()));
+                s.shell.language_menu_open = false;
+            })
+            .child(flag(&s.shell, lang))
+            .child(text(lang.name()).font(ty::LABEL).color(p.text).grow(1.0).truncate().a11y_hidden())
+            .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent))))
+    };
+    let panel = col()
+        .key("language-menu")
+        .role("radiogroup")
+        .label(t("language.choose"))
+        .w(240.0)
+        .padding(6.0)
+        .gap(2.0)
+        .radius(radius::PANEL + 4.0)
+        .fill(rune::oklcha(0.2, 0.03, 255.0, 0.88))
+        .gradient(p.glass_top, p.glass_bottom)
+        .border_gradient(1.0, p.rim_top, p.rim_bottom)
+        .shadow(18.0, 50.0, p.shadow)
+        .backdrop_blur(28.0)
+        .anchored("language-pill", Side::Bottom, Align::End, 8.0)
+        .transition(rune::Transition::scale(0.98))
+        .children(Lang::ALL.map(item));
+    el().key("language-menu-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim).child(panel)
+}
+
+pub fn scene_language_menu(s: &mut AppState) {
+    s.screen = Screen::Speak;
+    s.shell.language_menu_open = true;
 }
 
 /// The user's own voices, then the ones Book made for its books.

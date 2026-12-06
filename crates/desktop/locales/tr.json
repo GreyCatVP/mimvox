@@ -167,7 +167,7 @@
   "settings.close": "Kapat",
   "settings.data": "Veri klasörü",
   "settings.engine": "Motor: {state}",
-  "settings.language": "Dil",
+  "language.choose": "Dil",
   "settings.modules": "Modüller",
   "settings.retry": "Yeniden dene",
   "settings.subtitle": "Bu bilgisayarda saklanır ve hemen uygulanır.",

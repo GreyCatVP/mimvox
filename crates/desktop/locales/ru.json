@@ -170,7 +170,7 @@
   "settings.close": "Закрыть",
   "settings.data": "Папка данных",
   "settings.engine": "Движок: {state}",
-  "settings.language": "Язык",
+  "language.choose": "Язык",
   "settings.modules": "Модули",
   "settings.retry": "Повторить",
   "settings.subtitle": "Сохраняются на этом компьютере и действуют сразу.",

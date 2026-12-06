@@ -167,7 +167,7 @@
   "settings.close": "Chiudi",
   "settings.data": "Cartella dei dati",
   "settings.engine": "Motore: {state}",
-  "settings.language": "Lingua",
+  "language.choose": "Lingua",
   "settings.modules": "Moduli",
   "settings.retry": "Riprova",
   "settings.subtitle": "Salvate su questo computer e applicate subito.",

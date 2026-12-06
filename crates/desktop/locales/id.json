@@ -164,7 +164,7 @@
   "settings.close": "Tutup",
   "settings.data": "Folder data",
   "settings.engine": "Mesin: {state}",
-  "settings.language": "Bahasa",
+  "language.choose": "Bahasa",
   "settings.modules": "Modul",
   "settings.retry": "Coba lagi",
   "settings.subtitle": "Disimpan di komputer ini dan langsung diterapkan.",

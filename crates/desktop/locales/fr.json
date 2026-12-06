@@ -167,7 +167,7 @@
   "settings.close": "Fermer",
   "settings.data": "Dossier de données",
   "settings.engine": "Moteur : {state}",
-  "settings.language": "Langue",
+  "language.choose": "Langue",
   "settings.modules": "Modules",
   "settings.retry": "Réessayer",
   "settings.subtitle": "Enregistrés sur cet ordinateur et appliqués aussitôt.",

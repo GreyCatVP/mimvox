@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-* **The app in 15 languages (started):** Settings has a Language list with flags: English, Ukrainian, Russian,
-  German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi, Turkish,
-  Polish and Indonesian. The first start picks the system's language. Settings and the window frame are translated;
-  the other screens follow.
+* **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,
+  Russian, German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi,
+  Turkish, Polish and Indonesian. The first start picks the system's language. Settings and the window frame are
+  translated; the other screens follow.
 
 ## 0.9.4
 

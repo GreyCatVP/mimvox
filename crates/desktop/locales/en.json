@@ -167,7 +167,7 @@
   "settings.close": "Close",
   "settings.data": "Data folder",
   "settings.engine": "Engine: {state}",
-  "settings.language": "Language",
+  "language.choose": "Language",
   "settings.modules": "Modules",
   "settings.retry": "Retry",
   "settings.subtitle": "Saved on this computer and applied at once.",

@@ -170,7 +170,7 @@
   "settings.close": "Закрити",
   "settings.data": "Тека даних",
   "settings.engine": "Рушій: {state}",
-  "settings.language": "Мова",
+  "language.choose": "Мова",
   "settings.modules": "Модулі",
   "settings.retry": "Повторити",
   "settings.subtitle": "Зберігаються на цьому комп'ютері й діють одразу.",

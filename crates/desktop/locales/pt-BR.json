@@ -167,7 +167,7 @@
   "settings.close": "Fechar",
   "settings.data": "Pasta de dados",
   "settings.engine": "Mecanismo: {state}",
-  "settings.language": "Idioma",
+  "language.choose": "Idioma",
   "settings.modules": "Módulos",
   "settings.retry": "Tentar novamente",
   "settings.subtitle": "Salvas neste computador e aplicadas na hora.",

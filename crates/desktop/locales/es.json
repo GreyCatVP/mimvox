@@ -167,7 +167,7 @@
   "settings.close": "Cerrar",
   "settings.data": "Carpeta de datos",
   "settings.engine": "Motor: {state}",
-  "settings.language": "Idioma",
+  "language.choose": "Idioma",
   "settings.modules": "Módulos",
   "settings.retry": "Reintentar",
   "settings.subtitle": "Se guardan en este ordenador y se aplican al instante.",

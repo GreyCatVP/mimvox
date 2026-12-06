@@ -164,7 +164,7 @@
   "settings.close": "閉じる",
   "settings.data": "データフォルダ",
   "settings.engine": "エンジン：{state}",
-  "settings.language": "言語",
+  "language.choose": "言語",
   "settings.modules": "モジュール",
   "settings.retry": "再試行",
   "settings.subtitle": "このコンピューターに保存され、すぐに反映されます。",

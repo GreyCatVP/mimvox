@@ -167,7 +167,7 @@
   "settings.close": "Schließen",
   "settings.data": "Datenordner",
   "settings.engine": "Engine: {state}",
-  "settings.language": "Sprache",
+  "language.choose": "Sprache",
   "settings.modules": "Module",
   "settings.retry": "Erneut versuchen",
   "settings.subtitle": "Auf diesem Computer gespeichert und sofort wirksam.",

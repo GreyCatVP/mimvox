@@ -4,7 +4,7 @@ use super::shell::{self, EngineStatus};
 use super::theme::{Palette, radius, ty};
 use super::voices::kit;
 use crate::engine::protocol::RedubMode;
-use crate::i18n::{self, Lang, t, tf};
+use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use mimvox_api::token::TokenSource;
 use rune::{Color, El, ScrollSpec, Span, Tx, col, el, row, text};
@@ -12,13 +12,12 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
-    Language,
     Modules,
     Data,
     Api,
 }
 
-const ALL: [Section; 4] = [Section::Language, Section::Modules, Section::Data, Section::Api];
+const ALL: [Section; 3] = [Section::Modules, Section::Data, Section::Api];
 
 /// settings.json key of the section left open.
 const SAVED_KEY: &str = "settings_section";
@@ -26,7 +25,6 @@ const SAVED_KEY: &str = "settings_section";
 impl Section {
     fn key(self) -> &'static str {
         match self {
-            Section::Language => "settings-language",
             Section::Modules => "settings-modules",
             Section::Data => "settings-data",
             Section::Api => "settings-api",
@@ -35,7 +33,6 @@ impl Section {
 
     fn name(self) -> &'static str {
         match self {
-            Section::Language => "language",
             Section::Modules => "modules",
             Section::Data => "data",
             Section::Api => "api",
@@ -174,7 +171,6 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         .gap(12.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_edge_fade(12.0)
-        .child(fold(Section::Language, &t("settings.language"), i18n::lang().name().to_owned(), language_section))
         .child(fold(Section::Modules, &t("settings.modules"), super::modules::summary(s), super::modules::section))
         .child(fold(Section::Data, &t("settings.data"), super::relocate::summary(s), |s, p| {
             super::relocate::section(s, &p)
@@ -229,41 +225,6 @@ fn fold_row(p: Palette, title: &str, summary: &str, open: bool, which: Section) 
             text(summary.to_owned()).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).truncate().a11y_hidden(),
         )
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim).rotate(if open { std::f32::consts::PI } else { 0.0 }))
-}
-
-fn language_section(s: &AppState, p: Palette) -> El {
-    let chosen = i18n::lang();
-    let cell = |lang: Lang| {
-        let on = lang == chosen;
-        let flag = el().size(24.0, 16.0).radius(3.0).border(1.0, Color::WHITE.alpha(0.27)).a11y_hidden();
-        let flag = match s.shell.flags.get(lang as usize) {
-            Some(image) => flag.pixels(image.pixels()),
-            None => flag,
-        };
-        row()
-            .key(format!("language-{}", lang.code()))
-            .role("radio")
-            .label(lang.name().to_owned())
-            .checked(on)
-            .gap(10.0)
-            .center_y()
-            .px(10.0)
-            .py(8.0)
-            .radius(radius::CONTROL)
-            .fill(if on { p.glass_hover } else { Color::TRANSPARENT })
-            .border(1.0, if on { p.accent } else { Color::TRANSPARENT })
-            .hover(p.glass_hover)
-            .focusable(true)
-            .on_press(move |_: &mut AppState| pick_language(lang))
-            .child(flag)
-            .child(text(lang.name()).font(ty::LABEL).color(p.text).grow(1.0).min_w(0.0).truncate().a11y_hidden())
-    };
-    col().key("languages").role("radiogroup").w_full().equal_columns(3).gap(6.0).children(Lang::ALL.map(cell))
-}
-
-fn pick_language(lang: Lang) {
-    i18n::set(lang);
-    super::onboarding::save_setting(i18n::SAVED_KEY, json!(lang.code()));
 }
 
 fn engine_line(s: &AppState, p: Palette) -> El {
@@ -717,11 +678,6 @@ fn scene_folded(s: &mut AppState) {
     s.settings.fold = None;
 }
 
-fn scene_language(s: &mut AppState) {
-    listening(s, false);
-    s.settings.fold = Some(Section::Language);
-}
-
 fn modules_demo(s: &mut AppState) {
     demo(s);
     s.settings.fold = Some(Section::Modules);
@@ -757,7 +713,6 @@ pub fn scenes() -> &'static [super::Scene] {
         ("settings_api_new_token", scene_new_token),
         ("settings_api_other_engine", scene_other_engine),
         ("settings_folded", scene_folded),
-        ("settings_language", scene_language),
         ("settings_modules", scene_modules),
         ("settings_modules_confirm_remove", scene_modules_confirm_remove),
         ("settings_modules_installing", scene_modules_installing),

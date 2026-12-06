@@ -164,7 +164,7 @@
   "settings.close": "关闭",
   "settings.data": "数据文件夹",
   "settings.engine": "引擎：{state}",
-  "settings.language": "语言",
+  "language.choose": "语言",
   "settings.modules": "模块",
   "settings.retry": "重试",
   "settings.subtitle": "保存在这台电脑上，立即生效。",
