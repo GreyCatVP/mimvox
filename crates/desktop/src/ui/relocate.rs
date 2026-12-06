@@ -3,6 +3,7 @@ use super::events;
 use super::shell::{self, EngineStatus};
 use super::theme::{Palette, radius, ty};
 use super::voices::kit::{self, BtnKind};
+use crate::i18n::{t, tf};
 use crate::state::AppState;
 use rune::{El, col, el, row, text};
 use std::io::{BufRead, BufReader};
@@ -57,7 +58,7 @@ pub fn start(s: &mut AppState) {
     s.relocate.phase = Phase::Picking;
     let start = s.shell.data_dir.parent().map(Path::to_path_buf).filter(|d| d.is_dir());
     std::thread::spawn(move || {
-        let mut dialog = rfd::FileDialog::new().set_title("Choose the new folder for your voice data");
+        let mut dialog = rfd::FileDialog::new().set_title(t("data.pick_title"));
         if let Some(dir) = start {
             dialog = dialog.set_directory(dir);
         }
@@ -124,19 +125,19 @@ fn cancel(s: &mut AppState) {
 fn blocked(s: &AppState, target: &Path) -> Option<String> {
     let cur = &s.shell.data_dir;
     if target == cur.as_path() {
-        return Some("That is the folder the data is already in.".into());
+        return Some(t("data.same_folder"));
     }
     if target.starts_with(cur) {
-        return Some("Choose a folder outside the current data folder.".into());
+        return Some(t("data.inside"));
     }
     if std::env::var_os("MIMVOX_DATA").is_some_and(|v| !v.is_empty()) {
-        return Some("The data folder is fixed by the MIMVOX_DATA setting, so it cannot be moved from here.".into());
+        return Some(t("data.fixed"));
     }
     if super::train::is_training(s) {
-        return Some("A voice is training. Wait for it to finish, then move the data.".into());
+        return Some(t("data.training"));
     }
     if s.speak.is_generating() {
-        return Some("Speech is being generated. Try again in a moment.".into());
+        return Some(t("data.speaking"));
     }
     None
 }
@@ -151,7 +152,7 @@ fn run(s: &mut AppState) {
     {
         Ok(c) => c,
         Err(e) => {
-            s.relocate.phase = Phase::Failed(super::errors::logged("Part of Mimvox is missing. Reinstall Mimvox.", e));
+            s.relocate.phase = Phase::Failed(super::errors::logged(&t("data.part_missing"), e));
             return;
         }
     };
@@ -165,7 +166,7 @@ fn run(s: &mut AppState) {
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            fail(s, super::errors::logged("The move could not start. Try again.", e));
+            fail(s, super::errors::logged(&t("data.no_start"), e));
             return;
         }
     };
@@ -233,14 +234,14 @@ fn on_exit(s: &mut AppState, code: Option<i32>) {
         super::onboarding::recheck(s);
         shell::restart_engine(s);
         measure_free(s);
-        shell::toast(s, Tone::Success, "Your data was moved");
+        shell::toast(s, Tone::Success, t("data.moved"));
         return;
     }
     eprintln!("mimvox: the data move ended with {code:?}: {}", shared.tail.join(" | "));
     let reason = shared.tail.last().and_then(|l| l.strip_prefix("[move] failed: ")).map(str::trim);
     let why = match reason.filter(|r| !r.is_empty() && !super::errors::technical(r)) {
-        Some(r) => format!("The move failed: {}", shell::sentence(r)),
-        None => "The move stopped before it finished. Try again: it goes on where it stopped.".to_owned(),
+        Some(r) => tf("data.failed_why", &[("why", &shell::sentence(r))]),
+        None => t("data.stopped"),
     };
     fail(s, why);
 }
@@ -251,9 +252,9 @@ pub fn summary(s: &AppState) -> String {
 
 pub fn section(s: &AppState, p: &Palette) -> El {
     let free = match &s.relocate.free {
-        Some((dir, Some(b))) if *dir == s.shell.data_dir => format!("{} free on this drive", gb(*b)),
-        Some((dir, None)) if *dir == s.shell.data_dir => "Free space could not be read.".to_owned(),
-        _ => "Checking free space…".to_owned(),
+        Some((dir, Some(b))) if *dir == s.shell.data_dir => tf("data.free", &[("size", &gb(*b))]),
+        Some((dir, None)) if *dir == s.shell.data_dir => t("data.free_unknown"),
+        _ => t("data.free_checking"),
     };
     let place = col()
         .grow(1.0)
@@ -267,15 +268,10 @@ pub fn section(s: &AppState, p: &Palette) -> El {
         .gap(12.0)
         .px(6.0)
         .pb(6.0)
-        .child(
-            text("Your voices, recordings, results and the speech engine with its models.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        )
+        .child(text(t("data.intro")).font(ty::CAPTION).color(p.text_dim).wrap())
         .child(
             row().w_full().gap(16.0).center_y().child(place).child(
-                Button::new("Move data…")
+                Button::new(t("data.move_button"))
                     .key("data-move")
                     .disabled(s.relocate.busy() || !shell::engine_ready(s))
                     .on_press(start)
@@ -296,21 +292,23 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
             let block = blocked(s, target);
             let short = matches!((f.size, f.free), (Some(sz), Some(fr)) if fr < sz + sz / 20);
             let measured = if f.done {
-                format!(
-                    "{} to move. {} free on the new drive.",
-                    f.size.map_or("Unknown size".into(), gb),
-                    f.free.map_or("Unknown space".into(), gb)
+                tf(
+                    "data.measured",
+                    &[
+                        ("size", &f.size.map_or_else(|| t("data.size_unknown"), gb)),
+                        ("free", &f.free.map_or_else(|| t("data.space_unknown"), gb)),
+                    ],
                 )
             } else {
-                "Measuring…".to_owned()
+                t("data.measuring")
             };
-            let mut c = dialog(p, "Move your data?")
-                .child(text("Everything moves to:").font(ty::BODY).color(p.text_dim))
+            let mut c = dialog(p, &t("data.confirm_title"))
+                .child(text(t("data.moves_to")).font(ty::BODY).color(p.text_dim))
                 .child(text(target.display().to_string()).font(ty::LABEL).color(p.text).wrap())
                 .child(text(measured).font(ty::BODY).color(p.text_dim).wrap())
-                .child(text("The voice engine stops while the files are copied and restarts afterwards. This can take several minutes.").font(ty::CAPTION).color(p.text_faint).wrap());
+                .child(text(t("data.engine_stops")).font(ty::CAPTION).color(p.text_faint).wrap());
             if short {
-                c = c.child(kit::notice(p, Tone::Danger, "The new drive does not have enough free space."));
+                c = c.child(kit::notice(p, Tone::Danger, &t("data.no_space")));
             }
             if let Some(why) = &block {
                 c = c.child(kit::notice(p, Tone::Warning, why));
@@ -320,26 +318,31 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
                     .w_full()
                     .justify_end()
                     .gap(10.0)
-                    .child(kit::button(p, "Cancel", BtnKind::Glass, true, cancel))
-                    .child(kit::button(p, "Move", BtnKind::Primary, f.done && !short && block.is_none(), run)),
+                    .child(kit::button(p, &t("data.cancel"), BtnKind::Glass, true, cancel))
+                    .child(kit::button(p, &t("data.move"), BtnKind::Primary, f.done && !short && block.is_none(), run)),
             )
         }
         Phase::Running { shared } => {
             let (pct, detail) = shared.progress.clone().unwrap_or((0.0, String::new()));
-            dialog(p, "Moving your data…")
+            dialog(p, &t("data.moving"))
                 .child(kit::progress(p, (pct / 100.0).max(0.02)))
-                .child(text(if detail.is_empty() { format!("{pct:.0}%") } else { format!("{pct:.0}%  ·  {detail}") }).font(ty::NUM).color(p.text_dim))
-                .child(text("Please keep the app open. Nothing is deleted from the old folder until everything has been copied.").font(ty::CAPTION).color(p.text_faint).wrap())
+                .child(
+                    text(if detail.is_empty() { format!("{pct:.0}%") } else { format!("{pct:.0}%  ·  {detail}") })
+                        .font(ty::NUM)
+                        .color(p.text_dim),
+                )
+                .child(text(t("data.keep_open")).font(ty::CAPTION).color(p.text_faint).wrap())
         }
-        Phase::Failed(msg) => dialog(p, "The move did not finish")
+        Phase::Failed(msg) => dialog(p, &t("data.failed_title"))
             .child(kit::notice(p, Tone::Danger, msg))
-            .child(
-                text("Your data is still in its old location and keeps working.")
-                    .font(ty::BODY)
-                    .color(p.text_dim)
-                    .wrap(),
-            )
-            .child(row().w_full().justify_end().child(kit::button(p, "Close", BtnKind::Primary, true, cancel))),
+            .child(text(t("data.still_there")).font(ty::BODY).color(p.text_dim).wrap())
+            .child(row().w_full().justify_end().child(kit::button(
+                p,
+                &t("data.close"),
+                BtnKind::Primary,
+                true,
+                cancel,
+            ))),
     };
     Some(
         el().key("relocate-layer")

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::components::Tone;
 use super::shell::{self, EngineStatus};
 use crate::engine::{EngineClient, EngineSink};
+use crate::i18n;
 use crate::state::AppState;
 
 pub const DEFAULT_PORT: u16 = 8765;
@@ -209,12 +210,7 @@ fn load_token(s: &mut AppState) {
             s.api.token = Some(t);
             s.api.token_error = None;
         }
-        Err(e) => {
-            s.api.token_error = Some(super::errors::logged(
-                "The API token could not be read or made. Check that the data folder can be written to.",
-                e,
-            ))
-        }
+        Err(e) => s.api.token_error = Some(super::errors::logged(&i18n::t("api.token_unreadable"), e)),
     }
 }
 
@@ -276,7 +272,7 @@ fn host_apply(want: Option<Listen>, hub: &Hub, data_dir: &Path) {
         let rt = match rt {
             Ok(rt) => rt,
             Err(e) => {
-                let message = super::errors::logged("The API could not start. Restart Mimvox and try again.", e);
+                let message = super::errors::logged(&i18n::t("api.start_failed"), e);
                 super::events::post(move |s| s.api.status = Status::Failed(message));
                 return;
             }
@@ -345,7 +341,7 @@ pub fn set_require_token(s: &mut AppState, on: bool) {
 pub fn parse_port(text: &str) -> Result<u16, String> {
     match text.trim().parse::<u16>() {
         Ok(p) if p > 0 => Ok(p),
-        _ => Err("Enter a port from 1 to 65535.".to_owned()),
+        _ => Err(i18n::t("api.bad_port")),
     }
 }
 
@@ -370,7 +366,7 @@ pub fn apply_port(s: &mut AppState) {
 pub fn copy_token(s: &mut AppState, tx: &mut rune::Tx) {
     if let Some((t, _)) = &s.api.token {
         let _ = tx.copy_secret(t.clone(), COPY_CLEAR);
-        shell::toast(s, Tone::Success, "Token copied");
+        shell::toast(s, Tone::Success, i18n::t("api.copied"));
     }
 }
 
@@ -383,13 +379,9 @@ pub fn new_token(s: &mut AppState) {
         Ok(t) => {
             s.api.token = Some((t, TokenSource::File(token::token_path(&s.shell.data_dir))));
             s.api.token_error = None;
-            shell::toast(s, Tone::Success, "New token made. Clients need it from now on.");
+            shell::toast(s, Tone::Success, i18n::t("api.new_token_made"));
         }
-        Err(e) => shell::toast(
-            s,
-            Tone::Danger,
-            super::errors::logged("The new token could not be saved. Check that the data folder can be written to.", e),
-        ),
+        Err(e) => shell::toast(s, Tone::Danger, super::errors::logged(&i18n::t("api.token_unsaved"), e)),
     }
 }
 

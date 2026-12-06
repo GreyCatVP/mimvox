@@ -4,6 +4,7 @@ use super::shell::{self, EngineStatus};
 use super::theme::{Palette, radius, ty};
 use super::voices::kit;
 use crate::engine::protocol::RedubMode;
+use crate::i18n::{self, Lang, t, tf};
 use crate::state::{AppState, Screen};
 use mimvox_api::token::TokenSource;
 use rune::{Color, El, ScrollSpec, Span, Tx, col, el, row, text};
@@ -11,12 +12,13 @@ use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
+    Language,
     Modules,
     Data,
     Api,
 }
 
-const ALL: [Section; 3] = [Section::Modules, Section::Data, Section::Api];
+const ALL: [Section; 4] = [Section::Language, Section::Modules, Section::Data, Section::Api];
 
 /// settings.json key of the section left open.
 const SAVED_KEY: &str = "settings_section";
@@ -24,6 +26,7 @@ const SAVED_KEY: &str = "settings_section";
 impl Section {
     fn key(self) -> &'static str {
         match self {
+            Section::Language => "settings-language",
             Section::Modules => "settings-modules",
             Section::Data => "settings-data",
             Section::Api => "settings-api",
@@ -32,6 +35,7 @@ impl Section {
 
     fn name(self) -> &'static str {
         match self {
+            Section::Language => "language",
             Section::Modules => "modules",
             Section::Data => "data",
             Section::Api => "api",
@@ -136,17 +140,19 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         return None;
     }
     let p = *p;
-    let head =
-        row()
-            .w_full()
-            .gap(12.0)
-            .center_y()
-            .child(
-                col().grow(1.0).min_w(0.0).gap(2.0).child(text("Settings").font(ty::TITLE).color(p.text)).child(
-                    text("Saved on this computer and applied at once.").font(ty::CAPTION).color(p.text_dim).wrap(),
-                ),
-            )
-            .child(icon_button(p, "settings-close", &icons::CLOSE, "Close", close));
+    let head = row()
+        .w_full()
+        .gap(12.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(t("settings.title")).font(ty::TITLE).color(p.text))
+                .child(text(t("settings.subtitle")).font(ty::CAPTION).color(p.text_dim).wrap()),
+        )
+        .child(icon_button(p, "settings-close", &icons::CLOSE, &t("settings.close"), close));
     let fold = |which: Section, title: &str, summary: String, content: fn(&AppState, Palette) -> El| {
         let open = s.settings.fold == Some(which);
         col()
@@ -168,8 +174,11 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
         .gap(12.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_edge_fade(12.0)
-        .child(fold(Section::Modules, "Modules", super::modules::summary(s), super::modules::section))
-        .child(fold(Section::Data, "Data folder", super::relocate::summary(s), |s, p| super::relocate::section(s, &p)))
+        .child(fold(Section::Language, &t("settings.language"), i18n::lang().name().to_owned(), language_section))
+        .child(fold(Section::Modules, &t("settings.modules"), super::modules::summary(s), super::modules::section))
+        .child(fold(Section::Data, &t("settings.data"), super::relocate::summary(s), |s, p| {
+            super::relocate::section(s, &p)
+        }))
         .child(fold(Section::Api, "API", api_summary(s), api_section));
     let card = col()
         .key("settings-dialog")
@@ -222,6 +231,41 @@ fn fold_row(p: Palette, title: &str, summary: &str, open: bool, which: Section) 
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim).rotate(if open { std::f32::consts::PI } else { 0.0 }))
 }
 
+fn language_section(s: &AppState, p: Palette) -> El {
+    let chosen = i18n::lang();
+    let cell = |lang: Lang| {
+        let on = lang == chosen;
+        let flag = el().size(24.0, 16.0).radius(3.0).border(1.0, Color::WHITE.alpha(0.27)).a11y_hidden();
+        let flag = match s.shell.flags.get(lang as usize) {
+            Some(image) => flag.pixels(image.pixels()),
+            None => flag,
+        };
+        row()
+            .key(format!("language-{}", lang.code()))
+            .role("radio")
+            .label(lang.name().to_owned())
+            .checked(on)
+            .gap(10.0)
+            .center_y()
+            .px(10.0)
+            .py(8.0)
+            .radius(radius::CONTROL)
+            .fill(if on { p.glass_hover } else { Color::TRANSPARENT })
+            .border(1.0, if on { p.accent } else { Color::TRANSPARENT })
+            .hover(p.glass_hover)
+            .focusable(true)
+            .on_press(move |_: &mut AppState| pick_language(lang))
+            .child(flag)
+            .child(text(lang.name()).font(ty::LABEL).color(p.text).grow(1.0).min_w(0.0).truncate().a11y_hidden())
+    };
+    col().key("languages").role("radiogroup").w_full().equal_columns(3).gap(6.0).children(Lang::ALL.map(cell))
+}
+
+fn pick_language(lang: Lang) {
+    i18n::set(lang);
+    super::onboarding::save_setting(i18n::SAVED_KEY, json!(lang.code()));
+}
+
 fn engine_line(s: &AppState, p: Palette) -> El {
     let look = shell::engine_look(s);
     let (summary, facts) = shell::engine_details(s);
@@ -235,7 +279,7 @@ fn engine_line(s: &AppState, p: Palette) -> El {
     row()
         .key("settings-engine")
         .role("status")
-        .label(format!("Engine: {}", look.label))
+        .label(tf("settings.engine", &[("state", &look.label)]))
         .w_full()
         .gap(12.0)
         .padding(12.0)
@@ -245,7 +289,7 @@ fn engine_line(s: &AppState, p: Palette) -> El {
         .child(el().pt(5.0).child(status_dot(p, look.tone, look.pulse)))
         .child(info)
         .children(look.retry.then(|| {
-            Button::new("Retry")
+            Button::new(t("settings.retry"))
                 .small()
                 .icon(&icons::REFRESH)
                 .key("settings-engine-retry")
@@ -256,13 +300,13 @@ fn engine_line(s: &AppState, p: Palette) -> El {
 
 fn api_summary(s: &AppState) -> String {
     if !s.api.prefs.on {
-        return "Off".to_owned();
+        return t("api.summary_off");
     }
     match &s.api.status {
-        _ if api::blocked(s).is_some() => "On, cannot start".to_owned(),
-        Status::Listening(addr) => format!("On · {}", api::url(s, *addr)),
-        Status::Failed(_) => "On, not listening".to_owned(),
-        Status::Starting | Status::Off => "On, starting…".to_owned(),
+        _ if api::blocked(s).is_some() => t("api.summary_blocked"),
+        Status::Listening(addr) => tf("api.summary_on", &[("url", &api::url(s, *addr))]),
+        Status::Failed(_) => t("api.summary_failed"),
+        Status::Starting | Status::Off => t("api.summary_starting"),
     }
 }
 
@@ -290,9 +334,9 @@ fn status_line(s: &AppState, p: Palette) -> Option<El> {
         (Tone::Danger, e.clone())
     } else {
         match &s.api.status {
-            Status::Listening(addr) => (Tone::Success, format!("Listening on {}", api::url(s, *addr))),
+            Status::Listening(addr) => (Tone::Success, tf("api.listening", &[("url", &api::url(s, *addr))])),
             Status::Failed(e) => (Tone::Danger, e.clone()),
-            Status::Starting | Status::Off => (Tone::Neutral, "Starting…".to_owned()),
+            Status::Starting | Status::Off => (Tone::Neutral, t("api.starting")),
         }
     };
     Some(kit::notice(&p, tone, &msg).key("api-status"))
@@ -303,9 +347,9 @@ fn api_section(s: &AppState, p: Palette) -> El {
     let mut c = col().key("api-section").w_full().gap(16.0).px(6.0).pb(6.0);
     c = c.child(setting_row(
         p,
-        "Turn on API",
-        "Lets scripts and other programs use Mimvox, as long as the app is open.",
-        switch(p, "api-on", "Turn on API", prefs.on, true, move |s: &mut AppState| api::set_on(s, !prefs.on)),
+        &t("api.turn_on"),
+        &t("api.turn_on_detail"),
+        switch(p, "api-on", &t("api.turn_on"), prefs.on, true, move |s: &mut AppState| api::set_on(s, !prefs.on)),
     ));
     c = c.child(docs_row(s, p));
     c = c.children(status_line(s, p));
@@ -313,13 +357,13 @@ fn api_section(s: &AppState, p: Palette) -> El {
     let address = segmented(
         p,
         "api-address",
-        &["This computer only (127.0.0.1)", "Local network"],
+        &[&t("api.this_computer"), &t("api.local_network")],
         usize::from(prefs.lan),
         |s: &mut AppState, i| api::set_lan(s, i == 1),
     );
     c =
         c.child(
-            col().w_full().gap(8.0).child(text("Address").font(ty::LABEL).color(p.text)).child(
+            col().w_full().gap(8.0).child(text(t("api.address")).font(ty::LABEL).color(p.text)).child(
                 row().w_full().gap(10.0).center_y().child(address).child(el().grow(1.0)).child(port_field(s, p)),
             ),
         );
@@ -329,32 +373,19 @@ fn api_section(s: &AppState, p: Palette) -> El {
     c = c.child(token_block(s, p));
 
     let (require_detail, require_on) = if prefs.lan {
-        ("Always on for the local network.", true)
+        (t("api.require_lan"), true)
     } else {
-        if prefs.require_token {
-            ("On: every program needs it.", true)
-        } else {
-            ("Off: programs on this computer get in without it. Web pages never do.", false)
-        }
+        if prefs.require_token { (t("api.require_on"), true) } else { (t("api.require_off"), false) }
     };
     c = c.child(setting_row(
         p,
-        "Require token",
-        require_detail,
-        switch(p, "api-require-token", "Require token", require_on, !prefs.lan, move |s: &mut AppState| {
+        &t("api.require"),
+        &require_detail,
+        switch(p, "api-require-token", &t("api.require"), require_on, !prefs.lan, move |s: &mut AppState| {
             api::set_require_token(s, !require_on)
         }),
     ));
-    c.child(
-        text(format!(
-            "OpenAI-compatible: base URL {}/v1, the token as the API key (Authorization: Bearer <token>).",
-            hint_url(s)
-        ))
-        .key("api-hint")
-        .font(ty::CAPTION)
-        .color(p.text_faint)
-        .wrap(),
-    )
+    c.child(text(tf("api.hint", &[("url", &hint_url(s))])).key("api-hint").font(ty::CAPTION).color(p.text_faint).wrap())
 }
 
 fn docs_row(s: &AppState, p: Palette) -> El {
@@ -365,9 +396,9 @@ fn docs_row(s: &AppState, p: Palette) -> El {
     };
     let url = api::docs_url(s, listening.unwrap_or(prefs.addr()));
     let detail = match listening {
-        Some(_) => "Every endpoint, with try-it, in your browser.",
-        None if !prefs.on => "Turn on the API to open the docs.",
-        None => "Opens once the API is listening.",
+        Some(_) => t("api.docs_on"),
+        None if !prefs.on => t("api.docs_off"),
+        None => t("api.docs_wait"),
     };
     let ink = if listening.is_some() { p.accent } else { p.text_faint };
     let link = row()
@@ -385,13 +416,13 @@ fn docs_row(s: &AppState, p: Palette) -> El {
     let link = match listening {
         Some(_) => link
             .href(url.clone())
-            .label(format!("Open API docs, {url}"))
-            .help("Open in your browser")
+            .label(tf("api.docs_open", &[("url", &url)]))
+            .help(t("api.docs_browser"))
             .focusable(true)
             .cursor(rune::Cursor::Pointer),
-        None => link.role("link").label(format!("API docs, {url}")).disabled(true),
+        None => link.role("link").label(tf("api.docs_link", &[("url", &url)])).disabled(true),
     };
-    setting_row(p, "API docs", detail, link)
+    setting_row(p, &t("api.docs"), &detail, link)
 }
 
 fn hint_url(s: &AppState) -> String {
@@ -425,7 +456,7 @@ fn port_field(s: &AppState, p: Palette) -> El {
         .child(
             rune::text_input(edit, ty::BODY)
                 .key("api-port")
-                .label("Port")
+                .label(t("api.port"))
                 .single_line()
                 .w_full()
                 .color(p.text)
@@ -434,7 +465,7 @@ fn port_field(s: &AppState, p: Palette) -> El {
                 .on_edit(|s: &mut AppState| &mut s.api.port)
                 .on_submit(|s: &mut AppState, _| api::apply_port(s)),
         );
-    let mut r = row().gap(8.0).center_y().child(text("Port").font(ty::LABEL).color(p.text_dim)).child(well);
+    let mut r = row().gap(8.0).center_y().child(text(t("api.port")).font(ty::LABEL).color(p.text_dim)).child(well);
     if api::port_dirty(s) {
         r = r.child(Button::new("Apply").small().key("api-port-apply").on_press(api::apply_port).build(p));
     }
@@ -447,7 +478,7 @@ fn token_block(s: &AppState, p: Palette) -> El {
     let shown = match token {
         Some(t) if s.api.token_shown => t.to_owned(),
         Some(t) => "•".repeat(t.chars().count().min(32)),
-        None => s.api.token_error.clone().unwrap_or_else(|| "No token yet".to_owned()),
+        None => s.api.token_error.clone().unwrap_or_else(|| t("api.no_token")),
     };
     let value = row()
         .key("api-token-value")
@@ -465,16 +496,23 @@ fn token_block(s: &AppState, p: Palette) -> El {
         .gap(6.0)
         .center_y()
         .child(
-            Button::new(if s.api.token_shown { "Hide" } else { "Show" })
+            Button::new(if s.api.token_shown { t("api.hide") } else { t("api.show") })
                 .small()
                 .key("api-token-show")
                 .disabled(!has)
                 .on_press(|s| s.api.token_shown = !s.api.token_shown)
                 .build(p),
         )
-        .child(Button::new("Copy").small().key("api-token-copy").disabled(!has).on_press_tx(api::copy_token).build(p))
         .child(
-            Button::new("New token")
+            Button::new(t("api.copy"))
+                .small()
+                .key("api-token-copy")
+                .disabled(!has)
+                .on_press_tx(api::copy_token)
+                .build(p),
+        )
+        .child(
+            Button::new(t("api.new_token"))
                 .small()
                 .icon(&icons::REFRESH)
                 .key("api-token-new")
@@ -483,17 +521,15 @@ fn token_block(s: &AppState, p: Palette) -> El {
                 .build(p),
         );
     let source = match &s.api.token {
-        Some((_, TokenSource::Env)) => {
-            format!("From {}: New token is off while it is set.", mimvox_api::token::TOKEN_ENV)
-        }
-        Some((_, TokenSource::File(path))) => format!("Saved in {}", path.display()),
+        Some((_, TokenSource::Env)) => tf("api.token_env", &[("var", &mimvox_api::token::TOKEN_ENV)]),
+        Some((_, TokenSource::File(path))) => tf("api.token_file", &[("path", &path.display())]),
         None => String::new(),
     };
     let mut c = col()
         .key("api-token")
         .w_full()
         .gap(8.0)
-        .child(text("Token").font(ty::LABEL).color(p.text))
+        .child(text(t("api.token")).font(ty::LABEL).color(p.text))
         .child(row().w_full().gap(10.0).center_y().child(value).child(buttons));
     if s.api.confirm_new_token {
         c = c.child(
@@ -506,23 +542,16 @@ fn token_block(s: &AppState, p: Palette) -> El {
                 .radius(radius::CONTROL)
                 .fill(p.warn.alpha(0.1))
                 .border(1.0, p.warn.alpha(0.35))
+                .child(text(t("api.new_token_ask")).font(ty::BODY).color(p.text).wrap().grow(1.0).min_w(0.0))
                 .child(
-                    text("Make a new token? Programs that use the current one stop working.")
-                        .font(ty::BODY)
-                        .color(p.text)
-                        .wrap()
-                        .grow(1.0)
-                        .min_w(0.0),
-                )
-                .child(
-                    Button::new("Keep")
+                    Button::new(t("api.keep"))
                         .small()
                         .key("api-token-keep")
                         .on_press(|s| s.api.confirm_new_token = false)
                         .build(p),
                 )
                 .child(
-                    Button::new("New token")
+                    Button::new(t("api.new_token"))
                         .small()
                         .danger()
                         .key("api-token-new-yes")
@@ -549,7 +578,7 @@ fn notice(p: Palette) -> El {
     let card = col()
         .key("api-notice")
         .role("dialog")
-        .label("Before you turn on the API")
+        .label(t("api.notice_title"))
         .w(520.0)
         .padding(22.0)
         .gap(12.0)
@@ -558,18 +587,18 @@ fn notice(p: Palette) -> El {
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
         .on_press(|_: &mut AppState| {})
-        .child(text("Before you turn on the API").font(ty::TITLE).color(p.text))
-        .child(point("Clone only your own voice, or one whose owner gave you permission."))
-        .child(point("The speech model's weights are licensed CC BY-NC 4.0: no commercial use."))
-        .child(point("Anyone who can reach the address can use your voices and read and write files through the API."))
+        .child(text(t("api.notice_title")).font(ty::TITLE).color(p.text))
+        .child(point(&t("api.notice_own")))
+        .child(point(&t("api.notice_license")))
+        .child(point(&t("api.notice_reach")))
         .child(
             row()
                 .w_full()
                 .gap(8.0)
                 .justify_end()
-                .child(Button::new("Cancel").key("api-notice-cancel").on_press(api::decline_notice).build(p))
+                .child(Button::new(t("api.cancel")).key("api-notice-cancel").on_press(api::decline_notice).build(p))
                 .child(
-                    Button::new("Turn on")
+                    Button::new(t("api.notice_ok"))
                         .primary()
                         .icon(&icons::POWER)
                         .key("api-notice-ok")
@@ -688,6 +717,11 @@ fn scene_folded(s: &mut AppState) {
     s.settings.fold = None;
 }
 
+fn scene_language(s: &mut AppState) {
+    listening(s, false);
+    s.settings.fold = Some(Section::Language);
+}
+
 fn modules_demo(s: &mut AppState) {
     demo(s);
     s.settings.fold = Some(Section::Modules);
@@ -723,6 +757,7 @@ pub fn scenes() -> &'static [super::Scene] {
         ("settings_api_new_token", scene_new_token),
         ("settings_api_other_engine", scene_other_engine),
         ("settings_folded", scene_folded),
+        ("settings_language", scene_language),
         ("settings_modules", scene_modules),
         ("settings_modules_confirm_remove", scene_modules_confirm_remove),
         ("settings_modules_installing", scene_modules_installing),
