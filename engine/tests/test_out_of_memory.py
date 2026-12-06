@@ -147,6 +147,7 @@ def test_macos_waits_after_a_stop_until_the_memory_is_back():
     assert memguard.settled(2, memguard.MAC_SETTLE_S)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="no SIGKILL")
 def test_macos_stops_one_worker_and_decides_nothing_until_its_memory_is_back(monkeypatch):
     gb = 2**30
     sizes = {os.getpid(): gb // 10, 10: 46 * gb // 10, 11: gb // 10}
