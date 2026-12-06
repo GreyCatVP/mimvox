@@ -99,6 +99,7 @@ pub mod icons {
         "trash",
         r#"<path d="M3 4.4H13M6.4 4.4V3A.8.8 0 0 1 7.2 2.2H8.8A.8.8 0 0 1 9.6 3V4.4M4.2 4.4L4.8 12.8A1 1 0 0 0 5.8 13.8H10.2A1 1 0 0 0 11.2 12.8L11.8 4.4"/>"#
     );
+    stroke_icon!(BRACKETS, "brackets", r#"<path d="M6 3H4V13H6M10 3H12V13H10"/>"#);
     stroke_icon!(UNDO, "undo", r#"<path d="M5.5 3.4L2.8 6.2L5.5 9M2.8 6.2H10A3.2 3.2 0 0 1 10 12.6H7"/>"#);
     stroke_icon!(REDO, "redo", r#"<path d="M10.5 3.4L13.2 6.2L10.5 9M13.2 6.2H6A3.2 3.2 0 0 0 6 12.6H9"/>"#);
     stroke_icon!(POWER, "power", r#"<path d="M8 2.2V7.4M4.7 4.3A5 5 0 1 0 11.3 4.3"/>"#);
@@ -699,6 +700,7 @@ pub struct TextArea<'a> {
     min_h: f32,
     lines: Option<(usize, usize)>,
     on_submit: Option<Handler>,
+    spans: Vec<rune::Span>,
 }
 
 impl<'a> TextArea<'a> {
@@ -712,6 +714,7 @@ impl<'a> TextArea<'a> {
             min_h: 120.0,
             lines: None,
             on_submit: None,
+            spans: Vec::new(),
         }
     }
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
@@ -731,6 +734,11 @@ impl<'a> TextArea<'a> {
         self.lines = Some((min, max));
         self
     }
+    /// Styled byte ranges of the text (highlights).
+    pub fn spans(mut self, spans: Vec<rune::Span>) -> Self {
+        self.spans = spans;
+        self
+    }
     /// Runs on Ctrl/Cmd+Enter.
     pub fn on_submit(mut self, f: impl Fn(&mut AppState) + 'static) -> Self {
         self.on_submit = Some(Rc::new(f));
@@ -745,6 +753,7 @@ impl<'a> TextArea<'a> {
         }
         field = field
             .color(p.text)
+            .spans(self.spans)
             .placeholder(self.placeholder, p.text_faint)
             .caret(p.accent, p.accent.alpha(0.3))
             .on_edit(edit_access(move |s: &mut AppState| access(s)))

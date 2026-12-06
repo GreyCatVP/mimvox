@@ -1100,6 +1100,7 @@ fn models(s: &mut AppState, ids: &[&str]) {
                 name: name.into(),
                 languages: langs.iter().map(|l| (*l).to_string()).collect(),
                 design: *id != "chatterbox",
+                marks: Vec::new(),
             }
         })
         .collect();

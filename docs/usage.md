@@ -773,6 +773,25 @@ The defaults are the validated settings; you do not need to change them.
 
 ![The Model menu in the Style panel, with OmniVoice, VoxCPM2 and Chatterbox installed](screenshots/usage-speak-models.png)
 
+### Speech marks: laugh, whisper, slow
+
+Write a mark in square brackets in the text to change how it is read. **Marks** at the top of the text box inserts
+one where the cursor is. The words are always English, whatever the language of the text.
+
+| Mark | What it does | Models |
+| --- | --- | --- |
+| `[laugh]` `[sigh]` `[oh]` `[ah]` `[hmm]` | A sound in that place: a laugh, a sigh, a surprised "oh" or "ah", a displeased "hmm". | OmniVoice |
+| `[whisper]` `[shout]` `[sad]` `[happy]` `[angry]` | Reads from the mark to the end of its sentence in that style. | VoxCPM2 |
+| `[slow]` `[fast]` | Reads from the mark to the end of its sentence slower or faster. | All |
+
+For example: `Well [laugh] that went better than I thought. [whisper] Don't tell anyone yet.`
+
+A mark the chosen model does not use is left out, and a line under the text box says so (for example *Chatterbox does
+not use [whisper]; VoxCPM2 does.*). The marks the model uses are highlighted in the text, the others are greyed out.
+Other brackets are read as before: OmniVoice's phonemes such as `[B EY1 S]` and its own tags such as `[laughter]` still
+work, and parentheses are ordinary text. Marks work the same in Book, in Redub's re-spoken lines, in the API and in
+the MCP server. There is no mark for stressing a single word: none of the models can do it.
+
 ### Word stress (Ukrainian)
 
 **With the Ukrainian speech part installed** (setup's "Ukrainian speech", or **Install** next to "Exact Ukrainian
