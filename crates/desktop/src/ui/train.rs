@@ -635,7 +635,14 @@ fn setup_view(s: &AppState, p: &Palette) -> El {
                         .gap(14.0)
                         .child(stat(p, "RECORDED", format!("{:.1} min", x.total_minutes)))
                         .child(stat(p, "PARTS", x.parts.to_string()))
-                        .child(stat(p, "RECOMMENDED", format!("{} epochs", x.recommended_epochs)))
+                        .child(stat(
+                            p,
+                            "RECOMMENDED",
+                            match x.recommended_epochs {
+                                0 => "—".to_owned(),
+                                n => format!("{n} epochs"),
+                            },
+                        ))
                         .child(
                             col()
                                 .gap(6.0)

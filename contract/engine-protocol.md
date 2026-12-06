@@ -92,13 +92,20 @@ shows the message.
 
 On macOS no kernel limit is open to an unprivileged process (jetsam limits need root, `RLIMIT_AS` is far below the
 address space a process already reserves), and the system's memory pressure events never reach the engine, so the engine
-reads the system's own pressure level (`kern.memorystatus_vm_pressure_level`) while a worker runs: every 0.02 s while
-Mimvox's footprint (`phys_footprint`, GPU memory included) rises, else every 0.2 s. When the level is "warning" or
-worse while that footprint is above its size when the current request began and still rising, the engine SIGKILLs the
-worker that grew most, which then counts as out of memory like a kill on Linux: the idle models release their memory,
-then stop, and the request runs again. The level stays at "warning" for seconds after memory is freed, so until it is
-normal again the next stop also waits until the share of available memory (`kern.memorystatus_level`) is as low as at
-the last one. Pressure that other programs cause while Mimvox does not grow stops nothing. The graphics
+reads the system's own signs while a worker runs: every 0.02 s while Mimvox's footprint (`phys_footprint`, GPU memory
+included) rises, else every 0.2 s. A pressure level (`kern.memorystatus_vm_pressure_level`) of "warning" alone means the
+system compresses memory, which slows nothing down; it swaps once the compressor fills. Its signs of that are the
+swapper woken for want of memory (`vm.compressor.swapper.wakeups.*`: swap threshold exceeded, free pages below the
+reserve, thrashing), segments queued to swap out under pressure (`vm.compressor.compactor.swapouts_queued_pressure`,
+measured 0.1-0.3 s before they went out) and pages swapped out (`vm_statistics64.swapouts`); none of them moved while
+the warning came from compressing alone. So while that footprint is above its size when the current request began and
+grew in the last 5 s (VoxCPM2 reading its weights made the system swap 2.2 s after its footprint stopped growing), the
+engine SIGKILLs the worker that grew most when the level is "critical", or "warning" with one of those signs since its
+last look. The kill then counts as out of memory like a kill on Linux: the idle models release their memory, then stop,
+and the request runs again. After a kill nothing else is decided until the stopped worker has gone and the level is
+normal again, or for 2 s, time for the engine to release the idle models (the level stayed at "warning" 2.6 s while
+they held the memory); growth then counts from Mimvox's size at that moment.
+Pressure that other programs cause while Mimvox does not grow stops nothing. The graphics
 card shares the RAM, so an MPS out-of-memory error says "not enough free RAM" too. As a last resort a job that crashes without reporting itself emits
 `job.error {"code":"internal","message","detail"?}`.
 

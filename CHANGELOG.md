@@ -21,6 +21,14 @@
   fit (VoxCPM2 on a 24 GB Mac went into swap), and a model it stopped was started again and then reported as an
   error. Now Mimvox watches the Mac's own memory pressure: when the Mac runs short while a model grows, that model is
   stopped and the app says which model could not run, like on Linux and Windows.
+* **A Mac with room runs models instead of stopping them:** a Mac reports memory pressure as soon as it starts to
+  compress memory, which slows nothing down, and Mimvox stopped models there: the OmniVoice warm-up at start (the first
+  speech took 12.8 s instead of 1.6 s), Whisper loading, and Chatterbox, which could not speak at all on a 24 GB Mac.
+  Now a model is stopped only when the Mac swaps or is about to while Mimvox grows; Chatterbox speaks in 17 s. After
+  a stop, Mimvox waits until the stopped model is gone and the Mac has settled before deciding again, so it no longer
+  stops an idle model right after and skips the retry.
+* **The player shows the full length at the end of a take:** it showed 0:02 with its marker at the end of 0:03.
+* **Training no longer recommends 0 epochs** next to "Too short"; it shows a dash.
 * **Character voices say when the graphics card is too small for them:** on a card smaller than the language model,
   finding who speaks said to close programs and try again, though it could never fit. Now it says the card is too
   small and suggests reading the book in one voice.

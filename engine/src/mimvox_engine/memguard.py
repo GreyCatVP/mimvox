@@ -5,9 +5,9 @@ Windows has no such information, and its low-memory notification fires on ordina
 where Chatterbox and Whisper still finished at that point); so the watcher keeps a ring of small buffers, touching one
 per cycle, and when Windows has evicted the one touched a ring ago, it is evicting memory in use, which is the computer
 starting to freeze. A Job Object caps the engine and its workers at the commit the other programs leave (under WDDM GPU
-memory is charged to commit too). macOS: while the system's own memory pressure level is "warning" or worse and Mimvox's
-footprint grows, the worker that grew most is stopped; there is no kernel limit an unprivileged process could set
-instead.
+memory is charged to commit too). macOS: while Mimvox's footprint grows and the system's memory pressure is "warning"
+with its swapper woken for want of memory, or "critical", the worker that grew most is stopped; there is no kernel
+limit an unprivileged process could set instead.
 """
 
 from __future__ import annotations
@@ -46,6 +46,19 @@ MAC_PRESSURE_CRITICAL = 4
 # Measured: memory copied at 12 GB/s went from the pressure warning to critical in 0.25 s.
 MAC_WATCH_FAST_S = 0.02
 MAC_WATCH_S = 0.2
+# Measured: after a stop the pressure was normal again in 0.15 s when the stopped worker had held most of the memory,
+# and stayed at warning 2.6 s when idle models held it until the engine released them.
+MAC_SETTLE_S = 2.0
+# Measured: the swapper woke up to 2.2 s after Mimvox's footprint stopped growing (VoxCPM2 reading its weights).
+MAC_GROWN_S = 5.0
+# The swapper woke for want of memory (the other wake-ups, for fragmentation or compaction, are housekeeping), or the
+# compressor queued segments to swap out under pressure: measured 0.1-0.3 s before they went out.
+MAC_SWAP_SIGNS = (
+    b"vm.compressor.swapper.wakeups.swap_threshold_exceeded",
+    b"vm.compressor.swapper.wakeups.free_below_reserved",
+    b"vm.compressor.swapper.wakeups.thrashing_detected",
+    b"vm.compressor.compactor.swapouts_queued_pressure",
+)
 
 _job: dict[str, object] = {"kills": 0}
 _wake = threading.Event()
@@ -638,6 +651,7 @@ def _darwin() -> Any:
 
     libc = ctypes.CDLL(None, use_errno=True)
     libc.sysctlbyname.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t]
+    libc.mach_host_self.restype = ctypes.c_uint32
     proc = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
     proc.proc_listchildpids.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_int]
     proc.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
@@ -646,11 +660,11 @@ def _darwin() -> Any:
 
 def _sysctl_int(name: bytes, default: int) -> int:
     ctypes, libc, _ = _darwin()
-    value = ctypes.c_int32(default)
+    value = ctypes.c_uint64(0)
     size = ctypes.c_size_t(ctypes.sizeof(value))
     if libc.sysctlbyname(name, ctypes.byref(value), ctypes.byref(size), None, 0):
         return default
-    return value.value
+    return value.value & 0xFFFFFFFF if size.value == 4 else value.value
 
 
 def _pressure() -> int:
@@ -659,9 +673,24 @@ def _pressure() -> int:
 
 
 def _free_level() -> int:
-    """The share of memory the system counts as available, 0-100; unlike the pressure level it rises the moment memory
-    is freed (measured: the level stayed at warning for 8 s after 9.5 GB were freed)."""
+    """The share of memory the system counts as available, 0-100, for the log."""
     return _sysctl_int(b"kern.memorystatus_level", 100)
+
+
+def _swapouts() -> int:
+    """Bytes the system has swapped out since it started (``vm_statistics64.swapouts``, in pages)."""
+    ctypes, libc, _ = _darwin()
+    stats = (ctypes.c_uint64 * 40)()
+    count = ctypes.c_uint32(ctypes.sizeof(stats) // 4)
+    if libc.host_statistics64(libc.mach_host_self(), 4, ctypes.byref(stats), ctypes.byref(count)):  # HOST_VM_INFO64
+        return 0
+    return int(stats[15]) * os.sysconf("SC_PAGESIZE")  # vm_statistics64.swapouts: 64-bit slot 15
+
+
+def _swap_signs() -> int:
+    """Grows when the system swaps or is about to (MAC_SWAP_SIGNS, on macOS versions that have them), or pages went to
+    swap. Measured on a 24 GB Mac: none of them moved while the warning came from compressing alone."""
+    return _swapouts() + sum(max(0, _sysctl_int(name, 0)) for name in MAC_SWAP_SIGNS)
 
 
 def _mac_children() -> list[int]:
@@ -686,12 +715,18 @@ def _refresh_darwin() -> None:
     _job["start"] = _footprint(os.getpid()) + sum(sizes.values())
 
 
-def pressing(pressure: int, ours: int, start: int, before: int, free: int, floor: int | None) -> bool:
-    """The system is short of memory while Mimvox grows: above its size when the request began, and still rising. After
-    a stop, until the pressure is normal again, only once memory is as short as it was then (``floor``)."""
-    if pressure < MAC_PRESSURE_WARN or ours <= start or ours <= before:
+def pressing(pressure: int, ours: int, start: int, still_s: float, swapping: bool) -> bool:
+    """The system runs short of memory because Mimvox grows: above its size when the request began and grown in the
+    last MAC_GROWN_S (``still_s`` ago), while the pressure is critical, or a warning with the system swapping or about
+    to. A warning alone only means the system compresses memory, which costs nothing that runs."""
+    if ours <= start or still_s > MAC_GROWN_S:
         return False
-    return floor is None or free <= floor or pressure >= MAC_PRESSURE_CRITICAL
+    return pressure >= MAC_PRESSURE_CRITICAL or (pressure >= MAC_PRESSURE_WARN and swapping)
+
+
+def settled(pressure: int, since: float) -> bool:
+    """After a stop: the pressure is normal again, or the engine had MAC_SETTLE_S to release the idle models."""
+    return pressure < MAC_PRESSURE_WARN or since >= MAC_SETTLE_S
 
 
 def grower(sizes: dict[int, int], start: dict[int, int]) -> int:
@@ -713,37 +748,55 @@ def _watch_darwin() -> None:
             continue
         rising = False
         try:
-            sizes = {p: size for p in pids if (size := _footprint(p))}  # 0: ended, not reaped yet
-            ours = _footprint(os.getpid()) + sum(sizes.values())
-            _job["peak"] = max(ours, int(_job.get("peak", 0)))
-            rising = ours > before
-            start = int(_job.get("start", 0))
-            pressure, free = _pressure(), _free_level()
-            if pressure < MAC_PRESSURE_WARN:
-                _job.pop("floor", None)
-            if sizes and pressing(pressure, ours, start, before, free, _job.get("floor")):
-                pid = grower(sizes, _job.get("sizes", {}))
-                _job["kills"] = int(_job["kills"]) + 1
-                floor = _job.get("floor")
-                _job["floor"] = free
-                os.kill(pid, signal.SIGKILL)
-                log.warning(
-                    "stopped pid %d (%.1f GB) for want of memory: memory pressure %d (%d%% available, %s at the last "
-                    "stop) while Mimvox grew from %.1f to %.1f GB",
-                    pid,
-                    sizes[pid] / 2**30,
-                    pressure,
-                    free,
-                    "none" if floor is None else f"{floor}%",
-                    start / 2**30,
-                    ours / 2**30,
-                )
-                ours -= sizes[pid]
-                _job["start"] = ours
-            before = ours
+            ours = _tick_darwin(pids, before)
+            rising, before = ours > before, ours
         except Exception:
             log.debug("memory watch failed", exc_info=True)
         time.sleep(MAC_WATCH_FAST_S if rising else MAC_WATCH_S)
+
+
+def _tick_darwin(pids: list[int], before: int) -> int:
+    """One look at the workers; returns Mimvox's footprint. After a stop nothing is decided until the stopped worker
+    has gone and the system has settled, so that the request's retry runs once the idle models have released theirs."""
+    sizes = {p: size for p in pids if (size := _footprint(p))}  # 0: ended, not reaped yet
+    ours = _footprint(os.getpid()) + sum(sizes.values())
+    _job["peak"] = max(ours, int(_job.get("peak", 0)))
+    now = time.monotonic()
+    if ours > before:
+        _job["grew"] = now
+    signs = _swap_signs()
+    swapping = signs > int(_job.get("signs", signs))
+    _job["signs"] = signs
+    _stopped.intersection_update(sizes)
+    if _stopped:
+        return ours
+    pressure, free = _pressure(), _free_level()
+    if "stop" in _job:
+        if not settled(pressure, now - float(_job["stop"])):  # type: ignore[arg-type]
+            return ours
+        del _job["stop"]
+        _job["start"] = ours
+        return ours
+    start = int(_job.get("start", 0))
+    if not sizes or not pressing(pressure, ours, start, now - float(_job.get("grew", now)), swapping):
+        return ours
+    pid = grower(sizes, _job.get("sizes", {}))
+    _job["kills"] = int(_job["kills"]) + 1
+    _job["stop"] = now
+    _stopped.add(pid)
+    os.kill(pid, signal.SIGKILL)
+    log.warning(
+        "stopped pid %d (%.1f GB) for want of memory: memory pressure %d%s (%d%% available) while Mimvox grew from "
+        "%.1f to %.1f GB",
+        pid,
+        sizes[pid] / 2**30,
+        pressure,
+        ", the system swapping" if swapping else "",
+        free,
+        start / 2**30,
+        ours / 2**30,
+    )
+    return ours
 
 
 def _setup_darwin() -> None:
@@ -752,4 +805,4 @@ def _setup_darwin() -> None:
     _job["mac"] = True
     _refresh_darwin()
     threading.Thread(target=_watch_darwin, name="memory-watch", daemon=True).start()
-    log.info("memory watch: a worker is stopped when the system reports memory pressure while Mimvox grows")
+    log.info("memory watch: a worker is stopped when the system swaps or is about to while Mimvox grows")
