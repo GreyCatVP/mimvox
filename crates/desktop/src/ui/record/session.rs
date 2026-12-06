@@ -1,6 +1,7 @@
 use super::pick::level_tone;
 use super::widgets::*;
 use super::{Level, Phase, RecordState, Take, TakeStatus, Verdict};
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use crate::ui::theme;
 use rune::{Color, El, ScrollSpec, col, el, row};
@@ -44,14 +45,14 @@ pub fn view(r: &RecordState, p: Pal) -> El {
         .w_full()
         .center_y()
         .gap(12.0)
-        .child(button(p, "back", "All presets", BtnKind::Ghost, !r.recording(), |s: &mut AppState| {
+        .child(button(p, "back", &t("record.all_presets"), BtnKind::Ghost, !r.recording(), |s: &mut AppState| {
             s.record.back_to_pick()
         }))
         .child(txt(plan.title.clone(), 17.0, 650.0, p.text))
-        .child(chip(p, format!("goal {}", fmt_min(plan.target_minutes)), Tone::Neutral))
+        .child(chip(p, tf("record.goal", &[("duration", &fmt_min(plan.target_minutes))]), Tone::Neutral))
         .child(el().grow(1.0))
         .child(super::mic::chip(r, p))
-        .child(txt("Space  record / stop", 12.5, 500.0, p.text_faint));
+        .child(txt(t("record.space_hint"), 12.5, 500.0, p.text_faint));
 
     let main = if r.phase == Phase::Summary { summary_card(r, p) } else { recorder_card(r, p) };
     let mid = row().w_full().grow(1.0).min_h(0.0).gap(16.0).child(main).child(sidebar(r, p));
@@ -69,14 +70,14 @@ fn recorder_card(r: &RecordState, p: Pal) -> El {
         .w_full()
         .center_y()
         .gap(10.0)
-        .child(txt(format!("Part {} of {}", r.current + 1, n), 14.0, 700.0, p.accent))
+        .child(txt(tf("record.part_of", &[("part", &(r.current + 1)), ("total", &n)]), 14.0, 700.0, p.accent))
         .child(txt(part.title.clone(), 14.0, 500.0, p.text_dim))
         .child(el().grow(1.0))
-        .child(chip(p, format!("about {}", fmt_dur(part.est_seconds)), Tone::Neutral))
+        .child(chip(p, tf("record.about_duration", &[("duration", &fmt_dur(part.est_seconds))]), Tone::Neutral))
         .child(button(
             p,
             "import",
-            "Import file…",
+            &t("record.import_file"),
             BtnKind::Secondary,
             !r.recording() && !r.importing,
             |s: &mut AppState| crate::ui::record::import_file(s),
@@ -112,9 +113,9 @@ fn recorder_card(r: &RecordState, p: Pal) -> El {
             .w(110.0),
         );
     let warn_line: El = if too_loud && active.is_some() {
-        txt("Too loud. Move back from the microphone or lower the input volume.", 13.5, 650.0, p.bad)
+        txt(t("record.too_loud"), 13.5, 650.0, p.bad)
     } else if active.is_some() {
-        txt("Recording. Read the text naturally, press Space when you finish.", 13.5, 500.0, p.text_dim)
+        txt(t("record.recording_hint"), 13.5, 500.0, p.text_dim)
     } else {
         el().h(18.0)
     };
@@ -126,18 +127,25 @@ fn recorder_card(r: &RecordState, p: Pal) -> El {
         .w_full()
         .center_y()
         .gap(14.0)
-        .child(button(p, "prev", "Previous", BtnKind::Secondary, can_nav && r.current > 0, |s: &mut AppState| {
-            let c = s.record.current;
-            s.record.goto(c.wrapping_sub(1));
-        }))
+        .child(button(
+            p,
+            "prev",
+            &t("record.previous"),
+            BtnKind::Secondary,
+            can_nav && r.current > 0,
+            |s: &mut AppState| {
+                let c = s.record.current;
+                s.record.goto(c.wrapping_sub(1));
+            },
+        ))
         .child(el().grow(1.0))
         .child(col().items_center().gap(6.0).child(big).child(txt(
             if rec {
-                "Stop"
+                t("record.stop")
             } else if take.status == TakeStatus::Saved {
-                "Record again"
+                t("record.record_again")
             } else {
-                "Record"
+                t("record.record")
             },
             13.0,
             600.0,
@@ -147,15 +155,22 @@ fn recorder_card(r: &RecordState, p: Pal) -> El {
         .child(button(
             p,
             "play",
-            if r.playing { "Pause take" } else { "Play take" },
+            &if r.playing { t("record.pause_take") } else { t("record.play_take") },
             BtnKind::Secondary,
             can_nav && take.path.is_some(),
             |s: &mut AppState| crate::ui::record::toggle_play(s),
         ))
-        .child(button(p, "next", "Next", BtnKind::Secondary, can_nav && r.current + 1 < n, |s: &mut AppState| {
-            let c = s.record.current;
-            s.record.goto(c + 1);
-        }));
+        .child(button(
+            p,
+            "next",
+            &t("record.next"),
+            BtnKind::Secondary,
+            can_nav && r.current + 1 < n,
+            |s: &mut AppState| {
+                let c = s.record.current;
+                s.record.goto(c + 1);
+            },
+        ));
 
     let over = r.import_over && !rec_now(r);
     let card = panel(p)
@@ -182,8 +197,8 @@ fn recorder_card(r: &RecordState, p: Pal) -> El {
                 .inert()
                 .fill(p.bg_top.alpha(0.9))
                 .border(2.0, p.accent)
-                .child(txt(format!("Release to use this file for part {}", r.current + 1), 18.0, 650.0, p.text))
-                .child(txt("It is checked and added like a live recording.", 13.5, 450.0, p.text_dim)),
+                .child(txt(tf("record.drop_for_part", &[("part", &(r.current + 1))]), 18.0, 650.0, p.text))
+                .child(txt(t("record.drop_checked"), 13.5, 450.0, p.text_dim)),
         )
     } else {
         card
@@ -199,7 +214,7 @@ fn record_button(p: Pal, recording: bool, ready: bool) -> El {
     let mut b = row()
         .key("rec-toggle")
         .role("button")
-        .label(if recording { "Stop recording" } else { "Start recording" })
+        .label(if recording { t("record.stop_recording") } else { t("record.start_recording") })
         .size(84.0, 84.0)
         .center()
         .radius(42.0)
@@ -226,85 +241,98 @@ fn verdict_tone(v: Option<Verdict>) -> Tone {
     }
 }
 
-fn verdict_word(v: Option<Verdict>) -> &'static str {
+fn verdict_word(v: Option<Verdict>) -> String {
     match v {
-        Some(Verdict::Ok) => "Sounds good",
-        Some(Verdict::Warn) => "Usable, with notes",
-        Some(Verdict::Bad) => "Please record again",
-        None => "",
+        Some(Verdict::Ok) => t("record.verdict_ok"),
+        Some(Verdict::Warn) => t("record.verdict_warn"),
+        Some(Verdict::Bad) => t("record.verdict_bad"),
+        None => String::new(),
     }
 }
 
-fn take_banner(r: &RecordState, p: Pal, t: &Take) -> El {
+fn take_banner(r: &RecordState, p: Pal, take: &Take) -> El {
     if let Some((msg, tone)) = &r.notice
-        && (r.recording() || t.status == TakeStatus::Empty || *tone == Tone::Danger)
+        && (r.recording() || take.status == TakeStatus::Empty || *tone == Tone::Danger)
     {
         return txt(msg.clone(), 14.0, 600.0, tone.color(p)).wrap();
     }
     let mut c = col().w_full().gap(6.0);
-    match t.status {
+    match take.status {
         TakeStatus::Empty => {
-            return if r.recording() {
-                el().h(0.0)
-            } else {
-                txt("Press Space or the red button, then read the text above out loud.", 14.0, 500.0, p.text_dim)
-            };
+            return if r.recording() { el().h(0.0) } else { txt(t("record.press_space"), 14.0, 500.0, p.text_dim) };
         }
         TakeStatus::Checking => {
             c = c.child(txt(
-                match &t.imported {
-                    Some(n) => format!("Checking {n}..."),
-                    None => "Checking your recording...".to_string(),
+                match &take.imported {
+                    Some(n) => tf("record.checking_file", &[("file", n)]),
+                    None => t("record.checking_take"),
                 },
                 14.0,
                 600.0,
                 p.text_dim,
             ))
         }
-        TakeStatus::Saving => c = c.child(txt("Saving...", 14.0, 600.0, p.text_dim)),
+        TakeStatus::Saving => c = c.child(txt(t("record.saving"), 14.0, 600.0, p.text_dim)),
         TakeStatus::Failed => {
-            c = c
-                .child(txt(t.error.clone().unwrap_or_else(|| "Something went wrong".into()), 14.0, 600.0, p.bad).wrap())
+            c = c.child(
+                txt(take.error.clone().unwrap_or_else(|| t("record.something_wrong")), 14.0, 600.0, p.bad).wrap(),
+            )
         }
         TakeStatus::Saved | TakeStatus::Rejected => {
-            let tone = verdict_tone(t.verdict);
+            let tone = verdict_tone(take.verdict);
             let head = row()
                 .w_full()
                 .center_y()
                 .gap(10.0)
-                .child(chip(p, if t.status == TakeStatus::Saved { "Saved" } else { "Not saved" }, tone))
+                .child(chip(
+                    p,
+                    if take.status == TakeStatus::Saved { t("record.saved") } else { t("record.not_saved") },
+                    tone,
+                ))
                 .child(txt(
-                    format!("{}  {}", fmt_dur(t.duration_s), verdict_word(t.verdict)),
+                    format!("{}  {}", fmt_dur(take.duration_s), verdict_word(take.verdict)),
                     14.0,
                     650.0,
                     tone.color(p),
                 ))
                 .child(el().grow(1.0));
-            let head = if t.status == TakeStatus::Saved
-                && t.verdict == Some(Verdict::Warn)
+            let head = if take.status == TakeStatus::Saved
+                && take.verdict == Some(Verdict::Warn)
                 && r.next_open(r.current).is_some()
             {
-                head.child(button(p, "continue", "Continue", BtnKind::Primary, !r.recording(), |s: &mut AppState| {
-                    if let Some(n) = s.record.next_open(s.record.current) {
-                        s.record.goto(n);
-                    }
-                }))
-            } else if t.status == TakeStatus::Saved && t.verdict == Some(Verdict::Warn) {
-                head.child(button(p, "finish", "Finish", BtnKind::Primary, true, |s: &mut AppState| {
+                head.child(button(
+                    p,
+                    "continue",
+                    &t("record.continue"),
+                    BtnKind::Primary,
+                    !r.recording(),
+                    |s: &mut AppState| {
+                        if let Some(n) = s.record.next_open(s.record.current) {
+                            s.record.goto(n);
+                        }
+                    },
+                ))
+            } else if take.status == TakeStatus::Saved && take.verdict == Some(Verdict::Warn) {
+                head.child(button(p, "finish", &t("record.finish"), BtnKind::Primary, true, |s: &mut AppState| {
                     s.record.phase = Phase::Summary
                 }))
-            } else if t.status == TakeStatus::Rejected {
-                head.child(button(p, "retry", "Record again", BtnKind::Danger, !r.recording(), |s: &mut AppState| {
-                    crate::ui::record::rerecord(s)
-                }))
+            } else if take.status == TakeStatus::Rejected {
+                head.child(button(
+                    p,
+                    "retry",
+                    &t("record.record_again"),
+                    BtnKind::Danger,
+                    !r.recording(),
+                    |s: &mut AppState| crate::ui::record::rerecord(s),
+                ))
             } else {
                 head
             };
             c = c.child(head);
-            if let Some(n) = &t.imported {
-                c = c.child(txt(format!("Imported from {n}"), 13.0, 500.0, p.text_faint));
+            if let Some(n) = &take.imported {
+                c = c.child(txt(tf("record.imported_from", &[("file", n)]), 13.0, 500.0, p.text_faint));
             }
-            for i in &t.issues {
+            for i in &take.issues {
                 c = c.child(txt(format!("- {i}"), 13.5, 450.0, p.text_dim).wrap());
             }
             if let Some((msg, _)) = &r.notice {
@@ -319,20 +347,20 @@ fn sidebar(r: &RecordState, p: Pal) -> El {
     let Some(plan) = &r.plan else { return el() };
     let mut list = col().w_full().gap(6.0).scroll(ScrollSpec { stick_bottom: false }).grow(1.0).min_h(0.0);
     for (i, part) in plan.parts.iter().enumerate() {
-        let t = r.takes.get(i).cloned().unwrap_or_default();
+        let take = r.takes.get(i).cloned().unwrap_or_default();
         let sel = i == r.current && r.phase == Phase::Session;
-        let (dot, sub): (Color, String) = match t.status {
-            TakeStatus::Saved => (verdict_tone(t.verdict).color(p), fmt_dur(t.duration_s)),
-            TakeStatus::Checking | TakeStatus::Saving => (p.text_faint, "checking".into()),
-            TakeStatus::Rejected => (p.bad, "re-record".into()),
-            TakeStatus::Failed => (p.bad, "error".into()),
+        let (dot, sub): (Color, String) = match take.status {
+            TakeStatus::Saved => (verdict_tone(take.verdict).color(p), fmt_dur(take.duration_s)),
+            TakeStatus::Checking | TakeStatus::Saving => (p.text_faint, t("record.part_checking")),
+            TakeStatus::Rejected => (p.bad, t("record.part_rerecord")),
+            TakeStatus::Failed => (p.bad, t("record.part_error")),
             TakeStatus::Empty => (Color::TRANSPARENT, format!("~{}", fmt_dur(part.est_seconds))),
         };
         let recording_here = r.active.as_ref().is_some_and(|a| a.part == i);
         let row_el = row()
             .key(format!("part-{}", i + 1))
             .role("button")
-            .label(format!("Part {}", i + 1))
+            .label(tf("record.part", &[("part", &(i + 1))]))
             .w_full()
             .h(46.0)
             .px(12.0)
@@ -344,7 +372,7 @@ fn sidebar(r: &RecordState, p: Pal) -> El {
             .hover(p.glass_hover)
             .focusable(true)
             .on_press(move |s: &mut AppState| s.record.goto(i))
-            .child(if t.status == TakeStatus::Empty && !recording_here {
+            .child(if take.status == TakeStatus::Empty && !recording_here {
                 el().size(12.0, 12.0).radius(6.0).border(1.5, p.text_faint)
             } else {
                 el().size(12.0, 12.0).radius(6.0).fill(if recording_here { p.bad } else { dot })
@@ -353,7 +381,7 @@ fn sidebar(r: &RecordState, p: Pal) -> El {
                 col()
                     .grow(1.0)
                     .min_w(0.0)
-                    .child(txt(format!("Part {}", i + 1), 13.5, 650.0, p.text).a11y_hidden())
+                    .child(txt(tf("record.part", &[("part", &(i + 1))]), 13.5, 650.0, p.text).a11y_hidden())
                     .child(txt(part.title.clone(), 11.5, 450.0, p.text_faint).truncate().a11y_hidden()),
             )
             .child(txt(sub, 12.5, 600.0, p.text_dim).a11y_hidden());
@@ -364,7 +392,7 @@ fn sidebar(r: &RecordState, p: Pal) -> El {
         .min_h(0.0)
         .padding(14.0)
         .gap(10.0)
-        .child(txt("Parts", 13.0, 700.0, p.text_dim).pl(6.0))
+        .child(txt(t("record.parts_heading"), 13.0, 700.0, p.text_dim).pl(6.0))
         .child(list)
 }
 
@@ -375,29 +403,29 @@ fn footer(r: &RecordState, p: Pal) -> El {
     let level = level_of(r);
     let (cta, msg): (El, String) = match next_step(r) {
         Next::Train => (
-            button(p, "cta", "Ready to train", BtnKind::Primary, !r.recording(), |s: &mut AppState| {
+            button(p, "cta", &t("record.ready_to_train"), BtnKind::Primary, !r.recording(), |s: &mut AppState| {
                 s.screen = Screen::Train
             }),
             r.summary
                 .as_ref()
                 .map(|s| s.message.clone())
                 .filter(|m| !m.is_empty())
-                .unwrap_or_else(|| "You have enough speech to train your voice.".into()),
+                .unwrap_or_else(|| t("record.enough_to_train")),
         ),
         Next::Speak => (
-            button(p, "cta", "Ready to speak", BtnKind::Primary, !r.recording(), |s: &mut AppState| {
+            button(p, "cta", &t("record.ready_to_speak"), BtnKind::Primary, !r.recording(), |s: &mut AppState| {
                 s.screen = Screen::Speak
             }),
-            "Your voice is ready. You can speak any text with it now.".into(),
+            t("record.voice_ready_speak"),
         ),
         Next::More => {
             let need = (plan.target_minutes - total).max(0.0);
             (
-                button(p, "cta", "Keep recording", BtnKind::Secondary, false, |_| {}),
+                button(p, "cta", &t("record.keep_recording"), BtnKind::Secondary, false, |_| {}),
                 if total <= 0.0 {
-                    "Record your first part to get started.".to_string()
+                    t("record.first_part")
                 } else {
-                    format!("About {} more to go.", fmt_min(need))
+                    tf("record.more_to_go", &[("duration", &fmt_min(need))])
                 },
             )
         }
@@ -422,7 +450,7 @@ fn footer(r: &RecordState, p: Pal) -> El {
                                 p.text,
                             ))
                             .child(txt(
-                                format!("{}/{} parts", r.saved_count(), plan.parts.len()),
+                                tn("record.parts_done", plan.parts.len() as u64, &[("done", &r.saved_count())]),
                                 12.5,
                                 500.0,
                                 p.text_faint,
@@ -440,11 +468,9 @@ fn summary_card(r: &RecordState, p: Pal) -> El {
     let level = level_of(r);
     let tone = level_tone(level);
     let (title, body) = match next_step(r) {
-        Next::Train => ("All parts recorded", "Your recordings are enough to train a high quality copy of your voice."),
-        Next::Speak => {
-            ("Your voice is ready", "Quick cloning needs no training. Type any text and hear it in your voice.")
-        }
-        Next::More => ("A little more to record", "Record the parts that are still empty to reach the goal."),
+        Next::Train => (t("record.summary_train_title"), t("record.summary_train_body")),
+        Next::Speak => (t("record.summary_speak_title"), t("record.summary_speak_body")),
+        Next::More => (t("record.summary_more_title"), t("record.summary_more_body")),
     };
     let msg = r.summary.as_ref().map(|s| s.message.clone()).filter(|m| !m.is_empty()).unwrap_or_default();
     let mut c = panel(p)
@@ -458,7 +484,7 @@ fn summary_card(r: &RecordState, p: Pal) -> El {
         .child(txt(title, 30.0, 700.0, p.text))
         .child(txt(body, 16.0, 450.0, p.text_dim).wrap().max_w(520.0))
         .child(txt(
-            format!("{} recorded in {} parts", fmt_min(r.total_minutes()), r.saved_count()),
+            tn("record.recorded_in_parts", r.saved_count() as u64, &[("duration", &fmt_min(r.total_minutes()))]),
             15.0,
             650.0,
             p.text,
@@ -466,22 +492,34 @@ fn summary_card(r: &RecordState, p: Pal) -> El {
     if !msg.is_empty() {
         c = c.child(txt(msg, 13.5, 450.0, p.text_faint).wrap().max_w(520.0));
     }
-    let mut actions =
-        row().gap(12.0).child(button(p, "review", "Review parts", BtnKind::Secondary, true, |s: &mut AppState| {
-            s.record.phase = Phase::Session
-        }));
+    let mut actions = row().gap(12.0).child(button(
+        p,
+        "review",
+        &t("record.review_parts"),
+        BtnKind::Secondary,
+        true,
+        |s: &mut AppState| s.record.phase = Phase::Session,
+    ));
     match next_step(r) {
         Next::Train => {
-            actions =
-                actions.child(button(p, "go-train", "Ready to train", BtnKind::Primary, true, |s: &mut AppState| {
-                    s.screen = Screen::Train
-                }))
+            actions = actions.child(button(
+                p,
+                "go-train",
+                &t("record.ready_to_train"),
+                BtnKind::Primary,
+                true,
+                |s: &mut AppState| s.screen = Screen::Train,
+            ))
         }
         Next::Speak => {
-            actions =
-                actions.child(button(p, "go-speak", "Ready to speak", BtnKind::Primary, true, |s: &mut AppState| {
-                    s.screen = Screen::Speak
-                }))
+            actions = actions.child(button(
+                p,
+                "go-speak",
+                &t("record.ready_to_speak"),
+                BtnKind::Primary,
+                true,
+                |s: &mut AppState| s.screen = Screen::Speak,
+            ))
         }
         Next::More => {}
     }

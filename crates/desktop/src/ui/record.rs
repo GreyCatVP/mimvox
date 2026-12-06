@@ -13,6 +13,7 @@ use super::shell;
 use super::theme;
 use crate::audio::{CaptureEvent, MeterSink, Recorder};
 use crate::engine::EngineMsg;
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use rune::{Cx, El, Key, KeyEvent, TextEdit, Tx, col, el};
 use serde::Deserialize;
@@ -75,12 +76,12 @@ impl Level {
             _ => Level::TooShort,
         }
     }
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
-            Level::TooShort => "Too short",
-            Level::ZeroShot => "Quick clone",
-            Level::Trainable => "Trainable",
-            Level::Great => "Great",
+            Level::TooShort => t("record.level_too_short"),
+            Level::ZeroShot => t("record.level_quick_clone"),
+            Level::Trainable => t("record.level_trainable"),
+            Level::Great => t("record.level_great"),
         }
     }
 }
@@ -378,7 +379,7 @@ impl RecordState {
     fn ensure_voice(&mut self) {
         if self.voice_id.is_none() && !self.creating_voice {
             let language = self.plan.as_ref().map_or_else(|| self.lang().to_owned(), |p| p.language.clone());
-            let name = self.new_voice_name.take().unwrap_or_else(|| "My voice".to_owned());
+            let name = self.new_voice_name.take().unwrap_or_else(|| t("record.default_voice_name"));
             self.creating_voice =
                 self.request("voices.create", json!({"name": name, "language": language}), Pending::CreateVoice);
         }
@@ -396,25 +397,25 @@ impl RecordState {
 
     fn send_failed(&mut self, what: Pending) {
         match what {
-            Pending::Presets => self.presets = Load::Failed("The engine is not running".into()),
+            Pending::Presets => self.presets = Load::Failed(t("record.engine_not_running")),
             Pending::Analyze => {
                 self.analyzing = false;
-                self.analyze_error = Some("The engine is not running".into());
+                self.analyze_error = Some(t("record.engine_not_running"));
             }
             Pending::CreateVoice => {
                 self.creating_voice = false;
-                self.notice = Some(("The engine is not running".into(), Tone::Danger));
+                self.notice = Some((t("record.engine_not_running"), Tone::Danger));
             }
             Pending::Check { part, .. } | Pending::Add { part, .. } => {
-                self.set_take_failed(part, "The engine is not running")
+                self.set_take_failed(part, &t("record.engine_not_running"))
             }
             Pending::Combine { .. } => {
                 self.importing = false;
-                self.notice = Some(("The engine is not running".into(), Tone::Danger));
+                self.notice = Some((t("record.engine_not_running"), Tone::Danger));
             }
             Pending::FilesCreate { .. } | Pending::FilesCombine { .. } | Pending::FilesAdd { .. } => {
                 self.creating_voice = false;
-                self.files.stage = FilesStage::Failed { message: "The engine is not running".into() };
+                self.files.stage = FilesStage::Failed { message: t("record.engine_not_running") };
             }
             Pending::Summary => {}
         }
@@ -448,7 +449,7 @@ impl RecordState {
             return;
         }
         let typed = self.files.name.text.trim();
-        let name = if typed.is_empty() { "My voice".to_owned() } else { typed.to_owned() };
+        let name = if typed.is_empty() { t("record.default_voice_name") } else { typed.to_owned() };
         // A stand-in: media.combine gives the new voice the language heard in the files.
         let language = self.lang().to_owned();
         if self.request(
@@ -457,7 +458,7 @@ impl RecordState {
             Pending::FilesCreate { paths, name: name.clone() },
         ) {
             self.creating_voice = true;
-            self.files.stage = FilesStage::Working { voice: name, note: "Creating the voice…".into() };
+            self.files.stage = FilesStage::Working { voice: name, note: t("record.files_creating") };
         }
     }
 
@@ -467,9 +468,9 @@ impl RecordState {
             params["remove_music"] = json!(on);
         }
         let note = if paths.len() == 1 {
-            "Checking and cleaning the recording…".to_owned()
+            t("record.files_checking_one")
         } else {
-            format!("Checking and cleaning {} files…", paths.len())
+            tn("record.files_checking", paths.len() as u64, &[])
         };
         if self.request("media.combine", params, Pending::FilesCombine { voice_id, name: name.clone() }) {
             self.files.stage = FilesStage::Working { voice: name, note };
@@ -516,7 +517,7 @@ impl RecordState {
         let language = self.own_language.clone();
         self.analyzing = self.request("text.analyze", json!({ "text": text, "language": language }), Pending::Analyze);
         if !self.analyzing {
-            self.analyze_error = Some("The engine is still starting".into());
+            self.analyze_error = Some(t("record.engine_starting"));
         }
     }
 
@@ -565,7 +566,7 @@ impl RecordState {
         // the level test must not hold the microphone while recording
         self.mic_set_open(false);
         if self.plan.is_none() || self.voice_id.is_none() {
-            self.notice = Some(("Preparing your voice, one moment".into(), widgets::Tone::Neutral));
+            self.notice = Some((t("record.preparing_voice"), widgets::Tone::Neutral));
             return;
         }
         self.capture_seq += 1;
@@ -610,7 +611,7 @@ impl RecordState {
                     json!({ "path": p, "expected_s": expected }),
                     Pending::Check { part, path: info.path },
                 ) {
-                    self.set_take_failed(part, "The engine is not running");
+                    self.set_take_failed(part, &t("record.engine_not_running"));
                 }
             }
             Err(e) => self.set_take_failed(part, &errors::logged(errors::NOT_SAVED, e)),
@@ -623,7 +624,7 @@ impl RecordState {
             return;
         }
         if self.plan.is_none() || self.voice_id.is_none() {
-            self.notice = Some(("Preparing your voice, one moment".into(), Tone::Neutral));
+            self.notice = Some((t("record.preparing_voice"), Tone::Neutral));
             return;
         }
         let n = paths.len();
@@ -634,7 +635,7 @@ impl RecordState {
         }
         if self.request("media.combine", params, Pending::Combine { part }) {
             self.importing = true;
-            self.notice = Some((format!("Combining {n} files into one recording…"), Tone::Neutral));
+            self.notice = Some((tn("record.combining", n as u64, &[]), Tone::Neutral));
         }
     }
 
@@ -651,21 +652,21 @@ impl RecordState {
         }
         self.import_take(path);
         let mins = f(v, "duration_s") / 60.0;
-        let mut msg = format!("{used} files combined into one recording ({mins:.1} min).");
+        let mut msg = vec![tn("record.combined", used as u64, &[("minutes", &format!("{mins:.1}"))])];
         let music = v.get("music_files").and_then(Value::as_u64).unwrap_or(0);
         if music > 0 {
-            msg.push_str(&format!(" Background music removed from {music} of them."));
+            msg.push(tn("record.combined_music", music, &[]));
         } else if let Some(why) = v
             .get("music_reason")
             .and_then(Value::as_str)
             .filter(|w| w.contains("not installed") || w.contains("failed"))
         {
-            msg.push_str(&format!(" Background music not removed: {why}."));
+            msg.push(tf("record.combined_music_kept", &[("why", &why)]));
         }
         if !skipped.is_empty() {
-            msg.push_str(&format!(" Skipped: {}.", skipped.join(", ")));
+            msg.push(tf("record.combined_skipped", &[("files", &skipped.join(&t("common.list_separator")))]));
         }
-        self.notice = Some((msg, if skipped.is_empty() { Tone::Neutral } else { Tone::Warning }));
+        self.notice = Some((msg.join(" "), if skipped.is_empty() { Tone::Neutral } else { Tone::Warning }));
     }
 
     fn import_take(&mut self, path: PathBuf) {
@@ -673,7 +674,7 @@ impl RecordState {
             return;
         }
         if self.plan.is_none() || self.voice_id.is_none() {
-            self.notice = Some(("Preparing your voice, one moment".into(), Tone::Neutral));
+            self.notice = Some((t("record.preparing_voice"), Tone::Neutral));
             return;
         }
         if self.phase == Phase::Summary {
@@ -789,9 +790,7 @@ impl RecordState {
                 self.presets = Load::Ready(list);
                 self.presets_lang.clone_from(&self.presets_asked);
             }
-            (Pending::Presets, Err(e)) => {
-                self.presets = Load::Failed(errors::say_or(e, "The texts to read aloud could not be loaded."))
-            }
+            (Pending::Presets, Err(e)) => self.presets = Load::Failed(errors::say_or(e, &t("record.presets_failed"))),
             (Pending::FilesCreate { paths, name }, r) => {
                 self.creating_voice = false;
                 match r.as_ref().ok().and_then(|v| v.pointer("/voice/id")).and_then(Value::as_str) {
@@ -804,8 +803,8 @@ impl RecordState {
                     }
                     None => {
                         let message = r.as_ref().err().map_or_else(
-                            || "The voice could not be made. Try again.".to_owned(),
-                            |e| errors::say_or(e, "The voice could not be made. Try again."),
+                            || t("record.voice_not_made"),
+                            |e| errors::say_or(e, &t("record.voice_not_made")),
                         );
                         self.files.stage = FilesStage::Failed { message };
                     }
@@ -819,17 +818,14 @@ impl RecordState {
                     .map(|a| a.iter().map(|x| format!("{} ({})", st(x, "name"), st(x, "reason"))).collect())
                     .unwrap_or_default();
                 if !skipped.is_empty() {
-                    notes.push(format!("Left out: {}.", skipped.join(", ")));
+                    notes.push(tf("record.files_left_out", &[("files", &skipped.join(&t("common.list_separator")))]));
                 }
                 let music = v.get("music_files").and_then(Value::as_u64).unwrap_or(0);
                 if music > 0 {
-                    notes.push(format!(
-                        "Background music removed from {music} file{}.",
-                        if music == 1 { "" } else { "s" }
-                    ));
+                    notes.push(tn("record.files_music_removed", music, &[]));
                 }
                 if v.get("language_set").and_then(Value::as_bool).unwrap_or(false) {
-                    notes.push(format!("Language: {} (heard in the files).", super::lang::name(st(v, "language"))));
+                    notes.push(tf("record.files_language", &[("lang", &super::lang::name(st(v, "language")))]));
                     self.voices_dirty = true;
                 }
                 // A part number of its own, away from the reading parts (1, 2, ...), so neither replaces the other.
@@ -839,14 +835,11 @@ impl RecordState {
                         .map_or(0, |d| d.as_secs() % 1_000_000);
                 let params = json!({ "voice_id": voice_id, "part_index": part, "path": st(v, "path") });
                 if self.request("dataset.add", params, Pending::FilesAdd { name: name.clone(), notes }) {
-                    self.files.stage =
-                        FilesStage::Working { voice: name, note: "Saving the recording in the voice…".into() };
+                    self.files.stage = FilesStage::Working { voice: name, note: t("record.files_saving") };
                 }
             }
             (Pending::FilesCombine { .. }, Err(e)) => {
-                self.files.stage = FilesStage::Failed {
-                    message: errors::say_or(e, "These files could not be used. Try other files."),
-                };
+                self.files.stage = FilesStage::Failed { message: errors::say_or(e, &t("record.files_unusable")) };
             }
             (Pending::FilesAdd { name, mut notes }, Ok(v)) => {
                 let sum = parse_summary(v.get("summary").unwrap_or(v));
@@ -878,7 +871,7 @@ impl RecordState {
             }
             (Pending::Analyze, Err(e)) => {
                 self.analyzing = false;
-                self.analyze_error = Some(errors::say_or(e, "The text could not be checked. Try again."));
+                self.analyze_error = Some(errors::say_or(e, &t("record.text_not_checked")));
             }
             (Pending::CreateVoice, r) => {
                 self.creating_voice = false;
@@ -890,14 +883,14 @@ impl RecordState {
                         self.refresh_summary();
                     }
                     Err(e) => {
-                        let text = errors::say_or(e, "The voice could not be made. Try again.");
+                        let text = errors::say_or(e, &t("record.voice_not_made"));
                         self.notice = Some((text, widgets::Tone::Danger))
                     }
                 }
             }
             (Pending::Check { part, path }, Ok(v)) => self.on_check(part, path, v),
             (Pending::Check { part, .. }, Err(e)) => {
-                self.set_take_failed(part, &errors::say_or(e, "The recording could not be checked. Record it again."))
+                self.set_take_failed(part, &errors::say_or(e, &t("record.take_not_checked")))
             }
             (Pending::Add { part, dest }, Ok(v)) => self.on_added(part, dest, v),
             (Pending::Add { part, .. }, Err(e)) => self.set_take_failed(part, &errors::say_or(e, errors::NOT_SAVED)),
@@ -906,7 +899,7 @@ impl RecordState {
                 match r {
                     Ok(v) => self.on_combined(part, v),
                     Err(e) => {
-                        let text = errors::say_or(e, "The files could not be combined. Try other files.");
+                        let text = errors::say_or(e, &t("record.files_not_combined"));
                         self.notice = Some((text, Tone::Danger))
                     }
                 }
@@ -929,17 +922,17 @@ impl RecordState {
         } else {
             self.takes.get(part).map_or(0.0, |t| t.duration_s)
         };
-        let Some(t) = self.takes.get_mut(part) else { return };
-        t.verdict = Some(verdict);
-        t.issues = issues;
-        t.duration_s = duration;
+        let Some(take) = self.takes.get_mut(part) else { return };
+        take.verdict = Some(verdict);
+        take.issues = issues;
+        take.duration_s = duration;
         if verdict == Verdict::Bad {
-            t.status = TakeStatus::Rejected;
+            take.status = TakeStatus::Rejected;
             return;
         }
-        t.status = TakeStatus::Saving;
+        take.status = TakeStatus::Saving;
         let Some(voice) = self.voice_id.clone() else {
-            self.set_take_failed(part, "No voice to save into");
+            self.set_take_failed(part, &t("record.no_voice_to_save"));
             return;
         };
         let dest = self.data_dir.join("voices").join(&voice).join("dataset").join(format!("part{}.wav", part + 1));
@@ -950,7 +943,7 @@ impl RecordState {
             params["start_over"] = json!(true);
         }
         if !self.request("dataset.add", params, Pending::Add { part, dest }) {
-            self.set_take_failed(part, "The engine is not running");
+            self.set_take_failed(part, &t("record.engine_not_running"));
         }
     }
 
@@ -995,8 +988,8 @@ impl RecordState {
         }
         let (verdict, dur) = self.takes.get(part).map_or((None, 0.0), |t| (t.verdict, t.duration_s));
         if verdict == Some(Verdict::Ok) && part == self.current {
-            self.notice =
-                Some((format!("Part {} saved ({})", part + 1, widgets::fmt_dur(dur)), widgets::Tone::Success));
+            let text = tf("record.part_saved", &[("part", &(part + 1)), ("duration", &widgets::fmt_dur(dur))]);
+            self.notice = Some((text, widgets::Tone::Success));
             match self.next_open(part) {
                 Some(n) => self.current = n,
                 None => self.phase = Phase::Summary,
@@ -1145,8 +1138,12 @@ fn current_take(s: &AppState) -> Option<PathBuf> {
 
 pub fn toggle_play(s: &mut AppState) {
     let Some(path) = current_take(s) else { return };
-    let title = format!("Part {} take", s.record.current + 1);
-    let what = s.record.part().map(|p| format!("Record · {}", p.title)).unwrap_or_else(|| "Record".to_owned());
+    let title = tf("record.play_title", &[("part", &(s.record.current + 1))]);
+    let what = s
+        .record
+        .part()
+        .map(|p| tf("record.play_source_part", &[("title", &p.title)]))
+        .unwrap_or_else(|| t("record.play_source"));
     if let Err(e) = super::playbar::toggle(s, &path, title, what, super::playbar::Source::Record) {
         s.record.notice = Some((e, Tone::Danger));
     }
@@ -1212,7 +1209,7 @@ pub fn kept_voice(s: &AppState) -> Option<&shell::VoiceInfo> {
 
 /// "My voice (French) #2": the name of a new voice nobody typed a name for.
 pub fn plain_name(s: &AppState, lang: &str) -> String {
-    let base = format!("My voice ({})", super::lang::name(lang));
+    let base = tf("record.plain_name", &[("lang", &super::lang::name(lang))]);
     let n = s.shell.voices.iter().filter(|v| v.name.starts_with(&base)).count() + 1;
     format!("{base} #{n}")
 }
@@ -1228,7 +1225,10 @@ fn begin_in_language(s: &mut AppState, plan: Plan) {
         let typed = s.record.new_name.text.trim().to_owned();
         let name = if typed.is_empty() { plain_name(s, &lang) } else { typed };
         let notice = kept.map(|v| {
-            let text = format!("“{}” stays in {}; this goes into “{name}”.", v.name, super::lang::name(v.lang()));
+            let text = tf(
+                "record.stays_in_goes_into",
+                &[("voice", &v.name), ("lang", &super::lang::name(v.lang())), ("new", &name)],
+            );
             (text, Tone::Neutral)
         });
         s.record.voice_id = None;
@@ -1256,11 +1256,7 @@ pub fn record_over(s: &mut AppState) {
     s.record.voice_id = Some(v.id.clone());
     s.record.over = true;
     s.record.begin(plan);
-    let text = format!(
-        "Recording over “{}”: its {} recordings and trained model are replaced when you save the first part.",
-        v.name,
-        super::lang::name(v.lang())
-    );
+    let text = tf("record.recording_over", &[("voice", &v.name), ("lang", &super::lang::name(v.lang()))]);
     s.record.notice = Some((text, Tone::Warning));
 }
 
@@ -1308,7 +1304,7 @@ pub fn record_own(s: &mut AppState) {
     let plan = Plan {
         id: "custom".into(),
         language,
-        title: "Your own text".into(),
+        title: t("record.own_text"),
         target_minutes: a.est_minutes,
         trains_rvc: a.level >= Level::Trainable,
         parts: a.parts,
