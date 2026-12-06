@@ -3,6 +3,7 @@
 mod audio;
 #[cfg(target_os = "linux")]
 mod desktop;
+mod i18n;
 mod state;
 mod ui;
 mod update;
@@ -134,6 +135,11 @@ fn main() {
         #[cfg(windows)]
         engine::hold_app_mutex();
     }
+    let saved = ui::onboarding::setting(i18n::SAVED_KEY);
+    // Snapshots stay English unless MIMVOX_LANG asks for another language.
+    let saved = if rune::is_headless() { Some("en") } else { saved.as_ref().and_then(|v| v.as_str()) };
+    i18n::set(i18n::chosen(saved));
+    i18n::name_rune_labels();
     // Before `run`, so every window opened afterwards shows it.
     let _ = rune::set_app_icon(ICON_PNG);
     #[cfg(target_os = "linux")]

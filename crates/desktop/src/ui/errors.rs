@@ -184,6 +184,8 @@ mod tests {
 
     /// The text of every danger toast and every fallback given to [`say_or`], [`say_event`] and [`logged`].
     fn app_sentences(ui: &Path) -> Vec<String> {
+        let english: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(crate::i18n::Lang::En.source()).unwrap();
         let mut out = Vec::new();
         for path in rs_files(ui) {
             let src = std::fs::read_to_string(&path).unwrap();
@@ -193,13 +195,37 @@ mod tests {
                     if call == "toast(" && parts.get(1).is_none_or(|t| !t.contains("Danger")) {
                         continue;
                     }
-                    if let Some(a) = parts.get(arg).filter(|a| a.contains('"')) {
+                    let Some(a) = parts.get(arg).filter(|a| a.contains('"')) else { continue };
+                    if is_lookup(a) {
+                        let key = a.split('"').nth(1).unwrap_or_default();
+                        let text = english.get(key).and_then(|v| v.as_str());
+                        out.push(plain(text.unwrap_or_else(|| panic!("no English text for {key}"))));
+                    } else {
                         out.push(render(a));
                     }
                 }
             }
         }
         out
+    }
+
+    /// An English text with each `{name}` filled by a plain word.
+    fn plain(text: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some((before, after)) = rest.split_once('{') {
+            out.push_str(before);
+            out.push_str("Anna");
+            rest = after.split_once('}').map_or("", |(_, r)| r);
+        }
+        out + rest
+    }
+
+    /// Holds a key given to `t`, `tf` or `tn`, whose English text is the sentence shown.
+    fn is_lookup(arg: &str) -> bool {
+        ["t(", "tf(", "tn("].iter().any(|call| {
+            arg.match_indices(call).any(|(i, _)| !arg[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+        })
     }
 
     fn rs_files(dir: &Path) -> Vec<std::path::PathBuf> {

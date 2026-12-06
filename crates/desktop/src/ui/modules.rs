@@ -3,6 +3,7 @@ use super::setuprun::{self, COMPONENTS, Component, SPEECH_MODELS};
 use super::shell::{self, EngineStatus};
 use super::theme::{Palette, radius, ty};
 use crate::engine::EngineMsg;
+use crate::i18n::{t, tf, tn};
 use crate::state::AppState;
 use rune::{El, col, row, text};
 use serde_json::json;
@@ -35,19 +36,19 @@ pub fn reset(s: &mut AppState) {
 }
 
 /// Changing a part restarts the engine, which would end what it is doing.
-fn busy_reason(s: &AppState) -> Option<&'static str> {
+fn busy_reason(s: &AppState) -> Option<String> {
     if setuprun::running(s) {
-        Some("Setup is running.")
+        Some(t("modules.busy_setup"))
     } else if s.book.running() {
-        Some("A book is being read: pause it first.")
+        Some(t("modules.busy_book"))
     } else if s.speak.is_generating() {
-        Some("Speech is being made.")
+        Some(t("modules.busy_speech"))
     } else if super::train::is_training(s) {
-        Some("A voice is training.")
+        Some(t("modules.busy_training"))
     } else if s.redub.busy() {
-        Some("Redub is working.")
+        Some(t("modules.busy_redub"))
     } else if !matches!(s.shell.engine, EngineStatus::Ready { .. }) {
-        Some("Wait for the engine to start.")
+        Some(t("modules.busy_engine"))
     } else {
         None
     }
@@ -94,29 +95,34 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
 
 pub fn summary(s: &AppState) -> String {
     if setuprun::running(s) {
-        return "Setup is running…".to_owned();
+        return t("modules.summary_setup");
     }
     if s.shell.components.is_none() {
-        return "Waiting for the engine".to_owned();
+        return t("modules.summary_wait");
     }
-    let count = |want: Status| COMPONENTS.iter().filter(|c| c.id != "speech" && status(s, c.id) == want).count();
-    [(count(Status::On), "on"), (count(Status::Off), "off"), (count(Status::Missing), "not installed")]
-        .iter()
-        .filter(|(n, _)| *n > 0)
-        .map(|(n, word)| format!("{n} {word}"))
-        .collect::<Vec<_>>()
-        .join(", ")
+    let count = |want: Status| COMPONENTS.iter().filter(|c| c.id != "speech" && status(s, c.id) == want).count() as u64;
+    let (on, off, missing) = (count(Status::On), count(Status::Off), count(Status::Missing));
+    [
+        (on > 0).then(|| tn("modules.count_on", on, &[])),
+        (off > 0).then(|| tn("modules.count_off", off, &[])),
+        (missing > 0).then(|| tn("modules.count_missing", missing, &[])),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(&t("common.list_separator"))
 }
 
 pub fn section(s: &AppState, p: Palette) -> El {
-    let mut body = col().key("modules-list").w_full().gap(12.0).px(6.0).pb(6.0).child(
-        text("Optional parts of the speech engine. Turning one off keeps its files; removing it frees the disk. The speech engine and at least one voice-cloning model are always installed.")
-            .font(ty::CAPTION)
-            .color(p.text_dim)
-            .wrap(),
-    );
+    let mut body = col()
+        .key("modules-list")
+        .w_full()
+        .gap(12.0)
+        .px(6.0)
+        .pb(6.0)
+        .child(text(t("modules.intro")).font(ty::CAPTION).color(p.text_dim).wrap());
     if let Some(why) = busy_reason(s).filter(|_| !setuprun::running(s)) {
-        body = body.child(super::voices::kit::notice(&p, Tone::Neutral, why));
+        body = body.child(super::voices::kit::notice(&p, Tone::Neutral, &why));
     }
     if setuprun::running(s) || matches!(s.setup.phase, setuprun::Phase::Error(_) | setuprun::Phase::Finished(false)) {
         body = body.child(setuprun::panel(s, p));
@@ -135,9 +141,9 @@ fn module_row(s: &AppState, p: Palette, c: &'static Component) -> El {
         && state == Status::On
         && SPEECH_MODELS.iter().filter(|m| status(s, m) == Status::On).count() == 1;
     let (word, tone) = match state {
-        Status::On => ("On", Tone::Success),
-        Status::Off => ("Off", Tone::Warning),
-        Status::Missing => ("Not installed", Tone::Neutral),
+        Status::On => (t("modules.on"), Tone::Success),
+        Status::Off => (t("modules.off"), Tone::Warning),
+        Status::Missing => (t("modules.missing"), Tone::Neutral),
     };
     let info = col()
         .grow(1.0)
@@ -148,29 +154,28 @@ fn module_row(s: &AppState, p: Palette, c: &'static Component) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(text(c.label).font(ty::LABEL).color(p.text))
-                .child(badge(p, word, tone))
+                .child(badge(p, &word, tone))
                 .child(text(format!("{:.1} GB", c.gb)).font(ty::CAPTION).color(p.text_faint)),
         )
         .child(text(c.what).font(ty::CAPTION).color(p.text_dim).wrap())
-        .children(last_model.then(|| {
-            text("The only voice-cloning model: install another one to turn this one off or remove it.")
-                .font(ty::CAPTION)
-                .color(p.text_faint)
-                .wrap()
-        }));
+        .children(last_model.then(|| text(t("modules.last_model")).font(ty::CAPTION).color(p.text_faint).wrap()));
     // Turn off / Remove and the delete confirmation swap at once: cross-fading, both sets overlapped and overflowed.
     let mut actions = row().key(format!("module-actions-{id}")).gap(8.0).center_y().instant_changes();
     if s.modules.confirm_remove == Some(id) {
         actions = actions
-            .child(text(format!("Delete {:.1} GB?", c.gb)).font(ty::CAPTION).color(p.text_dim))
             .child(
-                Button::new("Keep")
+                text(tf("modules.delete_ask", &[("size", &format!("{:.1}", c.gb))]))
+                    .font(ty::CAPTION)
+                    .color(p.text_dim),
+            )
+            .child(
+                Button::new(t("modules.keep"))
                     .key(format!("module-keep-{id}"))
                     .on_press(|s| s.modules.confirm_remove = None)
                     .build(p),
             )
             .child(
-                Button::new("Remove")
+                Button::new(t("modules.remove"))
                     .danger()
                     .icon(&icons::TRASH)
                     .key(format!("module-remove-yes-{id}"))
@@ -181,7 +186,7 @@ fn module_row(s: &AppState, p: Palette, c: &'static Component) -> El {
         match state {
             Status::Missing => {
                 actions = actions.child(
-                    Button::new("Install")
+                    Button::new(t("modules.install"))
                         .primary()
                         .icon(&super::formats::DOWNLOAD)
                         .key(format!("module-install-{id}"))
@@ -194,7 +199,7 @@ fn module_row(s: &AppState, p: Palette, c: &'static Component) -> El {
                 let on = state == Status::Off;
                 actions = actions
                     .child(
-                        Button::new(if on { "Turn on" } else { "Turn off" })
+                        Button::new(if on { t("modules.turn_on") } else { t("modules.turn_off") })
                             .icon(&icons::POWER)
                             .key(format!("module-toggle-{id}"))
                             .disabled(blocked || last_model)
@@ -202,7 +207,7 @@ fn module_row(s: &AppState, p: Palette, c: &'static Component) -> El {
                             .build(p),
                     )
                     .child(
-                        Button::new("Remove")
+                        Button::new(t("modules.remove"))
                             .icon(&icons::TRASH)
                             .key(format!("module-remove-{id}"))
                             .disabled(blocked || last_model)

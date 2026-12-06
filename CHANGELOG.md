@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,
+  Russian, German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi,
+  Turkish, Polish and Indonesian. The first start picks the system's language. Settings and the window frame are
+  translated; the other screens follow.
 * **The README in 15 languages:** besides English, it is in Ukrainian, Russian, German, French, Spanish, Italian,
   Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi, Turkish, Polish and Indonesian, each with its own
   download buttons; a language bar under the title switches between them.
@@ -45,8 +49,6 @@
   laptop, Whisper paged for almost five minutes, with the computer pausing up to 3.5 s at a time for 50 s, before it
   was stopped. Now Mimvox notices when memory it used a moment ago has to come back from disk, and stops the model
   within seconds; the computer paused at most 1.6 s.
-* **Releases are checked on real computers first:** before a version is tagged, a fresh install runs on a Windows
-  laptop with a 4 GB graphics card and a Debian computer without one, and each model is tried there.
 
 ## 0.9.3
 
