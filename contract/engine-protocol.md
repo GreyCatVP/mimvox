@@ -107,7 +107,7 @@ optional `detail` (on errors and on every `*.error` event), which the HTTP API a
 | Event | Data | When |
 | --- | --- | --- |
 | `ready` | the `hello` result | once, at start |
-| `models` | `{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing","tts_message"?}` | every time a model state changes (start-up, training hand-over, reload) |
+| `models` | `{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing"}` | every time a model state changes (start-up, training hand-over, reload) |
 | `voice.warm` | `{"id","ok":true,"elapsed_s","reference_language"}` or `{"id","ok":false,"message"}` | a `voices.warm` finished (`reference_language`: see [Reference language](#reference-language)) |
 
 `paused` means the models were unloaded on purpose while a voice trains (the GPU and host RAM are handed to Applio); `tts.generate` and redub answer `not_ready` until both are `ready` again after `train.done`/`train.error`.
@@ -289,7 +289,7 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
 
 ### `hello` -> engine info
 `{}` -> `{"version":"0.1.0","device":{"backend":"cuda|mps|cpu","name":"NVIDIA GeForce RTX 4070","vram_gb":12.0,"vendor":"nvidia"},
-"models":{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing","tts_message"?},
+"models":{"tts":"ready|loading|paused|missing","rvc":"ready|loading|paused|missing"},
 "languages":[{"code":"en","name":"English","native":"English","common":true},{"code":"uk","name":"Ukrainian",
 "native":"Українська","common":true},...],"translators":["nllb-1.3b","nllb-600m"],"zero_shot_vc":true,
 "components":["speech","training","translation","better_translation","native_accent","music_removal","ukrainian"],
