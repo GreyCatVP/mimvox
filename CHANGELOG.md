@@ -25,6 +25,7 @@
 * **Redub in 15 languages:** the Redub screen, its four modes and the results follow the language picked in the top bar.
 * **Record in 15 languages:** the Record screen, the microphone picker and file import follow the language picked in the top bar.
 * **Voices in 15 languages:** the Voices screen, reference clips, voices from media files and voice model import follow the language picked in the top bar.
+* **The engine's messages in 15 languages:** errors, setup steps, recording notes, reading levels and reading presets from the speech engine follow the language picked in the top bar. API and MCP clients keep English unless they ask for another language with `engine.language`.
 
 * **Book mode stays quick with long books:** only the chapters near the visible part of the list are built, and a read
   book's chapters are no longer hashed again on every redraw. With a 46-chapter book, a redraw of Speak takes 0.85 ms
