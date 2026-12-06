@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.4
 
 * **Resuming a training works on non-English Windows:** on Russian Windows, Resume stopped with an error because
   Windows answers process checks in its console code page; moving the data folder had the same problem with a
@@ -10,11 +10,10 @@
   from fixed figures any more: no model is refused, or left out by setup, because of the size of the card or the RAM;
   every model tries the card, then the processor. When RAM runs short is the operating system's call (Linux: its memory
   pressure; Windows: memory in use being evicted, and its commit limit), so a model that does not fit is stopped before
-  the computer freezes, and the app keeps running. On a 4 GB laptop with 8 GB of RAM, VoxCPM2 now speaks there, and
-  its load paused the computer for at most 4.6 s instead of 11.4 s. Seen on a 4 GB laptop, where VoxCPM2 crashed four times in a row while loading. Character
-  voices and voice training say the same instead of "failed"; Auto then speaks with another model until the one that
-  did not fit is picked by name again; voice training starts at the full batch and makes it smaller only when the card
-  runs out.
+  the computer freezes, and the app keeps running. On a 4 GB laptop with 8 GB of RAM, where VoxCPM2 crashed four
+  times in a row while loading, it now says that there is not enough free RAM for it. Character voices and voice
+  training say the same instead of "failed"; Auto then speaks with another model until the one that did not fit is
+  picked by name again; voice training starts at the full batch and makes it smaller only when the card runs out.
 * **Speech right after training says it is still loading:** on a computer without OmniVoice, a request sent while
   the models came back after a training said "No installed voice model speaks English" instead of waiting.
 * **A model that does not fit on a Mac says so instead of slowing the Mac down:** macOS swapped a model that did not
