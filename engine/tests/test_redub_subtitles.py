@@ -7,6 +7,7 @@ from pathlib import Path, PureWindowsPath
 import numpy as np
 import pytest
 from mimvox_engine import media
+from mimvox_engine.backends import TtsBackend
 from mimvox_engine.redub import render, subtitles, video
 
 UK = (
@@ -366,7 +367,7 @@ def test_options_take_subtitles_only_for_a_video(monkeypatch, tmp_path):
         video.options({"output": "video", "subtitles": True, "subtitle_position": "middle"}, src)
 
 
-class _Backend:
+class _Backend(TtsBackend):
     def __init__(self, seconds):
         self.seconds = seconds
 

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Speech marks for every model:** write `[laugh]`, `[sigh]`, `[oh]`, `[ah]` or `[hmm]` for a sound, `[whisper]`,
+  `[shout]`, `[sad]`, `[happy]` or `[angry]` to read the rest of the sentence in that style, and `[slow]` or `[fast]`
+  for its speed. **Marks** on Speak inserts them, they are highlighted in the text, and a line says which marks the
+  chosen model does not use. The same marks work in Book, Redub, the API and MCP
+  ([#213](https://github.com/tarpetos/mimvox/issues/213)).
 * **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,
   Russian, German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi,
   Turkish, Polish and Indonesian. The first start picks the system's language. Settings and the window frame are
@@ -12,6 +17,17 @@
 * **A video's picture stays out of the way:** it draws under menus and dialogs, hides on other screens and comes
   back on its own screen or with the video button at the size it had, shows again at once (a finished video shows
   its last frame), and keeps even margins at full size.
+* **Train in 15 languages:** the Train screen follows the language picked in the top bar.
+* **Speak in 15 languages:** the Speak screen follows the language picked in the top bar.
+* **Redub in 15 languages:** the Redub screen, its four modes and the results follow the language picked in the top bar.
+* **Record in 15 languages:** the Record screen, the microphone picker and file import follow the language picked in the top bar.
+* **Voices in 15 languages:** the Voices screen, reference clips, voices from media files and voice model import follow the language picked in the top bar.
+
+* **Book mode stays quick with long books:** only the chapters near the visible part of the list are built, and a read
+  book's chapters are no longer hashed again on every redraw. With a 46-chapter book, a redraw of Speak takes 0.85 ms
+  instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile
+  their dependencies optimised, which makes them about three times as fast.
+* **Design in 15 languages:** the Design screen follows the language picked in the top bar; descriptions for VoxCPM2 stay in English, as the model reads them.
 * **Setup in 15 languages:** the start screen, setup and the module list in Settings follow the language picked in the top bar.
 
 ## 0.9.4

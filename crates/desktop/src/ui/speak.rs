@@ -12,6 +12,7 @@ use super::theme::{self, Palette, motion, ty};
 use super::trash;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{self, EngineError, EngineEvent, NativeVoice, Quality, TtsChunk, TtsStarted};
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use rune::{Align, Color, Cx, El, Key, KeyEvent, ScrollSpec, Side, TextEdit, Tx, col, el, row, text};
 use serde_json::{Value, json};
@@ -173,6 +174,7 @@ pub struct SpeakState {
     pub model: String,
     model_dirty: bool,
     pub(crate) model_menu: bool,
+    pub(crate) marks_menu: bool,
     speed_loaded: bool,
     /// What `speak-text.txt` holds, so the text is written only when it changed.
     text_saved: Option<String>,
@@ -206,6 +208,7 @@ impl Default for SpeakState {
                 .unwrap_or_else(|| "auto".into()),
             model_dirty: false,
             model_menu: false,
+            marks_menu: false,
             speed_loaded: false,
             text_saved: None,
             speed_dirty: false,
@@ -311,25 +314,25 @@ pub(crate) fn note_reference(s: &mut AppState, voice_id: &str, lang: &str, used:
     }
 }
 
-fn blocker(s: &AppState) -> Option<&'static str> {
+fn blocker(s: &AppState) -> Option<String> {
     match &s.shell.engine {
-        EngineStatus::Idle | EngineStatus::Starting { .. } => return Some("Waiting for the engine to start…"),
+        EngineStatus::Idle | EngineStatus::Starting { .. } => return Some(t("speak.wait_engine")),
         EngineStatus::Stopped { .. } | EngineStatus::Unavailable { .. } => {
-            return Some("The engine is not running. Press Retry above.");
+            return Some(t("speak.engine_not_running"));
         }
         EngineStatus::Ready { .. } => {}
     }
     if shell::active_voice(s).is_none() {
-        return Some("Add a voice first (from files or by reading aloud), or pick one at the top right.");
+        return Some(t("speak.add_voice_first"));
     }
     if s.book.running() {
-        return Some("A book is being read. Pause it in Book mode to speak other text.");
+        return Some(t("speak.book_reading"));
     }
     if super::book::finding_speakers(s) {
-        return Some("Book is finding who speaks and is using the GPU. Speak when it finishes.");
+        return Some(t("speak.book_finding"));
     }
     if super::design::generating(s) {
-        return Some("Design is making a voice. Speak when it is done.");
+        return Some(t("speak.design_busy"));
     }
     None
 }
@@ -365,7 +368,7 @@ pub fn generate(s: &mut AppState) {
     );
     shell::stop_audio(s);
     let Some(req) = shell::request(s, method, params) else {
-        shell::toast(s, Tone::Danger, "Could not reach the engine.");
+        shell::toast(s, Tone::Danger, t("speak.no_engine"));
         return;
     };
     let mut a = Active::new(req, shell::clock_now(s), text, voice.name);
@@ -392,14 +395,14 @@ pub fn cancel(s: &mut AppState) {
 }
 
 pub(crate) fn toggle_take(s: &mut AppState, id: u64) {
-    let Some(t) = s.speak.takes.iter().find(|t| t.id == id) else { return };
-    let (file, play) = (t.path.clone(), t.play.clone());
+    let Some(take) = s.speak.takes.iter().find(|t| t.id == id) else { return };
+    let (file, play) = (take.path.clone(), take.play.clone());
     if super::history::fetch_play(s, trash::Kind::Speak, id, &file, &play) {
         return;
     }
-    let Some(t) = s.speak.takes.iter().find(|t| t.id == id) else { return };
-    let (path, title) = (t.play.clone(), one_line(&t.text));
-    if let Err(e) = playbar::toggle(s, &path, title, "Speak · result", playbar::Source::Speak) {
+    let Some(take) = s.speak.takes.iter().find(|t| t.id == id) else { return };
+    let (path, title) = (take.play.clone(), one_line(&take.text));
+    if let Err(e) = playbar::toggle(s, &path, title, t("speak.playbar_result"), playbar::Source::Speak) {
         shell::toast(s, Tone::Danger, e);
     }
 }
@@ -424,15 +427,11 @@ fn estimate_segments(text: &str) -> usize {
 
 fn friendly_error(e: &EngineError) -> String {
     match e.code.as_str() {
-        "not_ready" if e.message.is_empty() || e.message.contains("loading") => {
-            "The engine is still loading its models. Try again in a moment.".into()
-        }
-        "busy" if e.message.contains("book") => {
-            "A book is being read. Pause it in Book mode to speak other text.".into()
-        }
-        "busy" => "The engine is busy with another job. Try again when it finishes.".into(),
-        "not_found" => super::errors::say_or(e, "That voice could not be found. Pick another one."),
-        _ => super::errors::say_or(e, "Generation failed. Try again."),
+        "not_ready" if e.message.is_empty() || e.message.contains("loading") => t("speak.still_loading"),
+        "busy" if e.message.contains("book") => t("speak.book_reading"),
+        "busy" => t("speak.engine_busy"),
+        "not_found" => super::errors::say_or(e, &t("speak.voice_not_found")),
+        _ => super::errors::say_or(e, &t("speak.generation_failed")),
     }
 }
 
@@ -442,7 +441,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
         EngineMsg::Response { id, result } if *id == a.req => match result {
             Ok(v) => {
                 let mut notes = (None, None);
-                if let Ok(TtsStarted { job, segments, segment_chars, accent_note, reference_note }) =
+                if let Ok(TtsStarted { job, segments, segment_chars, accent_note, reference_note, .. }) =
                     protocol::parse_result(v.clone())
                 {
                     a.job = Some(job);
@@ -657,7 +656,7 @@ pub fn on_key(s: &mut AppState, ev: &KeyEvent, _tx: &mut Tx) -> bool {
 }
 
 fn spawn(mut cmd: std::process::Command) -> Result<(), String> {
-    cmd.spawn().map(|_| ()).map_err(|e| super::errors::logged("It could not be opened.", e))
+    cmd.spawn().map(|_| ()).map_err(|e| super::errors::logged(&t("speak.open_failed"), e))
 }
 
 pub fn open_file(path: &Path) -> Result<(), String> {
@@ -727,8 +726,8 @@ pub(crate) fn side_column(s: &AppState, p: Palette, cx: &mut Cx<AppState>, resul
     if cramped { side.scroll(ScrollSpec { stick_bottom: false }).child(inner) } else { side.child(inner.h_full()) }
 }
 
-const UNDO_HELP: &str = if cfg!(target_os = "macos") { "Undo (Cmd+Z)" } else { "Undo (Ctrl+Z)" };
-const REDO_HELP: &str = if cfg!(target_os = "macos") { "Redo (Cmd+Shift+Z)" } else { "Redo (Ctrl+Shift+Z)" };
+const UNDO_KEYS: &str = if cfg!(target_os = "macos") { "Cmd+Z" } else { "Ctrl+Z" };
+const REDO_KEYS: &str = if cfg!(target_os = "macos") { "Cmd+Shift+Z" } else { "Ctrl+Shift+Z" };
 
 // Rune keeps the undo history but has no can_undo: try it on a copy (the history's snapshots are shared).
 fn can_undo(t: &TextEdit) -> bool {
@@ -755,32 +754,47 @@ pub fn replace_text(t: &mut TextEdit, text: &str) {
 /// The word count and about how long reading the text takes, at 2.6 words a second.
 pub fn speech_estimate(text: &str) -> Option<String> {
     let words = text.split_whitespace().count();
-    (words > 0).then(|| format!("{words} words · about {} of speech", fmt_time((words as f32 / 2.6).round())))
+    (words > 0).then(|| tn("speak.estimate", words as u64, &[("time", &fmt_time((words as f32 / 2.6).round()))]))
 }
 
 fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
     let meta = speech_estimate(&s.speak.text.text).unwrap_or_default();
-    let open = Button::new("Open text file…")
+    let open = Button::new(t("speak.open_file"))
         .ghost()
         .small()
         .icon(&icons::FILE)
         .key("speak-open-file")
-        .help("TXT, Markdown, HTML, EPUB, DOCX, ODT, RTF, FB2, PDF or subtitles. A long text opens in Book mode.")
+        .help(t("speak.open_file_help"))
         .on_press(|s| super::book::choose_file(s, false))
         .build(p);
-    let undo = icon_button_if(p, "speak-undo", &icons::UNDO, UNDO_HELP, can_undo(&s.speak.text), |s| {
-        s.speak.text.undo();
-        s.speak.text.focused = true;
-    });
-    let redo = icon_button_if(p, "speak-redo", &icons::REDO, REDO_HELP, can_redo(&s.speak.text), |s| {
-        s.speak.text.redo();
-        s.speak.text.focused = true;
-    });
+    let undo = icon_button_if(
+        p,
+        "speak-undo",
+        &icons::UNDO,
+        &tf("speak.undo", &[("keys", &UNDO_KEYS)]),
+        can_undo(&s.speak.text),
+        |s| {
+            s.speak.text.undo();
+            s.speak.text.focused = true;
+        },
+    );
+    let redo = icon_button_if(
+        p,
+        "speak-redo",
+        &icons::REDO,
+        &tf("speak.redo", &[("keys", &REDO_KEYS)]),
+        can_redo(&s.speak.text),
+        |s| {
+            s.speak.text.redo();
+            s.speak.text.focused = true;
+        },
+    );
     // Set apart from undo and redo: it is the destructive one.
-    let clear = icon_button_if(p, "speak-clear", &icons::TRASH, "Clear the text", !s.speak.text.text.is_empty(), |s| {
-        replace_text(&mut s.speak.text, "")
-    })
-    .ml(8.0);
+    let clear =
+        icon_button_if(p, "speak-clear", &icons::TRASH, &t("speak.clear"), !s.speak.text.text.is_empty(), |s| {
+            replace_text(&mut s.speak.text, "")
+        })
+        .ml(8.0);
     let head = row()
         .key("speak-head")
         .pin(None, Some(14.5), Some(22.0), None)
@@ -791,6 +805,7 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .child(undo)
         .child(redo)
         .child(clear)
+        .child(super::marks::button(p))
         .child(open)
         .child(super::book::mode_switch(s, p));
     // The head is pinned over the panel's top edge: in a narrow window it stops short of the title.
@@ -801,9 +816,12 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         _ => head,
     };
     let editor = TextArea::new("speak-text", &s.speak.text, |s| &mut s.speak.text)
-        .placeholder(format!("Type or paste anything in {}, then press Generate.", lang::name(&language(s))))
+        .placeholder(tf("speak.placeholder", &[("lang", &lang::name(&language(s)))]))
         .on_submit(generate)
+        .spans(super::marks::spans(s, p))
         .build(p);
+    let note =
+        super::marks::note(s).map(|n| text(n).key("speak-marks-note").font(ty::CAPTION).color(p.text_dim).wrap());
     glass_panel(p)
         .padding(22.0)
         .key("text-panel")
@@ -811,9 +829,10 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .min_w(0.0)
         .h_full()
         .gap(12.0)
-        .child(row().child(text("What should I say?").key("text-panel-title").font(ty::TITLE).color(p.text)))
+        .child(row().child(text(t("speak.title")).key("text-panel-title").font(ty::TITLE).color(p.text)))
         .child(head)
         .child(editor)
+        .children(note)
         .child(action_bar(s, p))
 }
 
@@ -824,19 +843,20 @@ fn action_bar(s: &AppState, p: Palette) -> El {
             let k = (a.chunks + 1).min(a.total);
             let of = if a.exact { format!("{}", a.total) } else { format!("~{}", a.total) };
             let (label, sub) = if a.buffering() {
-                (
-                    format!("Getting ahead · part {k} of {of}"),
-                    "Playback starts once the rest can keep up, so it never stutters.".to_owned(),
-                )
+                (tf("speak.getting_ahead", &[("k", &k), ("total", &of)]), t("speak.getting_ahead_sub"))
             } else if a.chunks == 0 {
                 (
-                    if a.total > 1 { format!("Generating part 1 of {of}") } else { "Generating…".to_owned() },
-                    "The first words play as soon as they are ready.".to_owned(),
+                    if a.total > 1 {
+                        tf("speak.generating_part", &[("k", &1), ("total", &of)])
+                    } else {
+                        t("speak.generating")
+                    },
+                    t("speak.first_words"),
                 )
             } else if a.chunks >= a.total {
-                ("Finishing up…".to_owned(), "Almost done.".to_owned())
+                (t("speak.finishing"), t("speak.almost_done"))
             } else {
-                (format!("Generating part {k} of {of}"), "Playing as it arrives.".to_owned())
+                (tf("speak.generating_part", &[("k", &k), ("total", &of)]), t("speak.playing_as_arrives"))
             };
             let frac = generated(a);
             let info = col()
@@ -859,7 +879,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                 .gap(20.0)
                 .center_y()
                 .child(info)
-                .child(Button::new("Stop").large().icon(&icons::STOP).key("stop").on_press(cancel).build(p))
+                .child(Button::new(t("speak.stop")).large().icon(&icons::STOP).key("stop").on_press(cancel).build(p))
         }
         Gen::Idle => {
             let block = blocker(s);
@@ -871,14 +891,14 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                         row()
                             .gap(8.0)
                             .center_y()
-                            .child(text(format!("Speaking as {}", v.name)).font(ty::LABEL).color(p.text))
+                            .child(text(tf("speak.speaking_as", &[("voice", &v.name)])).font(ty::LABEL).color(p.text))
                             .child(badge(
                                 p,
-                                if v.trained { "Trained" } else { "Zero-shot" },
+                                &if v.trained { t("voice.trained") } else { t("voice.zero_shot") },
                                 if v.trained { Tone::Success } else { Tone::Accent },
                             ))
                             .child(
-                                Button::new("More recordings of this voice…")
+                                Button::new(t("speak.more_recordings"))
                                     .ghost()
                                     .small()
                                     .icon(&icons::PLUS)
@@ -890,13 +910,13 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                                     .build(p),
                             ),
                     )
-                    .child(hint_line(s, p, block)),
+                    .child(hint_line(s, p, block.as_deref())),
                 None => col()
                     .gap(2.0)
-                    .child(text("No voice selected").font(ty::LABEL).color(p.text))
-                    .child(text(block.unwrap_or("")).font(ty::CAPTION).color(p.warn)),
+                    .child(text(t("speak.no_voice")).font(ty::LABEL).color(p.text))
+                    .child(text(block.clone().unwrap_or_default()).font(ty::CAPTION).color(p.warn)),
             };
-            let go = Button::new("Generate")
+            let go = Button::new(t("speak.generate"))
                 .primary()
                 .large()
                 .icon(&icons::SPARKLE)
@@ -911,7 +931,10 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                 && matches!(s.shell.engine, EngineStatus::Ready { .. })
             {
                 r = r.child(
-                    Button::new("Add a voice").key("go-record").on_press(super::record::start_new_voice).build(p),
+                    Button::new(t("speak.add_voice"))
+                        .key("go-record")
+                        .on_press(super::record::start_new_voice)
+                        .build(p),
                 );
             }
             r.child(go)
@@ -919,7 +942,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
     }
 }
 
-fn hint_line(s: &AppState, p: Palette, block: Option<&'static str>) -> El {
+fn hint_line(s: &AppState, p: Palette, block: Option<&str>) -> El {
     if let Some(b) = block {
         return text(b).font(ty::CAPTION).color(p.warn);
     }
@@ -929,9 +952,9 @@ fn hint_line(s: &AppState, p: Palette, block: Option<&'static str>) -> El {
             .gap(6.0)
             .center_y()
             .child(status_dot(p, Tone::Accent, true))
-            .child(text("Preparing voice…").font(ty::CAPTION).color(p.text_dim));
+            .child(text(t("speak.preparing")).font(ty::CAPTION).color(p.text_dim));
     }
-    text("Ctrl+Enter to generate").font(ty::CAPTION).color(p.text_faint)
+    text(t("speak.shortcut_hint")).font(ty::CAPTION).color(p.text_faint)
 }
 
 /// The language the Style panel is for: the book's in Book mode, else the text's.
@@ -940,7 +963,7 @@ pub(crate) fn style_language(s: &AppState) -> String {
 }
 
 /// HolosTTS reads: Ukrainian with exact stress, and a model that hands it over (Auto or OmniVoice).
-fn exact_ukrainian(s: &AppState) -> bool {
+pub(crate) fn exact_ukrainian(s: &AppState) -> bool {
     let lang = style_language(s);
     lang == "uk"
         && super::setuprun::has(s, "ukrainian")
@@ -950,11 +973,11 @@ fn exact_ukrainian(s: &AppState) -> bool {
 
 pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     let trained = shell::active_voice(s).is_some_and(|v: &VoiceInfo| v.trained);
-    let speed = Slider::new("speed", "Speed", s.speak.speed, 0.8, 1.3)
+    let speed = Slider::new("speed", t("speak.speed"), s.speak.speed, 0.8, 1.3)
         .step(0.05)
         .decimals(2)
         .unit("×")
-        .ends("Slower", "Faster")
+        .ends(t("speak.speed_slower"), t("speak.speed_faster"))
         .on_change(|s, v| {
             s.speak.speed = (v * 100.0).round() / 100.0;
             s.speak.speed_dirty = true;
@@ -964,13 +987,13 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
     let book = s.screen == Screen::Speak && s.book.shown;
     let expr = Slider::new(
         "expr",
-        "Expressiveness",
+        t("speak.expressiveness"),
         if book { s.book.expressiveness } else { s.speak.expressiveness },
         0.4,
         1.0,
     )
     .step(0.05)
-    .ends("Steady", "Lively")
+    .ends(t("speak.expressiveness_steady"), t("speak.expressiveness_lively"))
     .on_change(move |s, v| {
         if book {
             s.book.expressiveness = v;
@@ -980,9 +1003,9 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
         }
     })
     .build(p);
-    let m = Slider::new("match", "Voice match", s.speak.voice_match, 0.3, 1.0)
+    let m = Slider::new("match", t("speak.voice_match"), s.speak.voice_match, 0.3, 1.0)
         .step(0.05)
-        .ends("Natural", "Closest to me")
+        .ends(t("speak.voice_match_natural"), t("speak.voice_match_closest"))
         .on_change(|s, v| s.speak.voice_match = v)
         .build(p);
     let quality = row()
@@ -992,28 +1015,26 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
         .justify_between()
         .gap(10.0)
         .child(
-            col().gap(1.0).child(text("Quality").font(ty::LABEL).color(p.text)).child(
+            col().grow(1.0).min_w(0.0).gap(1.0).child(text(t("speak.quality")).font(ty::LABEL).color(p.text)).child(
                 text(if s.speak.quality == Quality::Best {
-                    "Richest detail · 32 steps"
+                    t("speak.quality_best_caption")
                 } else {
-                    "About twice as fast · 16 steps"
+                    t("speak.quality_fast_caption")
                 })
                 .font(ty::CAPTION)
-                .color(p.text_faint),
+                .color(p.text_faint)
+                .wrap(),
             ),
         )
         .child(segmented_help(
             p,
             "quality-pick",
-            &["Best", "Fast"],
-            &[
-                "32 decoding steps per sentence (the first one uses 16, so sound starts sooner)",
-                "16 decoding steps: about twice as fast, slightly less clean",
-            ],
+            &[&t("speak.quality_best"), &t("speak.quality_fast")],
+            &[&t("speak.quality_best_help"), &t("speak.quality_fast_help")],
             usize::from(s.speak.quality == Quality::Fast),
             |s, i| s.speak.quality = if i == 1 { Quality::Fast } else { Quality::Best },
         ));
-    let mut c = section_panel(p, "Style").key("style-panel").w_full().gap(14.0);
+    let mut c = section_panel(p, &t("speak.style")).key("style-panel").w_full().gap(14.0);
     // Redub shares this panel but chooses its languages itself.
     if s.screen == Screen::Speak {
         c = c.child(language_row(s, p));
@@ -1040,7 +1061,7 @@ pub(crate) fn style_panel(s: &AppState, p: Palette) -> El {
         c = c.child(quality);
     }
     if trained && !super::setuprun::has(s, "training") {
-        c = c.child(super::setuprun::install_line(s, p, "training", "Voice match"));
+        c = c.child(super::setuprun::install_line(s, p, "training", &t("speak.voice_match")));
     }
     c
 }
@@ -1064,18 +1085,18 @@ fn model_language(s: &AppState) -> Option<String> {
     }
 }
 
-fn model_help(id: &str) -> &'static str {
+fn model_help(id: &str) -> String {
     match id {
-        "omnivoice" => "About 60 languages, the fastest",
-        "voxcpm" => "30 languages, stays closest to the voice in another language; about 7 times slower",
-        "chatterbox" => "23 languages, very close to the voice in English; about 3 times slower",
-        _ => "",
+        "omnivoice" => t("speak.model_omnivoice"),
+        "voxcpm" => t("speak.model_voxcpm"),
+        "chatterbox" => t("speak.model_chatterbox"),
+        _ => String::new(),
     }
 }
 
 fn model_label(s: &AppState, id: &str) -> String {
     if id == "auto" {
-        return "Auto".to_owned();
+        return t("speak.model_auto");
     }
     if id == "holos" {
         return "HolosTTS".to_owned();
@@ -1083,11 +1104,11 @@ fn model_label(s: &AppState, id: &str) -> String {
     s.shell.speech_models.iter().find(|m| m.id == id).map_or_else(|| id.to_owned(), |m| m.name.clone())
 }
 
-fn auto_help(s: &AppState) -> &'static str {
+fn auto_help(s: &AppState) -> String {
     if s.shell.speech_models.iter().any(|m| m.id == "omnivoice") {
-        "OmniVoice, or another model for a language OmniVoice does not speak"
+        t("speak.model_auto_omnivoice")
     } else {
-        "The first installed model that speaks the language"
+        t("speak.model_auto_first")
     }
 }
 
@@ -1105,7 +1126,7 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
     let unsupported = (s.speak.model != "auto" && chosen == "auto")
         .then(|| s.shell.speech_models.iter().find(|m| m.id == s.speak.model))
         .flatten()
-        .map(|m| format!("{} does not speak {}: Auto reads it.", m.name, lang::name(&code)));
+        .map(|m| tf("speak.model_unsupported", &[("model", &m.name), ("lang", &lang::name(&code))]));
     let label = model_label(s, &chosen);
     let head = row()
         .key("speak-model")
@@ -1117,15 +1138,15 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
             col()
                 .gap(1.0)
                 .min_w(0.0)
-                .child(text("Model").font(ty::LABEL).color(p.text))
-                .child(text("What reads the text in the voice").font(ty::CAPTION).color(p.text_faint)),
+                .child(text(t("speak.model")).font(ty::LABEL).color(p.text))
+                .child(text(t("speak.model_caption")).font(ty::CAPTION).color(p.text_faint)),
         )
         .child(dropdown_chip(
             p,
             "speak-model-chip",
             &icons::SPARKLE,
             &label,
-            format!("Model: {label}"),
+            tf("speak.model_chip", &[("model", &label)]),
             true,
             |s: &mut AppState| s.speak.model_menu = !s.speak.model_menu,
         ));
@@ -1154,7 +1175,7 @@ pub fn model_overlay(s: &AppState, p: Palette) -> Option<El> {
         let on = chosen == id;
         let help = match id.as_str() {
             "auto" => auto_help(s),
-            "holos" => "Ukrainian with exact stress from the dictionary; a + before a vowel changes one",
+            "holos" => t("speak.model_holos"),
             _ => model_help(&id),
         };
         let label = model_label(s, &id);
@@ -1257,24 +1278,17 @@ fn language_row(s: &AppState, p: Palette) -> El {
             col()
                 .gap(1.0)
                 .min_w(0.0)
-                .child(text("Language").font(ty::LABEL).color(p.text))
-                .child(text("What the text is written in").font(ty::CAPTION).color(p.text_faint)),
+                .child(text(t("speak.language")).font(ty::LABEL).color(p.text))
+                .child(text(t("speak.language_caption")).font(ty::CAPTION).color(p.text_faint)),
         )
         .child(lang::chip(&p, "speak-lang-chip", &lang::label(&code), lang::Target::Speak, voice.is_some()));
     let mut c = col().w_full().gap(8.0).child(head);
     if exact_ukrainian(s) {
-        c = c.child(
-            text("A + before a vowel changes a word's stress: співак+ом.").font(ty::CAPTION).color(p.text_faint).wrap(),
-        );
+        c = c.child(text(t("speak.stress_exact")).font(ty::CAPTION).color(p.text_faint).wrap());
     } else if code == "uk" {
-        c = c.child(
-            text("Wrong stress? Type + before the stressed vowel: співак+ом.")
-                .font(ty::CAPTION)
-                .color(p.text_faint)
-                .wrap(),
-        );
+        c = c.child(text(t("speak.stress_hint")).font(ty::CAPTION).color(p.text_faint).wrap());
         if !super::setuprun::has(s, "ukrainian") {
-            c = c.child(super::setuprun::install_line(s, p, "ukrainian", "Exact Ukrainian stress"));
+            c = c.child(super::setuprun::install_line(s, p, "ukrainian", &t("speak.exact_stress")));
         }
     }
     // HolosTTS takes only the timbre from the reference clip, never its accent: a clip in another language is fine.
@@ -1286,9 +1300,9 @@ fn language_row(s: &AppState, p: Palette) -> El {
             return c;
         }
         let hint = if has_ref {
-            format!("Voice recorded in {rec}. Your {target} reference clip sets the accent.")
+            tf("speak.recorded_in_has_ref", &[("recorded", &rec), ("lang", &target)])
         } else {
-            format!("Voice recorded in {rec}: timbre kept, a {target} reference clip improves the accent.")
+            tf("speak.recorded_in_no_ref", &[("recorded", &rec), ("lang", &target)])
         };
         let mut box_ = col()
             .key("speak-lang-hint")
@@ -1303,7 +1317,7 @@ fn language_row(s: &AppState, p: Palette) -> El {
             let c2 = code.clone();
             box_ = box_.child(
                 row().child(
-                    Button::new(format!("Record a {target} reference"))
+                    Button::new(tf("speak.record_reference", &[("lang", &target)]))
                         .small()
                         .icon(&icons::MIC)
                         .key("speak-lang-ref")
@@ -1322,17 +1336,16 @@ fn language_row(s: &AppState, p: Palette) -> El {
 
 pub(crate) fn accent_summary(s: &AppState) -> String {
     if !native_possible(s) {
-        return "Like my recordings · the native accent is not set up yet".to_owned();
+        return t("speak.summary_own_not_set_up");
     }
     if !s.speak.native_accent {
-        return "Like my recordings".to_owned();
+        return t("speak.summary_own");
     }
-    let who = match s.speak.native_voice {
-        NativeVoice::Auto => "closest speaker",
-        NativeVoice::Male => "male speaker",
-        NativeVoice::Female => "female speaker",
-    };
-    format!("Native (American) · {who}")
+    match s.speak.native_voice {
+        NativeVoice::Auto => t("speak.summary_native_closest"),
+        NativeVoice::Male => t("speak.summary_native_male"),
+        NativeVoice::Female => t("speak.summary_native_female"),
+    }
 }
 
 pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
@@ -1345,20 +1358,17 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
     let pick = segmented_fill(
         p,
         &format!("{key}-pick"),
-        &["Native (American)", "Like my recordings"],
-        if trained && !s.shell.zero_shot_vc {
-            &[
-                "A native American speaker says it, then your trained voice model gives it your timbre",
-                "Copies the accent of your own recordings",
-            ]
-        } else if possible {
-            &[
-                "A native American speaker says it, then it gets the timbre of your reference clip (no training needed)",
-                "Copies the accent of your own recordings",
-            ]
-        } else {
-            &["Needs Native accent (Settings > Modules) or a trained voice", "Copies the accent of your own recordings"]
-        },
+        &[&t("speak.accent_native"), &t("speak.accent_own")],
+        &[
+            &if trained && !s.shell.zero_shot_vc {
+                t("speak.accent_native_help_trained")
+            } else if possible {
+                t("speak.accent_native_help_zero_shot")
+            } else {
+                t("speak.accent_native_help_missing")
+            },
+            &t("speak.accent_own_help"),
+        ],
         usize::from(!native),
         possible,
         |s, i| {
@@ -1366,27 +1376,24 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
             s.speak.accent_dirty = true;
         },
     );
-    let source = if detected { format!("your {rec} reference clip") } else { format!("your {rec} recordings") };
     let caption = if native && trained && !s.shell.zero_shot_vc {
-        "A native American speaker says it; your trained voice model keeps your timbre.".to_owned()
+        t("speak.accent_caption_trained")
     } else if native {
-        "Native accent from your reference clip (no training needed); training makes it closer to you.".to_owned()
+        t("speak.accent_caption_zero_shot")
+    } else if detected {
+        tf("speak.accent_caption_clip", &[("lang", &rec)])
     } else {
-        format!("English gets the accent of {source}.")
+        tf("speak.accent_caption_recordings", &[("lang", &rec)])
     };
     let mut c = col()
         .key(key.to_owned())
         .w_full()
         .gap(8.0)
-        .child(text("Accent").font(ty::LABEL).color(p.text))
+        .child(text(t("speak.accent")).font(ty::LABEL).color(p.text))
         .child(pick)
         .child(text(caption).font(ty::CAPTION).color(p.text_faint).wrap());
     if !native {
-        let hint = if possible {
-            "Pick Native, or add an English reference clip in Voices."
-        } else {
-            "Install the native accent, or train this voice, to speak English without an accent; or add an English reference clip in Voices."
-        };
+        let hint = if possible { t("speak.accent_hint") } else { t("speak.accent_hint_missing") };
         c = c.child(
             col()
                 .key(format!("{key}-hint"))
@@ -1399,7 +1406,7 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
                 .child(text(hint).font(ty::CAPTION).color(if possible { p.text_dim } else { p.warn }).wrap())
                 .child(
                     row().gap(8.0).child(
-                        Button::new("Add an English clip")
+                        Button::new(t("speak.add_english_clip"))
                             .small()
                             .icon(&icons::MIC)
                             .key(format!("{key}-add-en"))
@@ -1409,7 +1416,7 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
                 )
                 .children(
                     (!s.shell.zero_shot_vc)
-                        .then(|| super::setuprun::install_line(s, p, "native_accent", "The native accent")),
+                        .then(|| super::setuprun::install_line(s, p, "native_accent", &t("speak.native_accent"))),
                 ),
         );
     }
@@ -1424,12 +1431,8 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
         let pick = segmented_fill(
             p,
             &format!("{key}-speaker-pick"),
-            &["Auto", "Male", "Female"],
-            &[
-                "The native speaker whose pitch is closest to yours",
-                "Always the male native speaker",
-                "Always the female native speaker",
-            ],
+            &[&t("speak.speaker_auto"), &t("speak.speaker_male"), &t("speak.speaker_female")],
+            &[&t("speak.speaker_auto_help"), &t("speak.speaker_male_help"), &t("speak.speaker_female_help")],
             sel,
             true,
             |s, i| {
@@ -1443,7 +1446,7 @@ pub(crate) fn accent_block(s: &AppState, p: Palette, key: &str) -> El {
                 .w_full()
                 .center_y()
                 .gap(10.0)
-                .child(text("Speaker").font(ty::LABEL).color(p.text))
+                .child(text(t("speak.speaker")).font(ty::LABEL).color(p.text))
                 .child(el().grow(1.0).min_w(0.0).child(pick)),
         );
     }
@@ -1475,8 +1478,8 @@ fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
         col().key("takes-empty").w_full().grow(1.0).justify_center().child(empty_state(
             p,
             &icons::WAVE,
-            "Nothing yet",
-            "Generated speech appears here.",
+            &t("speak.results_empty"),
+            &t("speak.results_empty_sub"),
         ))
     } else {
         let list = col()
@@ -1497,7 +1500,14 @@ fn results_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
             col().key("takes").w_full().child(list)
         }
     };
-    section_panel(p, "Results").key("results-panel").w_full().grow(1.0).min_h(0.0).gap(10.0).child(head).child(body)
+    section_panel(p, &t("speak.results"))
+        .key("results-panel")
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(10.0)
+        .child(head)
+        .child(body)
 }
 
 /// Line breaks would make the truncated label as tall as the paragraph.
@@ -1509,13 +1519,13 @@ fn one_line(text: &str) -> String {
     }
 }
 
-fn take_row(s: &AppState, p: Palette, t: &Take) -> El {
-    let id = t.id;
-    let on = playbar::playing(s, &t.play);
+fn take_row(s: &AppState, p: Palette, take: &Take) -> El {
+    let id = take.id;
+    let on = playbar::playing(s, &take.play);
     let play = el()
         .key(format!("play{id}"))
         .role("button")
-        .label(if on { "Pause" } else { "Play" })
+        .label(if on { t("speak.pause") } else { t("speak.play") })
         .size(36.0, 36.0)
         .radius(18.0)
         .center()
@@ -1525,27 +1535,27 @@ fn take_row(s: &AppState, p: Palette, t: &Take) -> El {
         .on_press(move |s: &mut AppState| toggle_take(s, id))
         .child(icon_el(if on { &icons::PAUSE } else { &icons::PLAY }, 15.0, p.on_accent));
     let play = accent_glass(p, play);
-    let path = t.path.clone();
-    let path2 = t.path.clone();
-    let reveal = icon_button(p, &format!("reveal{id}"), &icons::FOLDER, "Show in folder", move |s| {
+    let path = take.path.clone();
+    let path2 = take.path.clone();
+    let reveal = icon_button(p, &format!("reveal{id}"), &icons::FOLDER, &t("speak.show_in_folder"), move |s| {
         if let Err(e) = reveal_file(&path) {
             shell::toast(s, Tone::Danger, e);
         }
     });
-    let open = icon_button(p, &format!("open{id}"), &icons::OPEN, "Open file", move |s| {
+    let open = icon_button(p, &format!("open{id}"), &icons::OPEN, &t("speak.open_take"), move |s| {
         if let Err(e) = open_file(&path2) {
             shell::toast(s, Tone::Danger, e);
         }
     });
-    let meta = match t.elapsed_s {
-        Some(e) => format!("{} · made in {:.1} s", fmt_time(t.duration_s), e),
-        None => fmt_time(t.duration_s),
+    let meta = match take.elapsed_s {
+        Some(e) => tf("speak.take_meta", &[("length", &fmt_time(take.duration_s)), ("secs", &format!("{e:.1}"))]),
+        None => fmt_time(take.duration_s),
     };
     let menu = super::formats::Menu {
         anchor: format!("export-take{id}"),
-        src: t.path.clone(),
-        audio: t.play.clone(),
-        duration_s: t.duration_s,
+        src: take.path.clone(),
+        audio: take.play.clone(),
+        duration_s: take.duration_s,
         ..Default::default()
     };
     let export = super::formats::export_button(p, menu, true);
@@ -1560,12 +1570,12 @@ fn take_row(s: &AppState, p: Palette, t: &Take) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .gap(1.0)
-                    .child(text(one_line(&t.text)).font(ty::LABEL).color(p.text).truncate())
+                    .child(text(one_line(&take.text)).font(ty::LABEL).color(p.text).truncate())
                     .child(text(meta).font(ty::CAPTION).color(p.text_faint)),
             ),
         )
         .child(if trash::confirming(s, trash::Kind::Speak, id) {
-            trash::confirm_row(s, p, trash::Kind::Speak, id, &t.path, &t.play)
+            trash::confirm_row(s, p, trash::Kind::Speak, id, &take.path, &take.play)
         } else {
             row().w_full().gap(8.0).center_y().child(export).child(reveal).child(open).child(trash::button(
                 p,
@@ -1657,6 +1667,14 @@ pub(crate) fn demo_models(s: &mut AppState) {
         name: name.into(),
         languages: langs.iter().map(|c| (*c).to_owned()).collect(),
         design: id != "chatterbox",
+        marks: match id {
+            "omnivoice" => ["laugh", "sigh", "oh", "ah", "hmm", "slow", "fast"].as_slice(),
+            "voxcpm" => &["whisper", "shout", "sad", "happy", "angry", "slow", "fast"],
+            _ => &["slow", "fast"],
+        }
+        .iter()
+        .map(|m| (*m).to_owned())
+        .collect(),
     };
     s.shell.speech_models = vec![
         model("omnivoice", "OmniVoice", &["en", "uk", "de", "pl"]),
@@ -1675,6 +1693,21 @@ pub fn scene_models(s: &mut AppState) {
 pub fn scene_model_menu(s: &mut AppState) {
     scene_models(s);
     s.speak.model_menu = true;
+}
+
+const SAMPLE_MARKS: &str = "Well [laugh] that went better than I thought. [whisper] Don't tell anyone yet. \
+[slow] We start on Monday.";
+
+pub fn scene_marks(s: &mut AppState) {
+    scene_models(s);
+    s.speak.model = "chatterbox".into();
+    s.speak.text = TextEdit::new(SAMPLE_MARKS);
+}
+
+pub fn scene_marks_menu(s: &mut AppState) {
+    scene_marks(s);
+    s.speak.model = "omnivoice".into();
+    s.speak.marks_menu = true;
 }
 
 pub fn scene_model_unsupported(s: &mut AppState) {
@@ -1815,9 +1848,18 @@ pub fn scene_done(s: &mut AppState) {
 pub fn scene_trash_confirm(s: &mut AppState) {
     scene_done(s);
     trash::scene_confirm(s, trash::Kind::Speak, 2);
-    let t = &s.speak.takes[0];
-    let (path, title) = (t.play.to_string_lossy().into_owned(), one_line(&t.text));
-    playbar::scene_now(s, &path, &title, "Speak · result", playbar::Source::Speak, playbar::Status::Playing, 4.0, 14.2);
+    let take = &s.speak.takes[0];
+    let (path, title) = (take.play.to_string_lossy().into_owned(), one_line(&take.text));
+    playbar::scene_now(
+        s,
+        &path,
+        &title,
+        &t("speak.playbar_result"),
+        playbar::Source::Speak,
+        playbar::Status::Playing,
+        4.0,
+        14.2,
+    );
 }
 
 pub fn scene_toast_long(s: &mut AppState) {

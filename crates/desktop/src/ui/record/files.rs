@@ -1,5 +1,6 @@
 use super::widgets::*;
 use super::{FilesStage, Level, RecordState};
+use crate::i18n::{t, tf, tn};
 use crate::state::AppState;
 use crate::ui::components::{icon_el, icons};
 use crate::ui::shell;
@@ -11,12 +12,9 @@ pub fn card(r: &RecordState, p: Pal) -> El {
     let over = r.import_over;
     let busy = matches!(r.files.stage, FilesStage::Working { .. });
     let (title, sub) = if over {
-        ("Release to use these files", "You choose next whose voice they are.")
+        (t("record.files_drop_title"), t("record.files_drop_body"))
     } else {
-        (
-            "Use recordings you already have",
-            "Drop audio or video of one person here: a voice memo, a podcast, a video. No reading needed. One clean minute is enough to speak; three or more can be trained for a closer copy.",
-        )
+        (t("record.files_title"), t("record.files_body"))
     };
     let well = el()
         .key("files-icon")
@@ -38,7 +36,7 @@ pub fn card(r: &RecordState, p: Pal) -> El {
                 .child(txt(title, 17.0, 650.0, p.text))
                 .child(txt(sub, 13.0, 400.0, p.text_dim).wrap()),
         )
-        .child(button(p, "files-choose", "Choose files…", BtnKind::Primary, !busy, super::choose_files));
+        .child(button(p, "files-choose", &t("record.choose_files"), BtnKind::Primary, !busy, super::choose_files));
     let mut c = glass(p)
         .key("use-files")
         .w_full()
@@ -52,38 +50,29 @@ pub fn card(r: &RecordState, p: Pal) -> El {
         FilesStage::Idle | FilesStage::Asking { .. } => {}
         FilesStage::Working { voice, note } => {
             c = c.child(
-                row()
-                    .w_full()
-                    .gap(10.0)
-                    .center_y()
-                    .child(chip(p, "Working", Tone::Accent))
-                    .child(txt(format!("{voice}: {note}"), 13.5, 500.0, p.text).wrap().grow(1.0)),
+                row().w_full().gap(10.0).center_y().child(chip(p, t("record.files_working"), Tone::Accent)).child(
+                    txt(tf("record.files_working_note", &[("voice", voice), ("note", note)]), 13.5, 500.0, p.text)
+                        .wrap()
+                        .grow(1.0),
+                ),
             );
         }
         FilesStage::Done { voice, minutes, level, notes } => {
             let can_train = *level >= Level::Trainable;
+            let args: &[(&str, &dyn std::fmt::Display)] = &[("voice", voice), ("duration", &fmt_min(*minutes))];
             let what = if can_train {
-                format!(
-                    "“{voice}” is ready: {} of clean speech. Speak with it now, or train it for a closer copy.",
-                    fmt_min(*minutes)
-                )
+                tf("record.files_ready_trainable", args)
             } else if *level == Level::TooShort {
-                format!(
-                    "“{voice}” has {} of clean speech: it works, more of it sounds closer to the voice.",
-                    fmt_min(*minutes)
-                )
+                tf("record.files_ready_short", args)
             } else {
-                format!(
-                    "“{voice}” is ready: {} of clean speech. Three minutes or more can also be trained.",
-                    fmt_min(*minutes)
-                )
+                tf("record.files_ready", args)
             };
             let mut done = col().w_full().gap(8.0).child(
                 row()
                     .w_full()
                     .gap(10.0)
                     .center_y()
-                    .child(chip(p, "Ready", Tone::Success))
+                    .child(chip(p, t("record.files_ready_chip"), Tone::Success))
                     .child(txt(what, 13.5, 500.0, p.text).wrap().grow(1.0)),
             );
             for n in notes {
@@ -95,14 +84,21 @@ pub fn card(r: &RecordState, p: Pal) -> El {
                     .gap(10.0)
                     .center_y()
                     .flex_wrap()
-                    .child(button(p, "files-speak", "Speak with it", BtnKind::Primary, true, |s: &mut AppState| {
-                        s.record.files_cancel();
-                        shell::set_screen(s, crate::state::Screen::Speak);
-                    }))
+                    .child(button(
+                        p,
+                        "files-speak",
+                        &t("record.speak_with_it"),
+                        BtnKind::Primary,
+                        true,
+                        |s: &mut AppState| {
+                            s.record.files_cancel();
+                            shell::set_screen(s, crate::state::Screen::Speak);
+                        },
+                    ))
                     .child(button(
                         p,
                         "files-train",
-                        "Train a closer copy",
+                        &t("record.train_closer"),
                         BtnKind::Secondary,
                         can_train,
                         |s: &mut AppState| {
@@ -110,7 +106,7 @@ pub fn card(r: &RecordState, p: Pal) -> El {
                             shell::set_screen(s, crate::state::Screen::Train);
                         },
                     ))
-                    .child(button(p, "files-ok", "Done", BtnKind::Ghost, true, |s: &mut AppState| {
+                    .child(button(p, "files-ok", &t("record.done"), BtnKind::Ghost, true, |s: &mut AppState| {
                         s.record.files_cancel()
                     })),
             );
@@ -122,9 +118,9 @@ pub fn card(r: &RecordState, p: Pal) -> El {
                     .w_full()
                     .gap(10.0)
                     .center_y()
-                    .child(chip(p, "Not added", Tone::Danger))
+                    .child(chip(p, t("record.files_not_added"), Tone::Danger))
                     .child(txt(message.clone(), 13.5, 500.0, p.text).wrap().grow(1.0))
-                    .child(button(p, "files-dismiss", "OK", BtnKind::Ghost, true, |s: &mut AppState| {
+                    .child(button(p, "files-dismiss", &t("record.ok"), BtnKind::Ghost, true, |s: &mut AppState| {
                         s.record.files_cancel()
                     })),
             );
@@ -133,7 +129,7 @@ pub fn card(r: &RecordState, p: Pal) -> El {
     c
 }
 
-fn choice(p: Pal, key: &str, on: bool, title: String, sub: &str, pick: fn(&mut AppState)) -> El {
+fn choice(p: Pal, key: &str, on: bool, title: String, sub: String, pick: fn(&mut AppState)) -> El {
     let ring = el()
         .size(18.0, 18.0)
         .radius(9.0)
@@ -173,9 +169,9 @@ pub fn overlay(s: &AppState, p: &Pal) -> Option<El> {
     let into = s.record.files.into_current && active.is_some();
     let names: Vec<String> =
         paths.iter().take(3).filter_map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
-    let mut listed = names.join(", ");
+    let mut listed = names.join(&t("common.list_separator"));
     if paths.len() > names.len() {
-        listed.push_str(&format!(" and {} more", paths.len() - names.len()));
+        listed = tn("record.files_and_more", (paths.len() - names.len()) as u64, &[("files", &listed)]);
     }
     let mut card = col()
         .key("files-dialog")
@@ -186,21 +182,21 @@ pub fn overlay(s: &AppState, p: &Pal) -> Option<El> {
         .fill(rune::oklcha(0.2, 0.03, 255.0, 1.0))
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
-        .child(text("Whose voice is in these files?").font(ty::TITLE).color(p.text))
+        .child(text(t("record.files_whose")).font(ty::TITLE).color(p.text))
         .child(txt(listed, 12.5, 400.0, p.text_dim).wrap())
         .child(choice(
             p,
             "files-new",
             !into,
-            "A new voice".into(),
-            "The files become a voice of their own.",
+            t("record.a_new_voice"),
+            t("record.files_new_voice_body"),
             |s: &mut AppState| s.record.files.into_current = false,
         ));
     if !into {
         card = card.child(row().w_full().gap(10.0).center_y().pl(44.0).child(kit::submit_field(
             &p,
             &s.record.files.name,
-            "Name of the voice",
+            &t("record.files_name_placeholder"),
             |s: &mut AppState| &mut s.record.files.name,
             super::confirm_files,
         )));
@@ -210,21 +206,21 @@ pub fn overlay(s: &AppState, p: &Pal) -> Option<El> {
             p,
             "files-current",
             into,
-            format!("More recordings of “{}”", v.name),
-            "Only when it is the same person: the files join this voice's recordings.",
+            tf("record.files_more_of", &[("voice", &v.name)]),
+            t("record.files_more_of_body"),
             |s: &mut AppState| s.record.files.into_current = true,
         ));
     }
-    let go = if into { "Add to this voice" } else { "Create the voice" };
+    let go = if into { t("record.files_add_to_voice") } else { t("record.files_create_voice") };
     card = card.child(
         row()
             .w_full()
             .justify_end()
             .gap(10.0)
-            .child(button(p, "files-cancel", "Cancel", BtnKind::Ghost, true, |s: &mut AppState| {
+            .child(button(p, "files-cancel", &t("record.cancel"), BtnKind::Ghost, true, |s: &mut AppState| {
                 s.record.files_cancel()
             }))
-            .child(button(p, "files-go", go, BtnKind::Primary, true, super::confirm_files)),
+            .child(button(p, "files-go", &go, BtnKind::Primary, true, super::confirm_files)),
     );
     Some(
         el().key("files-layer")

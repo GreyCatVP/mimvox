@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::audio::{CaptureEvent, Recorder};
 use crate::engine::EngineMsg;
+use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
 use crate::ui::components::{Button, Tone, accent_glass, glass_card, icon_el, icons, level_meter};
 use crate::ui::lang;
@@ -192,14 +193,16 @@ fn preview_title(s: &AppState, path: &str) -> String {
     }
     if let Some(code) = Path::new(path).file_stem().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("reference_"))
     {
-        return format!("{} reference", lang::label(code));
+        return tf("refclip.lang_reference", &[("lang", &lang::label(code))]);
     }
-    "Reference clip".to_owned()
+    t("refclip.title")
 }
 
 fn toggle_play(s: &mut AppState, path: &str) {
     let title = preview_title(s, path);
-    let what = shell::active_voice(s).map(|v| format!("Voices · {}", v.name)).unwrap_or_else(|| "Voices".to_owned());
+    let what = shell::active_voice(s)
+        .map(|v| tf("refclip.player_voice", &[("voice", &v.name)]))
+        .unwrap_or_else(|| t("refclip.player_voices"));
     if let Err(e) = playbar::toggle(s, Path::new(path), title, what, playbar::Source::Voices) {
         shell::toast(s, Tone::Danger, e);
     }
@@ -226,7 +229,7 @@ fn use_clip(s: &mut AppState, i: usize) {
             s.voices.refclip.error = None;
             s.voices.refclip.pending.insert(req, Kind::Set(lang_code));
         }
-        None => s.voices.refclip.error = Some("The voice engine is not running.".into()),
+        None => s.voices.refclip.error = Some(t("refclip.engine_off")),
     }
 }
 
@@ -336,7 +339,7 @@ fn check_take(s: &mut AppState, path: PathBuf) {
                 a.error = None;
             }
         }
-        None => fail_adding(s, "The voice engine is not running.".into()),
+        None => fail_adding(s, t("refclip.engine_off")),
     }
 }
 
@@ -375,7 +378,7 @@ fn save_take(s: &mut AppState) {
                 a.phase = AddPhase::Saving;
             }
         }
-        None => fail_adding(s, "The voice engine is not running.".into()),
+        None => fail_adding(s, t("refclip.engine_off")),
     }
 }
 
@@ -417,9 +420,9 @@ fn ref_path(s: &AppState, id: &str, code: &str) -> PathBuf {
 
 fn friendly(e: &crate::engine::protocol::EngineError) -> String {
     match e.code.as_str() {
-        "busy" => "A voice is being generated right now. Change the clip when it has finished.".into(),
-        "not_found" => "That recording could not be found.".into(),
-        _ => super::errors::say_or(e, "The reference clip could not be changed. Try again."),
+        "busy" => t("refclip.busy"),
+        "not_found" => t("refclip.not_found"),
+        _ => super::errors::say_or(e, &t("refclip.change_failed")),
     }
 }
 
@@ -448,14 +451,10 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     r.open = false;
                     r.stale = true;
                     match code {
-                        Some(c) => shell::toast(
-                            s,
-                            Tone::Success,
-                            format!("{} reference changed. Speech in {} now uses it.", lang::name(&c), lang::name(&c)),
-                        ),
-                        None => {
-                            shell::toast(s, Tone::Success, "Reference clip changed. The next speech uses its pace.")
+                        Some(c) => {
+                            shell::toast(s, Tone::Success, tf("refclip.lang_changed", &[("lang", &lang::name(&c))]))
                         }
+                        None => shell::toast(s, Tone::Success, t("refclip.changed")),
                     }
                 }
                 (Kind::Set(..), Err(e)) => {
@@ -497,11 +496,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 (Kind::Add(id, code), Ok(v)) => {
                     set_refs(s, &id, v);
                     s.voices.refclip.adding = None;
-                    shell::toast(
-                        s,
-                        Tone::Success,
-                        format!("{} reference saved. Speech in {} now uses it.", lang::name(&code), lang::name(&code)),
-                    );
+                    shell::toast(s, Tone::Success, tf("refclip.lang_saved", &[("lang", &lang::name(&code))]));
                     shell::refresh_voices(s);
                 }
                 (Kind::Add(..), Err(e)) => {
@@ -513,7 +508,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                 }
                 (Kind::Remove(id, code), Ok(v)) => {
                     set_refs(s, &id, v);
-                    shell::toast(s, Tone::Neutral, format!("{} reference removed.", lang::name(&code)));
+                    shell::toast(s, Tone::Neutral, tf("refclip.lang_removed", &[("lang", &lang::name(&code))]));
                 }
                 (Kind::Remove(..), Err(e)) => s.voices.refclip.error = Some(friendly(e)),
             }
@@ -526,7 +521,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             r.asked = None;
             if let Some(a) = r.adding.as_mut().filter(|a| matches!(a.phase, AddPhase::Checking | AddPhase::Saving)) {
                 a.phase = AddPhase::Ready;
-                a.error = Some("The voice engine stopped. Try again when it is back.".into());
+                a.error = Some(t("refclip.engine_stopped"));
             }
         }
         _ => {}
@@ -583,20 +578,20 @@ fn clock(secs: f32) -> String {
 
 fn pace_badge(p: &Palette, c: &Clip) -> El {
     let (label, tone) = match c.hint.as_str() {
-        "slow" => ("Slow", Tone::Warning),
-        "fast" => ("Fast", Tone::Accent),
-        _ => ("Natural pace", Tone::Success),
+        "slow" => (t("refclip.pace_slow"), Tone::Warning),
+        "fast" => (t("refclip.pace_fast"), Tone::Accent),
+        _ => (t("refclip.pace_natural"), Tone::Success),
     };
-    kit::badge(p, label, tone)
+    kit::badge(p, &label, tone)
 }
 
-fn pause_note(c: &Clip) -> &'static str {
+fn pause_note(c: &Clip) -> String {
     if c.pauses >= 0.12 {
-        "many pauses"
+        t("refclip.pauses_many")
     } else if c.pauses >= 0.05 {
-        "some pauses"
+        t("refclip.pauses_some")
     } else {
-        "few pauses"
+        t("refclip.pauses_few")
     }
 }
 
@@ -604,18 +599,18 @@ fn where_line(c: &Clip) -> String {
     let span = format!("{}-{}", clock(c.start_s), clock(c.end_s));
     if c.is_media() {
         return match (c.file, c.title.as_deref()) {
-            (Some(n), Some(t)) => format!("Media file {n} · {t}"),
-            (Some(n), None) => format!("Media file {n}"),
-            (None, Some(t)) => format!("Media · {t}"),
-            (None, None) => "From your media".to_owned(),
+            (Some(n), Some(title)) => tf("refclip.media_file_title", &[("file", &n), ("title", &title)]),
+            (Some(n), None) => tf("refclip.media_file", &[("file", &n)]),
+            (None, Some(title)) => tf("refclip.media_title", &[("title", &title)]),
+            (None, None) => t("refclip.from_media"),
         };
     }
     match (c.part, c.title.as_deref()) {
         // The app numbers a recording added from files 1000 + a timestamp (record.rs).
-        (Some(n), t) if n >= 1000 => format!("From files · {}", t.map_or(span, str::to_owned)),
-        (Some(n), Some(t)) => format!("Part {n} · {t}"),
-        (Some(n), None) => format!("Part {n} · {span}"),
-        (None, _) => "Imported clip".to_owned(),
+        (Some(n), title) if n >= 1000 => tf("refclip.from_files", &[("what", &title.map_or(span, str::to_owned))]),
+        (Some(n), Some(title)) => tf("refclip.part_title", &[("part", &n), ("title", &title)]),
+        (Some(n), None) => tf("refclip.part_title", &[("part", &n), ("title", &span)]),
+        (None, _) => t("refclip.imported"),
     }
 }
 
@@ -623,7 +618,7 @@ pub(super) fn play_button(p: &Palette, key: String, path: String, on: bool) -> E
     let b = el()
         .key(key)
         .role("button")
-        .label(if on { "Pause" } else { "Play" })
+        .label(if on { t("refclip.pause") } else { t("refclip.play") })
         .size(36.0, 36.0)
         .radius(18.0)
         .center()
@@ -639,10 +634,10 @@ fn clip_row(s: &AppState, p: &Palette, key: &str, c: &Clip, action: Option<El>) 
     let on = previewing(s, &c.preview_path);
     let mut badges = row().gap(8.0).center_y().flex_wrap().child(pace_badge(p, c));
     if c.recommended {
-        badges = badges.child(kit::badge(p, "Recommended", Tone::Accent));
+        badges = badges.child(kit::badge(p, &t("refclip.recommended"), Tone::Accent));
     }
     if c.manual {
-        badges = badges.child(kit::badge(p, "Chosen by you", Tone::Neutral));
+        badges = badges.child(kit::badge(p, &t("refclip.chosen"), Tone::Neutral));
     }
     badges = badges.child(text(pause_note(c)).font(ty::CAPTION).color(p.text_dim));
     let span = if c.is_media() {
@@ -674,20 +669,18 @@ fn languages_block(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
     let r = &s.voices.refclip;
     let own = lang::name(info.lang());
     let busy = r.adding.as_ref().is_some_and(|a| a.phase != AddPhase::Ready && a.phase != AddPhase::Checked);
-    let head = row()
-        .w_full()
-        .gap(10.0)
-        .center_y()
-        .justify_between()
-        .child(
-            col().gap(1.0).min_w(0.0).grow(1.0).child(
-                text(format!("Recorded in {own}. A short clip in another language makes speech in it sound native."))
-                    .font(ty::CAPTION)
-                    .color(p.text_faint)
-                    .wrap(),
-            ),
-        )
-        .child(lang::chip(p, "refclip-add-lang", "Add a language", lang::Target::Reference, !busy));
+    let head =
+        row()
+            .w_full()
+            .gap(10.0)
+            .center_y()
+            .justify_between()
+            .child(
+                col().gap(1.0).min_w(0.0).grow(1.0).child(
+                    text(tf("refclip.recorded_in", &[("lang", &own)])).font(ty::CAPTION).color(p.text_faint).wrap(),
+                ),
+            )
+            .child(lang::chip(p, "refclip-add-lang", &t("refclip.add_language"), lang::Target::Reference, !busy));
     let mut c = col().key("refclip-langs").w_full().gap(8.0).child(head);
     if !info.references.is_empty() {
         let mut pills = row().w_full().gap(8.0).flex_wrap();
@@ -709,7 +702,7 @@ fn languages_block(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
                     .child(
                         el().key(format!("refclip-lang-play-{code}"))
                             .role("button")
-                            .label(if on { "Pause" } else { "Play" })
+                            .label(if on { t("refclip.pause") } else { t("refclip.play") })
                             .size(24.0, 24.0)
                             .radius(12.0)
                             .center()
@@ -723,8 +716,8 @@ fn languages_block(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
                     .child(
                         el().key(format!("refclip-lang-del-{code}"))
                             .role("button")
-                            .label("Remove")
-                            .help("Remove this reference")
+                            .label(t("refclip.remove"))
+                            .help(t("refclip.remove_help"))
                             .size(24.0, 24.0)
                             .radius(12.0)
                             .center()
@@ -745,10 +738,10 @@ fn languages_block(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
 
 fn verdict_badge(p: &Palette, v: Option<&str>) -> El {
     match v {
-        Some("ok") => kit::badge(p, "Sounds good", Tone::Success),
-        Some("warn") => kit::badge(p, "Usable", Tone::Warning),
-        Some("bad") => kit::badge(p, "Not usable", Tone::Danger),
-        _ => kit::badge(p, "Checked", Tone::Neutral),
+        Some("ok") => kit::badge(p, &t("refclip.verdict_ok"), Tone::Success),
+        Some("warn") => kit::badge(p, &t("refclip.verdict_warn"), Tone::Warning),
+        Some("bad") => kit::badge(p, &t("refclip.verdict_bad"), Tone::Danger),
+        _ => kit::badge(p, &t("refclip.verdict_checked"), Tone::Neutral),
     }
 }
 
@@ -759,17 +752,17 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
         .gap(10.0)
         .center_y()
         .child(
-            text(format!("Reference for {}", lang::label(&a.lang)))
+            text(tf("refclip.reference_for", &[("lang", &lang::label(&a.lang))]))
                 .font(ty::TITLE)
                 .color(p.text)
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(Button::new("Cancel").ghost().small().key("refadd-cancel").on_press(cancel_adding).build(*p));
+        .child(Button::new(t("refclip.cancel")).ghost().small().key("refadd-cancel").on_press(cancel_adding).build(*p));
     let intro = match &a.sample {
-        Some(_) => format!("Read this aloud in {name} at your natural pace (about 10 seconds):"),
-        None => format!("Read two or three sentences aloud in {name} at your natural pace (about 10 seconds)."),
+        Some(_) => tf("refclip.read_sample", &[("lang", &name)]),
+        None => tf("refclip.read_own", &[("lang", &name)]),
     };
     let mut c = col()
         .key("refadd")
@@ -801,7 +794,7 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
                     .gap(12.0)
                     .center_y()
                     .child(
-                        Button::new("Stop")
+                        Button::new(t("refclip.stop"))
                             .primary()
                             .small()
                             .icon(&icons::STOP)
@@ -818,7 +811,7 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
             );
         }
         AddPhase::Checking | AddPhase::Saving => {
-            let what = if a.phase == AddPhase::Checking { "Checking the recording…" } else { "Saving…" };
+            let what = if a.phase == AddPhase::Checking { t("refclip.checking_take") } else { t("refclip.saving") };
             c = c.child(
                 row()
                     .gap(8.0)
@@ -839,7 +832,7 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
                 .child(text(format!("{:.0} s", a.duration_s)).font(ty::CAPTION).color(p.text_faint))
                 .child(el().grow(1.0));
             line = line.child(
-                Button::new("Record again")
+                Button::new(t("refclip.record_again"))
                     .small()
                     .icon(&icons::MIC)
                     .key("refadd-again")
@@ -848,7 +841,7 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
             );
             let ok = a.verdict.as_deref() != Some("bad");
             line = line.child(
-                Button::new(format!("Use for {name}"))
+                Button::new(tf("refclip.use_for", &[("lang", &name)]))
                     .primary()
                     .small()
                     .key("refadd-save")
@@ -868,7 +861,7 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
                     .gap(10.0)
                     .center_y()
                     .child(
-                        Button::new("Record")
+                        Button::new(t("refclip.record"))
                             .primary()
                             .small()
                             .icon(&icons::MIC)
@@ -877,14 +870,14 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
                             .build(*p),
                     )
                     .child(
-                        Button::new("Import file…")
+                        Button::new(t("refclip.import_file"))
                             .small()
                             .key("refadd-import")
                             .disabled(a.importing)
                             .on_press(import_take)
                             .build(*p),
                     )
-                    .child(text("Quiet room, normal distance to the mic.").font(ty::CAPTION).color(p.text_faint)),
+                    .child(text(t("refclip.quiet_room")).font(ty::CAPTION).color(p.text_faint)),
             );
         }
     }
@@ -895,18 +888,15 @@ fn adding_panel(s: &AppState, p: &Palette, a: &LangRef) -> El {
 }
 
 fn media_heading(p: &Palette, pool: Option<&Pool>, after_parts: bool) -> El {
-    let mut line = "From your media".to_owned();
+    let mut parts = vec![t("refclip.from_media")];
     if let Some(pool) = pool {
-        line.push_str(&format!(
-            " · {} file{} · {}",
-            pool.files,
-            if pool.files == 1 { "" } else { "s" },
-            clock(pool.duration_s)
-        ));
+        parts.push(tn("refclip.pool_files", pool.files as u64, &[]));
+        parts.push(clock(pool.duration_s));
         if let Some(code) = &pool.language {
-            line.push_str(&format!(" · for {}", lang::name(code)));
+            parts.push(tf("refclip.pool_for", &[("lang", &lang::name(code))]));
         }
     }
+    let line = parts.join(" · ");
     let h = row()
         .key("refclip-media-head")
         .w_full()
@@ -919,12 +909,10 @@ fn media_heading(p: &Palette, pool: Option<&Pool>, after_parts: bool) -> El {
 
 fn language_line(p: &Palette, info: &VoiceInfo, zero_shot_vc: bool) -> El {
     let Some(code) = info.reference_language.as_deref() else {
-        return row().key("refclip-spoken").w_full().child(
-            text("Spoken language: not checked yet (the next time this voice is prepared or speaks).")
-                .font(ty::CAPTION)
-                .color(p.text_faint)
-                .wrap(),
-        );
+        return row()
+            .key("refclip-spoken")
+            .w_full()
+            .child(text(t("refclip.spoken_unknown")).font(ty::CAPTION).color(p.text_faint).wrap());
     };
     let mismatch =
         info.reference_mismatch() && !info.references.iter().any(|r| lang::base(r) == lang::base(info.lang()));
@@ -935,26 +923,18 @@ fn language_line(p: &Palette, info: &VoiceInfo, zero_shot_vc: bool) -> El {
         .center_y()
         .child(kit::badge(
             p,
-            &format!("{} speech", lang::name(code)),
+            &tf("refclip.spoken", &[("lang", &lang::name(code))]),
             if mismatch { Tone::Warning } else { Tone::Neutral },
         ))
-        .child(text("detected in this clip").font(ty::CAPTION).color(p.text_faint));
+        .child(text(t("refclip.spoken_detected")).font(ty::CAPTION).color(p.text_faint));
     if !mismatch {
         return head;
     }
     let own = lang::name(info.lang());
     let note = if lang::base(info.lang()) == "en" {
-        let fix = if info.trained || zero_shot_vc {
-            "or choose Native accent when it speaks"
-        } else {
-            "or train the voice for a native accent"
-        };
-        format!("English will carry this clip's accent. Add an English clip under Other languages, {fix}.")
+        if info.trained || zero_shot_vc { t("refclip.accent_en_native") } else { t("refclip.accent_en_train") }
     } else {
-        format!(
-            "{own} will carry this clip's accent. Add {} {own} clip under Other languages.",
-            if own.starts_with(['A', 'E', 'I', 'O', 'U']) { "an" } else { "a" }
-        )
+        tf("refclip.accent_other", &[("lang", &own)])
     };
     let mut c = col()
         .w_full()
@@ -965,7 +945,7 @@ fn language_line(p: &Palette, info: &VoiceInfo, zero_shot_vc: bool) -> El {
     // voice model applies).
     if lang::base(code) != lang::base(info.lang()) {
         let (id, to) = (info.id.clone(), lang::base(code));
-        let label = format!("Set the voice to {}", lang::name(&to));
+        let label = tf("refclip.set_language", &[("lang", &lang::name(&to))]);
         c = c.child(
             row()
                 .key("refclip-set-lang")
@@ -975,7 +955,7 @@ fn language_line(p: &Palette, info: &VoiceInfo, zero_shot_vc: bool) -> El {
                     set_voice_language(s, &id, &to)
                 }))
                 .child(
-                    text("Changes only how languages are treated; recordings and training stay as they are.")
+                    text(t("refclip.set_language_note"))
                         .font(ty::CAPTION)
                         .color(p.text_faint)
                         .wrap()
@@ -993,9 +973,9 @@ fn set_voice_language(s: &mut AppState, id: &str, code: &str) {
     }
     if shell::request(s, "voices.rename", json!({ "id": id, "language": code })).is_some() {
         shell::refresh_voices(s);
-        shell::toast(s, Tone::Success, format!("The voice is now set to {}.", lang::name(code)));
+        shell::toast(s, Tone::Success, tf("refclip.language_set", &[("lang", &lang::name(code))]));
     } else {
-        shell::toast(s, Tone::Danger, "The engine is not running: try again once it is ready.");
+        shell::toast(s, Tone::Danger, t("refclip.engine_not_ready"));
     }
 }
 
@@ -1004,16 +984,15 @@ pub fn section(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
     let head_action = if r.candidates.is_empty() && !r.open {
         None
     } else if r.open {
-        Some(kit::button(p, "Close", BtnKind::Ghost, true, toggle_open))
+        Some(kit::button(p, &t("refclip.close"), BtnKind::Ghost, true, toggle_open))
     } else {
-        Some(kit::button(p, "Choose…", BtnKind::Glass, !r.loading, toggle_open))
+        Some(kit::button(p, &t("refclip.choose"), BtnKind::Glass, !r.loading, toggle_open))
     };
     let mut head = row().w_full().gap(10.0).center_y().justify_between().child(
-        col().gap(1.0).child(text("Reference clip").font(ty::LABEL).color(p.text)).child(
-            text("The pace and manner of your cloned voice are copied from this clip.")
-                .font(ty::CAPTION)
-                .color(p.text_faint),
-        ),
+        col()
+            .gap(1.0)
+            .child(text(t("refclip.title")).font(ty::LABEL).color(p.text))
+            .child(text(t("refclip.subtitle")).font(ty::CAPTION).color(p.text_faint)),
     );
     if let Some(a) = head_action {
         head = head.child(a);
@@ -1028,24 +1007,17 @@ pub fn section(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
                 s.shell.zero_shot_vc,
             ))
         }
-        None if r.loading => c = c.child(text("Checking the clip…").font(ty::CAPTION).color(p.text_dim)),
-        None => {
-            c = c.child(
-                text("No reference clip yet. Record this voice, or add media files of it below.")
-                    .font(ty::CAPTION)
-                    .color(p.text_dim),
-            )
-        }
+        None if r.loading => c = c.child(text(t("refclip.checking")).font(ty::CAPTION).color(p.text_dim)),
+        None => c = c.child(text(t("refclip.none")).font(ty::CAPTION).color(p.text_dim)),
     }
     if let Some(e) = &r.error {
         c = c.child(kit::notice(p, Tone::Danger, e));
     }
     if r.open {
         if r.candidates.is_empty() {
-            c = c.child(text("No other clips to choose from yet.").font(ty::CAPTION).color(p.text_dim));
+            c = c.child(text(t("refclip.no_others")).font(ty::CAPTION).color(p.text_dim));
         } else {
-            let tips = "Pick one that sounds like your natural, relaxed reading. A slow clip makes the voice slow.";
-            c = c.child(text(tips).font(ty::CAPTION).color(p.text_dim).wrap());
+            c = c.child(text(t("refclip.tips")).font(ty::CAPTION).color(p.text_dim).wrap());
             let mut list = col().key("refclip-list").w_full().gap(8.0);
             let parts = r.candidates.iter().any(|c| !c.is_media());
             let mut media_head = false;
@@ -1055,11 +1027,11 @@ pub fn section(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
                     list = list.child(media_heading(p, r.pool.as_ref(), parts));
                 }
                 let action = if cand.is_current {
-                    kit::badge(p, "In use", Tone::Success)
+                    kit::badge(p, &t("refclip.in_use"), Tone::Success)
                 } else {
                     kit::button(
                         p,
-                        if r.applying { "Switching…" } else { "Use this one" },
+                        &if r.applying { t("refclip.switching") } else { t("refclip.use_this") },
                         BtnKind::Primary,
                         !r.applying,
                         move |s: &mut AppState| use_clip(s, i),
@@ -1073,35 +1045,35 @@ pub fn section(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
     let media = &r.media;
     let mine = media.voice.as_deref() == Some(info.id.as_str());
     let media_note = if mine && media.busy() {
-        "Working on your files…"
+        t("refclip.media_working")
     } else if mine && media.error.is_some() {
-        "The files could not be used: open to see why"
+        t("refclip.media_failed")
     } else if mine && media.outcome.is_some() {
-        "A new reference is ready: open to listen"
+        t("refclip.media_ready")
     } else if r.pool.is_some() {
-        "Combined files are in use"
+        t("refclip.media_in_use")
     } else {
-        "Combine files of the same speaker into a cleaner reference"
+        t("refclip.media_hint")
     };
     c = c.child(el().w_full().h(1.0).fill(p.well_rim)).child(more_row(
         p,
         "more-media",
-        "Use other recordings",
-        media_note,
+        &t("refclip.other_recordings"),
+        &media_note,
         media_open(s),
         More::Media,
     ));
     if r.current.is_some() || !info.references.is_empty() || r.adding.is_some() {
         let have: Vec<String> = info.references.iter().map(|c| super::lang::label(c)).collect();
         let note = match &r.adding {
-            Some(a) => format!("Adding {}: open to go on", super::lang::label(&a.lang)),
-            None if have.is_empty() => "A short clip in another language makes speech in it sound native".to_owned(),
-            None => have.join(", "),
+            Some(a) => tf("refclip.adding", &[("lang", &super::lang::label(&a.lang))]),
+            None if have.is_empty() => t("refclip.languages_hint"),
+            None => have.join(&t("common.list_separator")),
         };
         c = c.child(el().w_full().h(1.0).fill(p.well_rim)).child(more_row(
             p,
             "more-langs",
-            "Other languages",
+            &t("refclip.other_languages"),
             &note,
             r.more == Some(More::Languages),
             More::Languages,
@@ -1136,7 +1108,7 @@ fn more_row(p: &Palette, key: &str, title: &str, note: &str, open: bool, which: 
         .child(
             text(note.to_owned()).font(ty::CAPTION).color(p.text_faint).grow(1.0).min_w(0.0).truncate().a11y_hidden(),
         )
-        .child(text("Open").font(ty::CAPTION).color(p.accent).a11y_hidden())
+        .child(text(t("refclip.open")).font(ty::CAPTION).color(p.accent).a11y_hidden())
 }
 
 pub fn more_overlay(s: &AppState, p: &Palette) -> Option<El> {
@@ -1147,8 +1119,10 @@ pub fn more_overlay(s: &AppState, p: &Palette) -> Option<El> {
     let info = shell::active_voice(s)?;
     let which = if media_open(s) { More::Media } else { r.more? };
     let (anchor, title, body) = match which {
-        More::Media => ("more-media", "Use other recordings", super::refmedia::block(s, p, info, r.pool.is_some())),
-        More::Languages => ("more-langs", "Other languages", languages_block(s, p, info)),
+        More::Media => {
+            ("more-media", t("refclip.other_recordings"), super::refmedia::block(s, p, info, r.pool.is_some()))
+        }
+        More::Languages => ("more-langs", t("refclip.other_languages"), languages_block(s, p, info)),
     };
     let content = col()
         .w_full()
@@ -1159,7 +1133,7 @@ pub fn more_overlay(s: &AppState, p: &Palette) -> Option<El> {
                 .center_y()
                 .justify_between()
                 .child(text(title).font(ty::TITLE).color(p.text))
-                .child(kit::button(p, "Done", BtnKind::Glass, true, close_more)),
+                .child(kit::button(p, &t("refclip.done"), BtnKind::Glass, true, close_more)),
         )
         .child(body);
     Some(crate::ui::components::popover(*p, "voice-more", anchor, 640.0, rune::Align::Start, close_more, content))

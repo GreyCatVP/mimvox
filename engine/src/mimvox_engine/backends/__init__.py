@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import marks
+
 
 @dataclass(frozen=True)
 class SynthParams:
@@ -17,6 +19,7 @@ class SynthParams:
     first: bool = False
     warm_up: bool = False  # never moves the model to the processor
     reference_text: str | None = None
+    style: str | None = None  # a style mark the model uses, for the whole text
 
 
 class TtsBackend(abc.ABC):
@@ -26,6 +29,7 @@ class TtsBackend(abc.ABC):
     label: str = "?"
     languages: frozenset[str] = frozenset()
     designs: bool = False
+    marks: frozenset[str] = frozenset(marks.SPEEDS)
     ran_short = False  # ran out of memory: Auto tries the other models first until it is named again
 
     @abc.abstractmethod

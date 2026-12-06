@@ -27,9 +27,11 @@ def load(model_dir, device):
 
 
 def speak(model, text, lang, prompt, req):
-    extra = {"prompt_wav_path": prompt["wav"], "prompt_text": prompt["text"]} if prompt["text"] else {}
+    style = req.get("style")
+    # VoxCPM2 follows a "(style)" prefix only when cloning from the audio alone, without the prompt transcript.
+    extra = {"prompt_wav_path": prompt["wav"], "prompt_text": prompt["text"]} if prompt["text"] and not style else {}
     wav = model.generate(
-        text=text,
+        text=f"({style}){text}" if style else text,
         reference_wav_path=prompt["wav"],
         cfg_value=2.0,
         inference_timesteps=STEPS.get(req.get("quality"), STEPS["best"]),

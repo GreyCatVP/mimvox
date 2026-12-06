@@ -171,6 +171,9 @@ pub struct SpeechModel {
     /// Makes a new voice from a description (`voices.design`).
     #[serde(default)]
     pub design: bool,
+    /// The speech marks it uses (`laugh`, `whisper`, `slow`...); the others are dropped from the text.
+    #[serde(default)]
+    pub marks: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -377,6 +380,9 @@ pub struct TtsStarted {
     pub segments: u32,
     #[serde(default)]
     pub segment_chars: Vec<u32>,
+    /// Speech marks in the text that the model does not use, so they were dropped.
+    #[serde(default)]
+    pub dropped_marks: Vec<String>,
     #[serde(default)]
     pub accent_note: Option<String>,
     #[serde(default)]
