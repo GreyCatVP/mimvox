@@ -272,8 +272,8 @@ fn pick(s: &mut AppState, o: Owner) {
     (o.photos)(s).picking = true;
     std::thread::spawn(move || {
         let files = rfd::FileDialog::new()
-            .set_title("Add photos")
-            .add_filter("Images", &IMAGE_EXTS[..])
+            .set_title(crate::i18n::t("dialog.add_photos"))
+            .add_filter(crate::i18n::t("dialog.filter_images"), &IMAGE_EXTS[..])
             .pick_files()
             .unwrap_or_default();
         crate::ui::events::post(move |s| on_picked(s, o, files));
@@ -286,8 +286,10 @@ fn pick_replacement(s: &mut AppState, o: Owner, id: u64) {
     }
     (o.photos)(s).picking = true;
     std::thread::spawn(move || {
-        let file =
-            rfd::FileDialog::new().set_title("Replace the photo").add_filter("Images", &IMAGE_EXTS[..]).pick_file();
+        let file = rfd::FileDialog::new()
+            .set_title(crate::i18n::t("dialog.replace_photo"))
+            .add_filter(crate::i18n::t("dialog.filter_images"), &IMAGE_EXTS[..])
+            .pick_file();
         crate::ui::events::post(move |s| {
             let f = (o.photos)(s);
             f.picking = false;

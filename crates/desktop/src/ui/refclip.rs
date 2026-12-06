@@ -353,8 +353,8 @@ fn import_take(s: &mut AppState) {
     let exts = super::formats::import_extensions(s);
     std::thread::spawn(move || {
         let choice = rfd::FileDialog::new()
-            .set_title("Choose a short recording in this language")
-            .add_filter("Audio and video", &exts)
+            .set_title(t("dialog.lang_clip_title"))
+            .add_filter(t("dialog.filter_audio_video"), &exts)
             .pick_file();
         super::events::post(move |s| {
             if let Some(a) = s.voices.refclip.adding.as_mut() {
