@@ -356,12 +356,24 @@ def test_a_worker_windows_cannot_start_for_want_of_memory_is_out_of_memory(monke
     assert err.code == "no_memory" and "not enough free RAM" in err.message
 
 
-def test_windows_is_short_when_the_canary_is_slow_to_touch(monkeypatch):
+@pytest.mark.parametrize(
+    ("out", "times", "short"),
+    [(0.0, [], False), (1.0, [0.0002, 0.0001], False), (1.0, [0.01, 0.0001], True)],
+    ids=["in memory", "trimmed, back from memory", "back from disk"],
+)
+def test_windows_is_short_when_recently_used_memory_comes_back_from_disk(monkeypatch, out, times, short):
     monkeypatch.setattr(memguard, "sys", SimpleNamespace(platform="win32"))
-    monkeypatch.setattr(memguard, "_canary_s", lambda: 0.002)
-    assert not memguard._short()
-    monkeypatch.setattr(memguard, "_canary_s", lambda: 2.0)
-    assert memguard._short()
+    monkeypatch.setattr(memguard, "_ring", [4096])
+    monkeypatch.setattr(memguard, "_nonresident", lambda addr, size: out)
+    took = iter([*times, 0.0])
+    monkeypatch.setattr(memguard, "_touch", lambda addr, size=0: next(took))
+    assert memguard._short() is short
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the Windows working set")
+def test_a_fresh_ring_slice_is_in_the_working_set():
+    addr = memguard._alloc(memguard.SLICE_BYTES)
+    assert memguard._nonresident(addr, memguard.SLICE_BYTES) == 0.0
 
 
 def test_windows_counts_only_the_worker_the_watcher_stopped(monkeypatch):
