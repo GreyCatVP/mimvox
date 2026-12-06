@@ -332,8 +332,8 @@ letters, Latin accents dropped (`Zoë` -> `zoe`, `ß` -> `ss`); a name with noth
   `models.rvc` is `missing`. Read at engine start.
 - `speech_models`: the installed and turned-on voice-cloning models `tts.generate` and `book.start` may name in
   `model` (`omnivoice`, `voxcpm`, `chatterbox`, in that order), each with the language codes it speaks and `design`:
-  it makes voices from a description (`voices.design`; OmniVoice and VoxCPM2). `languages` is their union, plus
-  Ukrainian with HolosTTS.
+  it makes voices from a description (`voices.design`; OmniVoice and VoxCPM2), and `marks`: the
+  [speech marks](#speech-marks) it uses. `languages` is their union, plus Ukrainian with HolosTTS.
 - `components_off`: installed parts the user turned off (`<data>/components.json`, `{"off":[...]}`). They are left
   out of `components`, `translators` and `zero_shot_vc`, and the engine does not use them: no HolosTTS, no Seed-VC,
   no RVC worker, no translator, no music removal. Read at engine start.
@@ -833,7 +833,7 @@ pair is removed so that Applio picks the older valid one. At most 4 epochs of wo
 ### `tts.generate` / `tts.cancel`
 `{"voice_id","text","expressiveness":0.8,"voice_match":1.0,"quality":"best","speed":1.0,"language"?:"en",
 "output_format"?:"wav","model"?:"auto"}` ->
-`{"job","segments":3,"segment_chars":[64,150,92],"model":"omnivoice"}`; `tts.cancel {"job"}` -> `{}`
+`{"job","segments":3,"segment_chars":[64,150,92],"model":"omnivoice","dropped_marks":[]}`; `tts.cancel {"job"}` -> `{}`
 - `model`: which voice-cloning model speaks, see [Other voice-cloning models](#other-voice-cloning-models-voxcpm2-chatterbox).
   The settings below are OmniVoice's; that section says what they mean for the others.
 - `expressiveness` (0.1-1.5, default 0.8) maps to OmniVoice's sampling: `position_temperature = 5.0 * e / 0.8` (how
@@ -864,6 +864,8 @@ pair is removed so that Applio picks the older valid one. At most 4 epochs of wo
 - The text is cut into `segments` pieces: paragraphs are never merged, the first segment is the first sentence only
   (so audio starts fast), later ones are packed up to about 2.5 times the previous size (at most 70 tokens), and a
   paragraph never ends in a tiny segment. `segment_chars` lets a client estimate the remaining speech per segment.
+  A style or speed mark starts a segment of its own (see [Speech marks](#speech-marks)); `dropped_marks` lists the
+  marks in `text` that the model does not use, which were left out.
 - Defaults: OmniVoice fp16, 32 steps (16 for `fast` and segment 0), guidance scale 2.0, reference cut to 7-12 s of
   whole sentences; RVC rmvpe, protect 0.33, pitch 0.
 - Events, in order: `tts.chunk {"index","path","duration_s","segments","ready_s","rtf"}` (one per segment, final audio
@@ -1032,6 +1034,28 @@ environment (`backends/voxcpm_worker.py`, `backends/chatterbox_worker.py`, shari
   to eager attention to read the three heads its alignment check uses (15.6 ms per token); here those heads are
   computed on their own (4-5 ms per token), and the check, the sampling and the stops are the library's. A prompt
   that does not fit 2048 positions takes the library's loop (in fp32).
+
+### Speech marks
+
+One set of marks for every model, written in the text as English words in square brackets, any case
+(`engine/src/mimvox_engine/marks.py`). Any other bracket is text: OmniVoice's phonemes (`[B EY1 S]`) and its own tags
+(`[laughter]`) pass through as before.
+
+| Mark | Acts | OmniVoice | VoxCPM2 | Chatterbox, HolosTTS |
+| --- | --- | --- | --- | --- |
+| `laugh` `sigh` `oh` `ah` `hmm` | a sound in its place | `[laughter]` `[sigh]` `[surprise-oh]` `[surprise-ah]` `[dissatisfaction-hnn]` | dropped | dropped |
+| `whisper` `shout` `sad` `happy` `angry` | to the end of its sentence | dropped | `(whispering)` `(shouting)` `(sad)` `(happy)` `(angry)` before the piece | dropped |
+| `slow` `fast` | to the end of its sentence | speed x0.75 / x1.3 of that piece | the same | the same |
+
+- The text is cut into segments as usual, and also at every style or speed mark; each segment carries its style and
+  speed (`SynthParams.style`, `duration_factor`). A sentence end clears both. A mark that leaves nothing to say (only
+  punctuation after it) is dropped.
+- A model leaves out the marks it does not use; `tts.generate` lists them in `dropped_marks`, and `hello`'s
+  `speech_models` lists the ones each model uses (`marks`).
+- VoxCPM2 follows a style only when it clones from the clip alone, so a styled segment is spoken without the clip's
+  transcript (`prompt_text`).
+- The same marks work in `book.start` (a marked segment neither judges nor is judged by the narration checks) and in
+  Redub's re-spoken lines (a line with a mark is spoken in pieces and joined).
 
 ### `text.stress`
 `{"text"}` -> `{"stressed","unsure":[...]}`: the text as HolosTTS would speak it, U+0301 after each stressed vowel

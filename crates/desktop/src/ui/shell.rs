@@ -695,6 +695,8 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     overlays.extend(super::book::voice_overlay(s, p));
     overlays.extend(super::formats::output_overlay(s, p));
     overlays.extend(super::speak::model_overlay(s, p));
+    overlays.extend(super::marks::overlay(s, p));
+    overlays.extend(super::marks::guide(s, p));
     overlays.extend(super::redub::fold_overlay(s, p));
     overlays.extend(super::refclip::more_overlay(s, &p));
     overlays.extend(super::voiceimport::overlay(s, &p));

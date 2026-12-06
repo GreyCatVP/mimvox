@@ -751,7 +751,7 @@ The same recovery applies after a crash or a power cut.
 ### Generate speech
 
 1. Make sure the voice you want is active (top right). *Speaking as My voice* under the text box confirms it.
-2. Type or paste text into **What should I say?**. The counter shows the words and the estimated length of speech.
+2. Type or paste text into **What should I say?**. The line under the text box shows the words and the estimated length of speech.
 3. Press **Generate** (or **Ctrl+Enter**).
 
 The arrows at the top of the text box are **Undo** and **Redo** (also Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; Cmd on
@@ -772,6 +772,26 @@ typed is still there after a restart.
 The defaults are the validated settings; you do not need to change them.
 
 ![The Model menu in the Style panel, with OmniVoice, VoxCPM2 and Chatterbox installed](screenshots/usage-speak-models.png)
+
+### Speech marks: laugh, whisper, slow
+
+Write a mark in square brackets in the text to change how it is read. The brackets button beside Undo and Redo
+opens the list of marks and inserts one where the cursor is; the **?** button beside it is a short guide to marks,
+word stress and phonemes. The words are always English, whatever the language of the text.
+
+| Mark | What it does | Models |
+| --- | --- | --- |
+| `[laugh]` `[sigh]` `[oh]` `[ah]` `[hmm]` | A sound in that place: a laugh, a sigh, a surprised "oh" or "ah", a displeased "hmm". | OmniVoice |
+| `[whisper]` `[shout]` `[sad]` `[happy]` `[angry]` | Reads from the mark to the end of its sentence in that style. | VoxCPM2 |
+| `[slow]` `[fast]` | Reads from the mark to the end of its sentence slower or faster. | All |
+
+For example: `Well [laugh] that went better than I thought. [whisper] Don't tell anyone yet.`
+
+A mark the chosen model does not use is left out, and a line under the text box says so (for example *Chatterbox does
+not use [whisper]; VoxCPM2 does.*). The marks the model uses are highlighted in the text, the others are greyed out.
+Other brackets are read as before: OmniVoice's phonemes such as `[B EY1 S]` and its own tags such as `[laughter]` still
+work, and parentheses are ordinary text. Marks work the same in Book, in Redub's re-spoken lines, in the API and in
+the MCP server. There is no mark for stressing a single word: none of the models can do it.
 
 ### Word stress (Ukrainian)
 
@@ -945,7 +965,7 @@ Voice match does not apply. The first native result of a session takes about 10 
 
 ### Open a text file
 
-**Open text file…** at the top of the text box (or dropping a file on the window, from any screen) reads a document:
+The file button at the top of the text box (or dropping a file on the window, from any screen) reads a document:
 TXT in any encoding, Markdown, HTML, EPUB, DOCX, ODT, RTF, FB2, PDF (with a text layer) or subtitles (SRT, VTT). A
 short text, up to about 5,000 words, lands in the text box, ready for **Generate**. A longer one opens in **Book**
 mode (below). The language of the text is detected and set in the Style panel.

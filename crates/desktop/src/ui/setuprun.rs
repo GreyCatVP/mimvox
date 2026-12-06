@@ -3,6 +3,7 @@
 use super::components::{Tone, icon_el, icons, progress_bar, status_dot};
 use super::events;
 use super::theme::{Palette, ty};
+use crate::i18n::{t, tf};
 use crate::state::AppState;
 use rune::{El, col, el, row, text};
 use serde_json::Value;
@@ -52,14 +53,11 @@ pub enum Phase {
     Stopped,
 }
 
-pub const STOPPED: &str = "Setup was stopped. Run it again to continue where it stopped.";
-const COULD_NOT_START: &str = "Setup could not start. Reinstall Mimvox if this keeps happening.";
-
 /// What the app says when setup ended without its final report; the log keeps the details.
 pub fn stopped_message(kind: Option<&str>) -> String {
     match kind {
-        Some(kind) => format!("Setup stopped: {}. Run it again; nothing installed so far is lost.", plain_reason(kind)),
-        None => "Setup stopped before it finished. Run it again; nothing installed so far is lost.".into(),
+        Some(kind) => tf("setup.stopped_because", &[("reason", &plain_reason(kind))]),
+        None => t("setup.stopped_early"),
     }
 }
 
@@ -82,73 +80,72 @@ pub struct SetupRunState {
 /// Must match setup.py's COMPONENTS, sizes included.
 pub struct Component {
     pub id: &'static str,
-    pub label: &'static str,
     pub gb: f32,
-    pub what: &'static str,
+}
+
+impl Component {
+    pub fn label(&self) -> String {
+        match self.id {
+            "speech" => t("components.speech.name"),
+            "omnivoice" => "OmniVoice".to_owned(),
+            "voxcpm" => "VoxCPM2".to_owned(),
+            "chatterbox" => "Chatterbox".to_owned(),
+            "training" => t("components.training.name"),
+            "translation" => t("components.translation.name"),
+            "better_translation" => t("components.better_translation.name"),
+            "native_accent" => t("components.native_accent.name"),
+            "music_removal" => t("components.music_removal.name"),
+            "ukrainian" => t("components.ukrainian.name"),
+            "cast" => t("components.cast.name"),
+            id => id.to_owned(),
+        }
+    }
+
+    /// The label as it reads inside a sentence.
+    pub fn in_sentence(&self) -> String {
+        match self.id {
+            "speech" => t("components.speech.in_sentence"),
+            "training" => t("components.training.in_sentence"),
+            "translation" => t("components.translation.in_sentence"),
+            "better_translation" => t("components.better_translation.in_sentence"),
+            "native_accent" => t("components.native_accent.in_sentence"),
+            "music_removal" => t("components.music_removal.in_sentence"),
+            "ukrainian" => t("components.ukrainian.in_sentence"),
+            "cast" => t("components.cast.in_sentence"),
+            _ => self.label(),
+        }
+    }
+
+    pub fn what(&self) -> String {
+        match self.id {
+            "speech" => t("components.speech.what"),
+            "omnivoice" => t("components.omnivoice.what"),
+            "voxcpm" => t("components.voxcpm.what"),
+            "chatterbox" => t("components.chatterbox.what"),
+            "training" => t("components.training.what"),
+            "translation" => t("components.translation.what"),
+            "better_translation" => t("components.better_translation.what"),
+            "native_accent" => t("components.native_accent.what"),
+            "music_removal" => t("components.music_removal.what"),
+            "ukrainian" => t("components.ukrainian.what"),
+            "cast" => t("components.cast.what"),
+            _ => String::new(),
+        }
+    }
 }
 
 pub const COMPONENTS: [Component; 11] = [
-    Component {
-        id: "speech",
-        label: "Speech engine",
-        gb: 9.3,
-        what: "The engine and Whisper, which every voice model and Redub use. Always installed.",
-    },
-    Component {
-        id: "omnivoice",
-        label: "OmniVoice",
-        gb: 3.3,
-        what: "Voice cloning in about 60 languages, the fastest. Speak, Book and Redub.",
-    },
-    Component {
-        id: "voxcpm",
-        label: "VoxCPM2",
-        gb: 6.0,
-        what: "Voice cloning in 30 languages: closest to your voice in other languages, slower.",
-    },
-    Component {
-        id: "chatterbox",
-        label: "Chatterbox",
-        gb: 4.3,
-        what: "Voice cloning in 23 languages: very close to your voice in English, slower.",
-    },
-    Component {
-        id: "training",
-        label: "Voice training",
-        gb: 12.0,
-        what: "Train your voice: voice match for trained voices and Redub's Convert voice.",
-    },
-    Component { id: "translation", label: "Translation", gb: 2.5, what: "Redub's Translate & dub (NLLB-200 600M)." },
-    Component {
-        id: "better_translation",
-        label: "Better translation",
-        gb: 2.7,
-        what: "Fewer mistranslations in Redub (NLLB-200 1.3B). Installed only with an NVIDIA or AMD GPU.",
-    },
-    Component {
-        id: "native_accent",
-        label: "Native accent",
-        gb: 2.0,
-        what: "English with a native accent for voices that are not trained (Seed-VC, GPL-3.0).",
-    },
-    Component {
-        id: "music_removal",
-        label: "Music removal",
-        gb: 0.3,
-        what: "Keeps only the voice: Redub keeps a video's background, references come out clean.",
-    },
-    Component {
-        id: "ukrainian",
-        label: "Ukrainian speech",
-        gb: 1.5,
-        what: "Ukrainian with exact word stress in Speak, Book and Redub (HolosTTS): every word as the dictionary and the sentence say.",
-    },
-    Component {
-        id: "cast",
-        label: "Character voices",
-        gb: 7.4,
-        what: "Book reads men's and women's lines in their own voices: finds who speaks each line (Gemma 4 12B on the GPU). Needs a GPU with 10 GB or a Mac.",
-    },
+    Component { id: "speech", gb: 9.3 },
+    Component { id: "omnivoice", gb: 3.3 },
+    Component { id: "voxcpm", gb: 6.0 },
+    Component { id: "chatterbox", gb: 4.3 },
+    Component { id: "training", gb: 12.0 },
+    Component { id: "translation", gb: 2.5 },
+    Component { id: "better_translation", gb: 2.7 },
+    Component { id: "native_accent", gb: 2.0 },
+    Component { id: "music_removal", gb: 0.3 },
+    Component { id: "ukrainian", gb: 1.5 },
+    Component { id: "cast", gb: 7.4 },
 ];
 
 pub const SPEECH_MODELS: [&str; 3] = ["omnivoice", "voxcpm", "chatterbox"];
@@ -306,7 +303,7 @@ fn start_with(s: &mut AppState, args: Vec<OsString>, adding: Option<String>, dat
     // Setup may update the engine's environment, and Windows refuses to replace files a running engine holds open.
     if let Some(old) = super::api::detach(s) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| old.shutdown()));
-        s.shell.engine = super::shell::EngineStatus::Stopped { code: None, detail: "Stopped while setup runs.".into() };
+        s.shell.engine = super::shell::EngineStatus::Stopped { code: None, detail: t("setup.engine_paused") };
     }
     let left_out = std::mem::take(&mut s.setup.left_out);
     let missing = std::mem::take(&mut s.setup.missing);
@@ -336,7 +333,7 @@ fn start_with(s: &mut AppState, args: Vec<OsString>, adding: Option<String>, dat
         Ok(c) => c,
         Err(e) => {
             s.setup.log.push_back(e);
-            s.setup.phase = Phase::Error(COULD_NOT_START.into());
+            s.setup.phase = Phase::Error(t("setup.could_not_start"));
             return;
         }
     };
@@ -555,10 +552,10 @@ fn on_exit(s: &mut AppState, code: Option<i32>, signal: Option<i32>) {
     }
     if ok {
         if let Some(c) = s.setup.adding.as_deref().and_then(component).filter(|c| !is_missing(s, c.id)) {
-            super::shell::toast(s, Tone::Success, format!("{} is installed.", c.label));
+            super::shell::toast(s, Tone::Success, tf("setup.installed", &[("name", &c.label())]));
         }
         if let Some(c) = s.setup.removing.as_deref().and_then(component) {
-            super::shell::toast(s, Tone::Success, format!("{} is removed.", c.label));
+            super::shell::toast(s, Tone::Success, tf("setup.removed", &[("name", &c.label())]));
         }
     }
 }
@@ -624,7 +621,7 @@ fn size(gb: f32) -> String {
 pub fn status_line(s: &AppState) -> String {
     current(s)
         .and_then(|st| st.written.filter(|w| *w >= 0.001).map(|w| (w, st.gb.max(w))))
-        .map(|(w, of)| format!("Downloaded {} of about {}", size(w), size(of)))
+        .map(|(w, of)| tf("setup.downloaded", &[("done", &size(w)), ("total", &size(of))]))
         .unwrap_or_default()
 }
 
@@ -652,8 +649,8 @@ pub fn panel(s: &AppState, p: Palette) -> El {
                 .child(text(st.label.clone()).font(ty::LABEL).color(color)),
         );
         if st.state == StepState::Failed && s.setup.phase != Phase::Finished(true) {
-            let why = plain_reason(st.kind.as_deref().unwrap_or("other"));
-            r = r.child(text(format!("{}.", capitalized(why))).font(ty::CAPTION).color(p.text_dim).wrap().pl(26.0));
+            let why = reason_sentence(st.kind.as_deref().unwrap_or("other"));
+            r = r.child(text(why).font(ty::CAPTION).color(p.text_dim).wrap().pl(26.0));
         }
         list = list.child(r);
     }
@@ -793,7 +790,12 @@ pub fn chooser(s: &AppState, p: Palette) -> El {
         if on {
             total += c.gb;
         }
-        let label = format!("{} · {:.1} GB{}", c.label, c.gb, if required { " · required" } else { "" });
+        let size = format!("{:.1}", c.gb);
+        let label = if required {
+            tf("setup.choose_item_required", &[("name", &c.label()), ("size", &size)])
+        } else {
+            tf("setup.choose_item", &[("name", &c.label()), ("size", &size)])
+        };
         let last_model = on && models_on == 1 && SPEECH_MODELS.contains(&id);
         let locked = required || last_model;
         let mut check = kit::checkbox_if(&p, on, !locked, &label, move |s: &mut AppState| {
@@ -804,29 +806,25 @@ pub fn chooser(s: &AppState, p: Palette) -> El {
             }
         });
         if locked {
-            check = check.help(if required {
-                "Always installed: everything else builds on it."
-            } else {
-                "At least one voice-cloning model is installed."
-            });
+            check = check.help(if required { t("setup.required_help") } else { t("setup.one_model_help") });
         }
         col()
             .key(format!("component-{id}"))
             .w_full()
             .gap(2.0)
             .child(check)
-            .child(text(c.what).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0))
+            .child(text(c.what()).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0))
     };
     let mut list = col().key("setup-components").w_full().gap(10.0);
     let speech = COMPONENTS.iter().filter(|c| c.id == "speech");
     for c in speech {
         list = list.child(row_for(c));
     }
-    list = list.child(text("Voice-cloning models · at least one").font(ty::OVERLINE).color(p.text_faint).pt(4.0));
+    list = list.child(text(t("setup.models_heading")).font(ty::OVERLINE).color(p.text_faint).pt(4.0));
     for c in COMPONENTS.iter().filter(|c| SPEECH_MODELS.contains(&c.id)) {
         list = list.child(row_for(c));
     }
-    list = list.child(text("More").font(ty::OVERLINE).color(p.text_faint).pt(4.0));
+    list = list.child(text(t("setup.more_heading")).font(ty::OVERLINE).color(p.text_faint).pt(4.0));
     for c in COMPONENTS.iter().filter(|c| c.id != "speech" && !SPEECH_MODELS.contains(&c.id)) {
         list = list.child(row_for(c));
     }
@@ -847,9 +845,13 @@ pub fn chooser(s: &AppState, p: Palette) -> El {
                 .w_full()
                 .center_y()
                 .justify_between()
-                .child(text(format!("What to install · about {total:.0} GB")).font(ty::LABEL).color(p.text))
                 .child(
-                    super::components::Button::new(if all { "Only what is required" } else { "Everything" })
+                    text(tf("setup.what_to_install", &[("size", &format!("{total:.0}"))]))
+                        .font(ty::LABEL)
+                        .color(p.text),
+                )
+                .child(
+                    super::components::Button::new(if all { t("setup.only_required") } else { t("setup.everything") })
                         .ghost()
                         .small()
                         .key(if all { "components-required" } else { "components-all" })
@@ -858,12 +860,7 @@ pub fn chooser(s: &AppState, p: Palette) -> El {
                 ),
         )
         .child(list)
-        .child(
-            text("Anything left out can be installed later in one click, on the screen that needs it.")
-                .font(ty::CAPTION)
-                .color(p.text_dim)
-                .wrap(),
-        )
+        .child(text(t("setup.later")).font(ty::CAPTION).color(p.text_dim).wrap())
 }
 
 fn turned_off(s: &AppState, id: &str) -> bool {
@@ -887,18 +884,11 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
                     .grow(1.0)
                     .min_w(0.0)
                     .gap(4.0)
-                    .child(text(format!("{} is turned off", c.label)).font(ty::LABEL).color(p.text))
-                    .child(
-                        text(
-                            "Its files are still installed. Turn it on in Settings (the status button), under Modules.",
-                        )
-                        .font(ty::CAPTION)
-                        .color(p.text_dim)
-                        .wrap(),
-                    ),
+                    .child(text(tf("setup.card_off_title", &[("name", &c.label())])).font(ty::LABEL).color(p.text))
+                    .child(text(t("setup.card_off_text")).font(ty::CAPTION).color(p.text_dim).wrap()),
             )
             .child(
-                Button::new("Modules")
+                Button::new(t("setup.modules"))
                     .ghost()
                     .small()
                     .key(format!("install-{id}-modules"))
@@ -910,43 +900,53 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
     let this = s.setup.adding.as_deref() == Some(id);
     let mut info = col().grow(1.0).min_w(0.0).gap(4.0);
     let button: Option<El> = if running(s) && this {
-        let step = current(s).map(|st| st.label.clone()).unwrap_or_else(|| "Starting…".into());
+        let step = current(s).map(|st| st.label.clone()).unwrap_or_else(|| t("setup.starting"));
         info = info
-            .child(text(format!("Installing {}: {step}", c.label)).font(ty::LABEL).color(p.text))
+            .child(
+                text(tf("setup.card_installing", &[("name", &c.label()), ("step", &step)]))
+                    .font(ty::LABEL)
+                    .color(p.text),
+            )
             .child(text(status_line(s)).font(ty::CAPTION).color(p.text_dim).truncate())
             .child(el().w_full().pt(4.0).child(progress_bar(p, Some(progress(s)))));
-        Some(Button::new("Cancel").ghost().small().key(format!("install-{id}-cancel")).on_press(cancel).build(p))
+        Some(
+            Button::new(t("setup.cancel"))
+                .ghost()
+                .small()
+                .key(format!("install-{id}-cancel"))
+                .on_press(cancel)
+                .build(p),
+        )
     } else {
         let stopped = this && s.setup.phase == Phase::Stopped;
         let missing = s.setup.missing.iter().find(|(m, _)| m == id).map(|(_, kind)| kind.clone());
         let failed = missing.is_some() || this && matches!(s.setup.phase, Phase::Error(_) | Phase::Finished(false));
-        info = info.child(text(format!("{} is not installed", c.label)).font(ty::LABEL).color(p.text)).child(
-            text(format!(
-                "{}{} About {:.1} GB; it installs in the background, and the engine restarts when it is done.",
-                if needed_for.is_empty() { String::new() } else { format!("{needed_for} ") },
-                c.what,
-                c.gb
-            ))
-            .font(ty::CAPTION)
-            .color(p.text_dim)
-            .wrap(),
-        );
+        let size = format!("{:.1}", c.gb);
+        let about = if needed_for.is_empty() {
+            tf("setup.card_text", &[("what", &c.what()), ("size", &size)])
+        } else {
+            tf("setup.card_text_why", &[("why", &needed_for), ("what", &c.what()), ("size", &size)])
+        };
+        info = info
+            .child(text(tf("setup.card_missing_title", &[("name", &c.label())])).font(ty::LABEL).color(p.text))
+            .child(text(about).font(ty::CAPTION).color(p.text_dim).wrap());
         if failed {
             let kind = missing.or_else(|| s.setup.steps.iter().find_map(|st| st.kind.clone()));
             let why = plain_reason(kind.as_deref().unwrap_or("other"));
-            info = info.child(text(format!("The last attempt stopped: {why}.")).font(ty::CAPTION).color(p.bad).wrap());
+            info =
+                info.child(text(tf("setup.last_attempt", &[("reason", &why)])).font(ty::CAPTION).color(p.bad).wrap());
         } else if stopped {
-            info = info.child(text(STOPPED).font(ty::CAPTION).color(p.text_dim).wrap());
+            info = info.child(text(t("setup.stopped")).font(ty::CAPTION).color(p.text_dim).wrap());
         }
         let id_owned = id.to_owned();
         Some(
-            Button::new(if failed { "Try again".to_owned() } else { format!("Install · {:.1} GB", c.gb) })
+            Button::new(if failed { t("setup.try_again") } else { tf("setup.install_size", &[("size", &size)]) })
                 .primary()
                 .small()
                 .icon(&icons::SPARKLE)
                 .key(format!("install-{id}"))
                 .disabled(running(s))
-                .help(if running(s) { "Another setup is running; this can start when it is done." } else { "" })
+                .help(if running(s) { t("setup.busy_help") } else { String::new() })
                 .on_press(move |s| install(s, &id_owned))
                 .build(p),
         )
@@ -962,14 +962,6 @@ pub fn install_card(s: &AppState, p: Palette, id: &str, needed_for: &str) -> El 
         .child(info)
         .children(button);
     glass_card(p).w_full().child(row_)
-}
-
-fn mid_sentence(label: &str) -> String {
-    if label.starts_with("Ukrainian") {
-        return label.to_owned();
-    }
-    let mut chars = label.chars();
-    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 pub fn install_line(s: &AppState, p: Palette, id: &str, what: &str) -> El {
@@ -989,7 +981,7 @@ pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: O
             .gap(8.0)
             .center_y()
             .child(
-                text(format!("{what}: {} is turned off.", mid_sentence(c.label)))
+                text(tf("setup.line_off", &[("what", &what), ("name", &c.in_sentence())]))
                     .font(ty::CAPTION)
                     .color(p.text_dim)
                     .grow(1.0)
@@ -997,7 +989,7 @@ pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: O
                     .wrap(),
             )
             .child(
-                Button::new("Modules")
+                Button::new(t("setup.modules"))
                     .ghost()
                     .small()
                     .key(format!("install-line-{id}-modules"))
@@ -1006,9 +998,11 @@ pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: O
             );
     }
     let line = if this {
-        format!("Installing {}… {:.0}%", c.label, progress(s) * 100.0)
+        tf("setup.line_installing", &[("name", &c.label()), ("pct", &format!("{:.0}", progress(s) * 100.0))])
     } else {
-        says.unwrap_or_else(|| format!("{what} needs {} ({:.1} GB).", mid_sentence(c.label), c.gb))
+        says.unwrap_or_else(|| {
+            tf("setup.line_needs", &[("what", &what), ("name", &c.in_sentence()), ("size", &format!("{:.1}", c.gb))])
+        })
     };
     row()
         .key(format!("install-line-{id}"))
@@ -1017,7 +1011,7 @@ pub fn install_line_says(s: &AppState, p: Palette, id: &str, what: &str, says: O
         .center_y()
         .child(text(line).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).wrap())
         .children((!this).then(|| {
-            Button::new("Install")
+            Button::new(t("setup.install"))
                 .ghost()
                 .small()
                 .key(format!("install-line-{id}-go"))
@@ -1031,25 +1025,31 @@ pub fn is_missing(s: &AppState, id: &str) -> bool {
     s.setup.missing.iter().any(|(m, _)| m == id)
 }
 
-/// Setup's log keeps the technical message; the app says only this.
-pub fn plain_reason(kind: &str) -> &'static str {
+/// Setup's log keeps the technical message; the app says only this, inside a sentence.
+fn plain_reason(kind: &str) -> String {
     match kind {
-        "server" => "the download server did not answer",
-        "disk" => "there is not enough free disk space",
-        "busy" => "a file was in use or could not be written",
-        "incomplete" => "the download was incomplete or damaged",
-        _ => "something went wrong while installing it",
+        "server" => t("setup.reason.server"),
+        "disk" => t("setup.reason.disk"),
+        "busy" => t("setup.reason.busy"),
+        "incomplete" => t("setup.reason.incomplete"),
+        _ => t("setup.reason.unknown"),
     }
 }
 
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+/// [`plain_reason`] as a sentence of its own.
+fn reason_sentence(kind: &str) -> String {
+    match kind {
+        "server" => t("setup.reason_sentence.server"),
+        "disk" => t("setup.reason_sentence.disk"),
+        "busy" => t("setup.reason_sentence.busy"),
+        "incomplete" => t("setup.reason_sentence.incomplete"),
+        _ => t("setup.reason_sentence.unknown"),
+    }
 }
 
 pub fn missing_line(id: &str, kind: &str) -> String {
-    let label = component(id).map_or(id, |c| c.label);
-    format!("{label} did not install: {}.", plain_reason(kind))
+    let label = component(id).map_or_else(|| id.to_owned(), Component::label);
+    tf("setup.did_not_install", &[("name", &label), ("reason", &plain_reason(kind))])
 }
 
 /// One line per optional component that did not install, each with a Retry that installs just that one; those in
@@ -1071,7 +1071,7 @@ pub fn missing_list(s: &AppState, p: Palette, except: &[&str]) -> Option<El> {
                 .center_y()
                 .child(text(missing_line(id, why)).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).wrap())
                 .child(
-                    Button::new("Retry")
+                    Button::new(t("setup.retry"))
                         .ghost()
                         .small()
                         .icon(&icons::REFRESH)

@@ -3,7 +3,7 @@ interpreters, so it imports nothing from ``mimvox_engine``.
 
 Ops (wire format: ``worker_kit.py``):
   load     {}                                                  -> {"load_s","device","vram_gb"}
-  synth    {"text","lang","ref","out","ref_text"?,"start"?,"end"?,"quality"?,"expressiveness"?}
+  synth    {"text","lang","ref","out","ref_text"?,"start"?,"end"?,"quality"?,"expressiveness"?,"style"?}
                                                                -> {"out","sr","duration_s","gen_s"}
            ``start`` / ``end``: the stretch of ``ref`` that ``ref_text`` says (seconds).
   design   {"text","lang","description","out","quality"?}        -> {"out","sr","duration_s","gen_s"}

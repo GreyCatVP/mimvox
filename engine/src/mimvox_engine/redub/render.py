@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from .. import aio, backends, media, rvc, tts, zsvc
+from .. import aio, backends, marks, media, rvc, tts, zsvc
 from .. import audio_util as au
 from ..backends import SynthParams, names
 from ..registry import EngineError
@@ -38,6 +38,7 @@ NATURAL_PAUSE_S = 0.5
 TIMINGS = ("keep", "natural")
 MAX_STRETCH = 1.15
 INITIAL_SEC_PER_CHAR = 0.068
+LINE_TOKENS = 1_000_000  # a line is cut only at its style and speed marks
 PRIOR_CHARS = 40
 
 
@@ -178,6 +179,14 @@ def _load_trimmed(path: str | Path) -> tuple[np.ndarray, int]:
     return _trim_clip(y.astype(np.float32, copy=False), sr), sr
 
 
+def _join(clips: list[tuple[np.ndarray, int]]) -> tuple[np.ndarray, int]:
+    """The pieces of one line (cut at its marks) as one clip, a short gap between them."""
+    sr = clips[0][1]
+    parts = [au.resample(x, r, sr) for x, r in clips]
+    gap = np.zeros(int(GAP_S * sr), np.float32)
+    return np.concatenate([p for x in parts for p in (gap, x)][1:]), sr
+
+
 def segment_factor(est: float, own: float, room: float, user_factor: float) -> float:
     """``est``: the clip's estimated natural length; ``own``: the original segment's length; ``room``: the time the
     clip may take (its slot and the silence after it); ``user_factor``: ``1 / speed``."""
@@ -302,20 +311,28 @@ async def respeak(
                 room = float("inf")
                 factor = natural_factor(user_factor)
             t0 = time.time()
-            async with zsvc.gpu_turn(zs.turn if zs is not None else None):  # a tight GPU: one model at a time
-                path = await backend.synthesize(
-                    text,
-                    lang,
-                    ref,
-                    SynthParams(
-                        out_path=workdir / f"s{i}_tts.wav",
-                        temperature=temperature,
-                        quality=quality,
-                        duration_factor=factor,
-                        reference_text=ref_text,
-                    ),
-                )
-            clip, sr = await aio.run_io(_load_trimmed, path)
+            parts = tts.segment_text(text, backend.count_tokens, fixed=LINE_TOKENS, supported=backend.marks)
+            if not parts:
+                log.info("segment %d/%d: nothing to say in %r", i + 1, n, text)
+                continue
+            clips = []
+            for j, part in enumerate(parts):
+                async with zsvc.gpu_turn(zs.turn if zs is not None else None):  # a tight GPU: one model at a time
+                    path = await backend.synthesize(
+                        part.text,
+                        lang,
+                        ref,
+                        SynthParams(
+                            out_path=workdir / f"s{i}_{j}_tts.wav",
+                            temperature=temperature,
+                            quality=quality,
+                            duration_factor=factor * marks.speed_factor(part.speed),
+                            reference_text=ref_text,
+                            style=part.style,
+                        ),
+                    )
+                clips.append(await aio.run_io(_load_trimmed, path))
+            clip, sr = _join(clips)
             dur = len(clip) / float(sr)
             rate.update(dur / factor, len(text))
             note = ""

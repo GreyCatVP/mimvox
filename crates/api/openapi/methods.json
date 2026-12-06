@@ -2680,6 +2680,28 @@
                 "design": {
                   "type": "boolean",
                   "description": "It makes voices from a description (voices.design)"
+                },
+                "marks": {
+                  "type": "array",
+                  "description": "The speech marks it uses; the others are dropped from the text",
+                  "items": {
+                    "type": "string",
+                    "description": "A speech mark, written in the text in square brackets",
+                    "enum": [
+                      "laugh",
+                      "sigh",
+                      "oh",
+                      "ah",
+                      "hmm",
+                      "whisper",
+                      "shout",
+                      "sad",
+                      "happy",
+                      "angry",
+                      "slow",
+                      "fast"
+                    ]
+                  }
                 }
               },
               "required": [
@@ -4616,7 +4638,7 @@
           },
           "text": {
             "type": "string",
-            "description": "Text to speak (non-empty)"
+            "description": "Text to speak (non-empty). Speech marks in square brackets: [laugh] [sigh] [oh] [ah] [hmm] make a sound there; [whisper] [shout] [sad] [happy] [angry] [slow] [fast] act to the end of the sentence"
           },
           "expressiveness": {
             "type": "number",
@@ -4719,6 +4741,27 @@
               "type": "integer"
             },
             "description": "Characters per segment, to estimate remaining speech"
+          },
+          "dropped_marks": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "laugh",
+                "sigh",
+                "oh",
+                "ah",
+                "hmm",
+                "whisper",
+                "shout",
+                "sad",
+                "happy",
+                "angry",
+                "slow",
+                "fast"
+              ]
+            },
+            "description": "Speech marks in the text that this model does not use, so they were dropped"
           },
           "model": {
             "type": "string",

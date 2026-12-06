@@ -174,6 +174,8 @@ pub struct SpeakState {
     pub model: String,
     model_dirty: bool,
     pub(crate) model_menu: bool,
+    pub(crate) marks_menu: bool,
+    pub(crate) guide: bool,
     speed_loaded: bool,
     /// What `speak-text.txt` holds, so the text is written only when it changed.
     text_saved: Option<String>,
@@ -207,6 +209,8 @@ impl Default for SpeakState {
                 .unwrap_or_else(|| "auto".into()),
             model_dirty: false,
             model_menu: false,
+            marks_menu: false,
+            guide: false,
             speed_loaded: false,
             text_saved: None,
             speed_dirty: false,
@@ -439,7 +443,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
         EngineMsg::Response { id, result } if *id == a.req => match result {
             Ok(v) => {
                 let mut notes = (None, None);
-                if let Ok(TtsStarted { job, segments, segment_chars, accent_note, reference_note }) =
+                if let Ok(TtsStarted { job, segments, segment_chars, accent_note, reference_note, .. }) =
                     protocol::parse_result(v.clone())
                 {
                     a.job = Some(job);
@@ -756,15 +760,10 @@ pub fn speech_estimate(text: &str) -> Option<String> {
 }
 
 fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
-    let meta = speech_estimate(&s.speak.text.text).unwrap_or_default();
-    let open = Button::new(t("speak.open_file"))
-        .ghost()
-        .small()
-        .icon(&icons::FILE)
-        .key("speak-open-file")
-        .help(t("speak.open_file_help"))
-        .on_press(|s| super::book::choose_file(s, false))
-        .build(p);
+    // An icon like the others: with a label the head row ran past the panel in longer languages.
+    let open_help = format!("{}: {}", t("speak.open_file").trim_end_matches(['…', '.']), t("speak.open_file_help"));
+    let open =
+        icon_button_if(p, "speak-open-file", &icons::FILE, &open_help, true, |s| super::book::choose_file(s, false));
     let undo = icon_button_if(
         p,
         "speak-undo",
@@ -799,10 +798,11 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .gap(10.0)
         .center_y()
         .instant_changes()
-        .children((!meta.is_empty()).then(|| text(meta).font(ty::CAPTION).color(p.text_faint).min_w(0.0).truncate()))
         .child(undo)
         .child(redo)
         .child(clear)
+        .child(super::marks::button(p))
+        .child(super::marks::guide_button(p))
         .child(open)
         .child(super::book::mode_switch(s, p));
     // The head is pinned over the panel's top edge: in a narrow window it stops short of the title.
@@ -815,7 +815,10 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
     let editor = TextArea::new("speak-text", &s.speak.text, |s| &mut s.speak.text)
         .placeholder(tf("speak.placeholder", &[("lang", &lang::name(&language(s)))]))
         .on_submit(generate)
+        .spans(super::marks::spans(s, p))
         .build(p);
+    let note =
+        super::marks::note(s).map(|n| text(n).key("speak-marks-note").font(ty::CAPTION).color(p.text_dim).wrap());
     glass_panel(p)
         .padding(22.0)
         .key("text-panel")
@@ -826,6 +829,7 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .child(row().child(text(t("speak.title")).key("text-panel-title").font(ty::TITLE).color(p.text)))
         .child(head)
         .child(editor)
+        .children(note)
         .child(action_bar(s, p))
 }
 
@@ -947,7 +951,12 @@ fn hint_line(s: &AppState, p: Palette, block: Option<&str>) -> El {
             .child(status_dot(p, Tone::Accent, true))
             .child(text(t("speak.preparing")).font(ty::CAPTION).color(p.text_dim));
     }
-    text(t("speak.shortcut_hint")).font(ty::CAPTION).color(p.text_faint)
+    // Here, not in the head row: the head's buttons left it no room in a window of the default size.
+    let hint = match speech_estimate(&s.speak.text.text) {
+        Some(meta) => format!("{} · {meta}", t("speak.shortcut_hint")),
+        None => t("speak.shortcut_hint"),
+    };
+    text(hint).font(ty::CAPTION).color(p.text_faint)
 }
 
 /// The language the Style panel is for: the book's in Book mode, else the text's.
@@ -956,7 +965,7 @@ pub(crate) fn style_language(s: &AppState) -> String {
 }
 
 /// HolosTTS reads: Ukrainian with exact stress, and a model that hands it over (Auto or OmniVoice).
-fn exact_ukrainian(s: &AppState) -> bool {
+pub(crate) fn exact_ukrainian(s: &AppState) -> bool {
     let lang = style_language(s);
     lang == "uk"
         && super::setuprun::has(s, "ukrainian")
@@ -1660,6 +1669,14 @@ pub(crate) fn demo_models(s: &mut AppState) {
         name: name.into(),
         languages: langs.iter().map(|c| (*c).to_owned()).collect(),
         design: id != "chatterbox",
+        marks: match id {
+            "omnivoice" => ["laugh", "sigh", "oh", "ah", "hmm", "slow", "fast"].as_slice(),
+            "voxcpm" => &["whisper", "shout", "sad", "happy", "angry", "slow", "fast"],
+            _ => &["slow", "fast"],
+        }
+        .iter()
+        .map(|m| (*m).to_owned())
+        .collect(),
     };
     s.shell.speech_models = vec![
         model("omnivoice", "OmniVoice", &["en", "uk", "de", "pl"]),
@@ -1678,6 +1695,26 @@ pub fn scene_models(s: &mut AppState) {
 pub fn scene_model_menu(s: &mut AppState) {
     scene_models(s);
     s.speak.model_menu = true;
+}
+
+const SAMPLE_MARKS: &str = "Well [laugh] that went better than I thought. [whisper] Don't tell anyone yet. \
+[slow] We start on Monday.";
+
+pub fn scene_marks(s: &mut AppState) {
+    scene_models(s);
+    s.speak.model = "chatterbox".into();
+    s.speak.text = TextEdit::new(SAMPLE_MARKS);
+}
+
+pub fn scene_marks_menu(s: &mut AppState) {
+    scene_marks(s);
+    s.speak.model = "omnivoice".into();
+    s.speak.marks_menu = true;
+}
+
+pub fn scene_guide(s: &mut AppState) {
+    scene_marks(s);
+    s.speak.guide = true;
 }
 
 pub fn scene_model_unsupported(s: &mut AppState) {
