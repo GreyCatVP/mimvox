@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+* **Speech marks for every model:** write `[laugh]`, `[sigh]`, `[oh]`, `[ah]` or `[hmm]` for a sound, `[whisper]`,
+  `[shout]`, `[sad]`, `[happy]` or `[angry]` to read the rest of the sentence in that style, and `[slow]` or `[fast]`
+  for its speed. **Marks** on Speak inserts them, they are highlighted in the text, and a line says which marks the
+  chosen model does not use. The same marks work in Book, Redub, the API and MCP
+  ([#213](https://github.com/tarpetos/mimvox/issues/213)).
 * **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,
   Russian, German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi,
   Turkish, Polish and Indonesian. The first start picks the system's language. Settings and the window frame are

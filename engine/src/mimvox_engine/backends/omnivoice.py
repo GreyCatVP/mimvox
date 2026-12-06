@@ -10,7 +10,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
-from .. import aio, components, config
+from .. import aio, components, config, marks
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
@@ -139,11 +139,21 @@ def installed(runtime: dict[str, Any], honour_off: bool = True) -> bool:
     return bool(model and core_installed(runtime) and (model / "model.safetensors").is_file())
 
 
+SOUND_TAGS = {
+    "laugh": "laughter",
+    "sigh": "sigh",
+    "oh": "surprise-oh",
+    "ah": "surprise-ah",
+    "hmm": "dissatisfaction-hnn",
+}
+
+
 class OmniVoiceBackend(TtsBackend):
     name = "omnivoice"
     label = "OmniVoice"
     languages = frozenset(LANGS)
     designs = True
+    marks = frozenset(marks.SOUNDS + marks.SPEEDS)
 
     def __init__(self, unload_after_s: float = UNLOAD_AFTER_S) -> None:
         self._client: WorkerClient | None = None
@@ -325,6 +335,7 @@ class OmniVoiceBackend(TtsBackend):
     async def synthesize(self, text: str, lang: str, reference: str, params: SynthParams) -> str:
         lang = (lang or "").lower()
         model_lang = self._ready_for(lang)
+        text = marks.sounds(text, SOUND_TAGS)
         ref = reference if params.reference_text else reference_for(reference, lang)
         steps = FAST_STEPS if params.quality == "fast" else BEST_STEPS
         if params.first:
