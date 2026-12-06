@@ -3,6 +3,7 @@
 use super::components::{Tone, accent_glass, glass_edge, icon_el, icons};
 use super::shell;
 use super::theme::{Palette, motion, radius, ty};
+use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use rune::{Align, Color, Drag, El, Key, Phase, Side, col, el, row, text};
 use std::path::{Path, PathBuf};
@@ -89,8 +90,8 @@ impl Default for PlaybarState {
 fn player_call<T>(s: &AppState, f: impl FnOnce(&crate::audio::Player) -> anyhow::Result<T>) -> Result<T, String> {
     let p = s.player.as_ref().ok_or_else(|| shell::audio_unavailable(s))?;
     shell::guard(|| f(p))
-        .map_err(|_| "Audio playback is not available.".to_owned())?
-        .map_err(|e| super::errors::logged("The audio could not be played.", e))
+        .map_err(|_| t("playbar.unavailable"))?
+        .map_err(|e| super::errors::logged(&t("playbar.not_played"), e))
 }
 
 fn player_do(s: &AppState, f: impl FnOnce(&crate::audio::Player)) {
@@ -159,11 +160,7 @@ pub fn settle(s: &mut AppState, tx: &mut rune::Tx) -> bool {
         return false;
     };
     if s.playbar.retried == Some(track) {
-        shell::toast(
-            s,
-            Tone::Danger,
-            "The audio output does not respond. Check the sound device in the system settings.",
-        );
+        shell::toast(s, Tone::Danger, t("playbar.no_response"));
         return true;
     }
     shell::restart_audio(s);
@@ -209,12 +206,12 @@ pub fn playing(s: &AppState, path: &Path) -> bool {
 }
 
 pub fn play_live(s: &mut AppState, first: &Path, title: impl Into<String>) -> Result<(), String> {
-    start(s, first, title.into(), "Speak · playing as it is generated".into(), Source::Speak, true)
+    start(s, first, title.into(), t("playbar.speak_live"), Source::Speak, true)
 }
 
 pub fn enqueue(s: &mut AppState, path: &Path) -> Result<(), String> {
     if !s.playbar.now.as_ref().is_some_and(|n| n.live) {
-        return Err("Nothing is streaming.".into());
+        return Err(t("playbar.not_streaming"));
     }
     let len_s = player_call(s, |p| p.enqueue(path))?;
     if let Some(n) = s.playbar.now.as_mut() {
@@ -248,7 +245,7 @@ pub fn finish_live(s: &mut AppState, take: Option<(&Path, String)>) {
     if let Some(n) = s.playbar.now.as_mut() {
         n.live = false;
         n.loaded = None;
-        n.what = "Speak · result".into();
+        n.what = t("playbar.speak_result");
         if let Some(l) = len {
             n.len_s = l;
         }
@@ -799,8 +796,8 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
     let play = el()
         .key("pb-play")
         .role("button")
-        .label(if on { "Pause" } else { "Play" })
-        .help(if on { "Pause (Space)" } else { "Play (Space)" })
+        .label(if on { t("playbar.pause") } else { t("playbar.play") })
+        .help(if on { t("playbar.pause_help") } else { t("playbar.play_help") })
         .size(38.0, 38.0)
         .radius(19.0)
         .center()
@@ -819,17 +816,15 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .child(text(n.what.clone()).font(ty::CAPTION).color(p.text_faint).truncate());
     let total = total(n);
     let looped = s.playbar.looped;
-    let loop_b = round_button(p, "pb-loop", &LOOP, if looped { "Loop: on" } else { "Loop: off" }, looped, move |s| {
-        set_loop(s, !looped)
-    })
-    .checked(looped);
+    let loop_label = if looped { t("playbar.loop_on") } else { t("playbar.loop_off") };
+    let loop_b = round_button(p, "pb-loop", &LOOP, &loop_label, looped, move |s| set_loop(s, !looped)).checked(looped);
     let speed = s.playbar.speed;
     let open = s.playbar.speed_menu;
     let chip = row()
         .key("pb-speed")
         .role("button")
-        .label(format!("Speed {}", speed_label(speed)))
-        .help("Playback speed (the pitch stays)")
+        .label(tf("playbar.speed_label", &[("speed", &speed_label(speed))]))
+        .help(t("playbar.speed_help"))
         .h(30.0)
         .px(10.0)
         .gap(5.0)
@@ -843,14 +838,14 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .on_press(|s: &mut AppState| s.playbar.speed_menu = !s.playbar.speed_menu)
         .child(text(speed_label(speed)).font(ty::NUM).color(if speed != 1.0 { p.accent } else { p.text }))
         .child(icon_el(&icons::CHEVRON_DOWN, 11.0, p.text_dim));
-    let close = round_button(p, "pb-close", &icons::CLOSE, "Close the player", false, stop);
+    let close = round_button(p, "pb-close", &icons::CLOSE, &t("playbar.close"), false, stop);
     let shown = video_shown(s);
     let video = n.video.is_some().then(|| {
         round_button(
             p,
             "pb-video",
             &icons::VIDEO,
-            if shown { "Hide the video" } else { "Show the video" },
+            &if shown { t("playbar.hide_video") } else { t("playbar.show_video") },
             shown,
             |s| show_video(s, !video_shown(s)),
         )
@@ -861,7 +856,7 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
     let bar = row()
         .key("playbar")
         .role("group")
-        .label("Player")
+        .label(t("playbar.player"))
         .instant_changes()
         .w_full()
         .h(BAR_H)
@@ -966,7 +961,7 @@ fn seek_bar(p: Palette, n: &Now, native: bool) -> El {
     let hit = col()
         .key("pb-seek")
         .role("slider")
-        .label("Position")
+        .label(t("playbar.position"))
         .w_full()
         .h(28.0)
         .px(KNOB / 2.0)
@@ -974,7 +969,7 @@ fn seek_bar(p: Palette, n: &Now, native: bool) -> El {
         .grow(1.0)
         .min_w(60.0)
         .range_value(f64::from(n.pos_s), 0.0, f64::from(len.max(0.01)))
-        .a11y_value(format!("{} of {}", clock(n.pos_s), clock(len)))
+        .a11y_value(tf("playbar.position_value", &[("pos", &clock(n.pos_s)), ("len", &clock(len))]))
         .child(track);
     let pos = n.pos_s;
     hit.focusable(true)
@@ -1021,8 +1016,8 @@ fn loading_bar(p: Palette, loaded: Option<f32>, track: f32, knob: f32) -> El {
     let bar = col()
         .key("pb-seek")
         .role("progressbar")
-        .label("Generating")
-        .help("Seeking works once the whole text is generated")
+        .label(t("playbar.generating"))
+        .help(t("playbar.generating_help"))
         .w_full()
         .h(28.0)
         .px(knob / 2.0)
@@ -1107,34 +1102,29 @@ fn video_panel(s: &AppState, p: Palette, window: [f32; 2]) -> Option<El> {
     let controls = row()
         .gap(6.0)
         .child(dark(if big {
-            round_button(p, "pb-video-small", &icons::SHRINK, "Back to a small window", false, |s| {
+            round_button(p, "pb-video-small", &icons::SHRINK, &t("playbar.video_small"), false, |s| {
                 s.playbar.video_big = false;
             })
         } else {
-            round_button(p, "pb-video-big", &icons::EXPAND, "Over the whole screen", false, |s| {
+            round_button(p, "pb-video-big", &icons::EXPAND, &t("playbar.video_big"), false, |s| {
                 s.playbar.video_big = true;
             })
         }))
-        .child(dark(round_button(
-            p,
-            "pb-video-hide",
-            &icons::CLOSE,
-            "Hide the video (the sound plays on)",
-            false,
-            |s| show_video(s, false),
-        )));
+        .child(dark(round_button(p, "pb-video-hide", &icons::CLOSE, &t("playbar.video_hide"), false, |s| {
+            show_video(s, false)
+        })));
     let play = dark(round_button(
         p,
         "pb-video-play",
         if on { &icons::PAUSE } else { &icons::PLAY },
-        if on { "Pause (Space)" } else { "Play (Space)" },
+        &if on { t("playbar.pause_help") } else { t("playbar.play_help") },
         false,
         toggle_pause,
     ));
     let panel = el()
         .key("pb-video-panel")
         .role("group")
-        .label("Video")
+        .label(t("playbar.video"))
         .radius(radius::CARD)
         .clip_rounded(radius::CARD)
         .fill(Color::BLACK)
@@ -1212,7 +1202,7 @@ fn speed_menu(s: &AppState, p: Palette) -> Option<El> {
         .shadow(14.0, 40.0, p.shadow)
         .anchored("pb-speed", Side::Top, Align::Center, 8.0)
         .transition(rune::Transition::scale(0.98))
-        .child(text("Speed").font(ty::CAPTION).color(p.text_faint).px(10.0).pt(2.0))
+        .child(text(t("playbar.speed")).font(ty::CAPTION).color(p.text_faint).px(10.0).pt(2.0))
         .child(list);
     Some(el().key("pb-speed-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim).child(panel))
 }
@@ -1251,16 +1241,7 @@ pub fn scene_now(
 }
 
 pub fn scene_live(s: &mut AppState, title: &str, pos_s: f32, len_s: f32, loaded: Option<f32>) {
-    scene_now(
-        s,
-        "/tmp/job1/chunk0.wav",
-        title,
-        "Speak · playing as it is generated",
-        Source::Speak,
-        Status::Playing,
-        pos_s,
-        len_s,
-    );
+    scene_now(s, "/tmp/job1/chunk0.wav", title, &t("playbar.speak_live"), Source::Speak, Status::Playing, pos_s, len_s);
     if let Some(n) = s.playbar.now.as_mut() {
         n.live = true;
         n.loaded = loaded;
@@ -1271,7 +1252,7 @@ const TAKE3: &str = "Welcome back. In a few seconds this paragraph will be read 
 
 fn scene_playing(s: &mut AppState) {
     super::speak::scene_done(s);
-    scene_now(s, "/tmp/out3.wav", TAKE3, "Speak · result", Source::Speak, Status::Playing, 5.2, 14.2);
+    scene_now(s, "/tmp/out3.wav", TAKE3, &t("playbar.speak_result"), Source::Speak, Status::Playing, 5.2, 14.2);
 }
 
 fn scene_paused(s: &mut AppState) {
@@ -1280,7 +1261,7 @@ fn scene_paused(s: &mut AppState) {
         s,
         "/tmp/out2.wav",
         "The quick brown fox jumps over the lazy dog.",
-        "Speak · result",
+        &t("playbar.speak_result"),
         Source::Speak,
         Status::Paused,
         1.6,

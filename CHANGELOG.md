@@ -22,6 +22,7 @@
   book's chapters are no longer hashed again on every redraw. With a 46-chapter book, a redraw of Speak takes 0.85 ms
   instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile
   their dependencies optimised, which makes them about three times as fast.
+* **The rest of the app in 15 languages:** the player, updates, error messages, language names, export formats and the bin follow the language picked in the top bar.
 
 ## 0.9.4
 

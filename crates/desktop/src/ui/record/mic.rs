@@ -145,7 +145,7 @@ impl RecordState {
         });
         self.mic.test = match spawned {
             Ok(_) => Test::Starting(seq),
-            Err(e) => Test::Failed(errors::logged(errors::NO_MIC, e)),
+            Err(e) => Test::Failed(errors::logged(&errors::no_mic(), e)),
         };
     }
 
@@ -171,7 +171,7 @@ fn on_test_opened(s: &mut AppState, seq: u64, opened: Result<Recorder, String>) 
     }
     r.mic.test = match opened {
         Ok(rec) => Test::Running(Live { rec: Some(rec), seq, level: 0.0, peak: 0.0 }),
-        Err(e) => Test::Failed(errors::logged(errors::NO_MIC, e)),
+        Err(e) => Test::Failed(errors::logged(&errors::no_mic(), e)),
     };
 }
 
@@ -189,7 +189,7 @@ fn on_test_level(s: &mut AppState, seq: u64, ev: CaptureEvent) -> bool {
             if let Test::Running(Live { rec: Some(rec), .. }) = std::mem::take(&mut s.record.mic.test) {
                 drop_later(rec);
             }
-            s.record.mic.test = Test::Failed(errors::logged(errors::NO_MIC, e));
+            s.record.mic.test = Test::Failed(errors::logged(&errors::no_mic(), e));
         }
     }
     true

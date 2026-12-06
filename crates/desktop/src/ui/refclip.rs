@@ -301,7 +301,7 @@ fn start_capture(s: &mut AppState) {
                 ..Default::default()
             };
         }
-        Err(e) => a.error = Some(super::errors::logged(super::errors::NO_MIC, e)),
+        Err(e) => a.error = Some(super::errors::logged(&super::errors::no_mic(), e)),
     }
 }
 
@@ -317,8 +317,8 @@ fn stop_capture(s: &mut AppState) {
             a.duration_s = info.duration_s;
             check_take(s, info.path);
         }
-        Ok(Err(e)) => fail_adding(s, super::errors::logged(super::errors::NOT_SAVED, e)),
-        Err(e) => fail_adding(s, super::errors::logged(super::errors::NOT_SAVED, e)),
+        Ok(Err(e)) => fail_adding(s, super::errors::logged(&super::errors::not_saved(), e)),
+        Err(e) => fail_adding(s, super::errors::logged(&super::errors::not_saved(), e)),
     }
 }
 

@@ -3,8 +3,9 @@ use super::events;
 use super::shell::EngineStatus;
 use super::theme::{Palette, radius, ty};
 use super::voices::kit;
+use crate::i18n::{t, tf};
 use crate::state::AppState;
-use crate::update::{self, Found, Kind, Release};
+use crate::update::{self, Failure, Found, Kind, Release};
 use rune::{Color, Cycle, El, ScrollSpec, Tx, col, el, row, text};
 use serde_json::json;
 use std::cmp::Ordering;
@@ -165,11 +166,10 @@ fn close_dialog(s: &mut AppState) {
 }
 
 /// Update errors come from the network and the installer; only their own plain sentences reach the screen.
-fn plain(e: String) -> String {
-    if super::errors::technical(&e) || !e.ends_with('.') {
-        super::errors::logged("Check the internet connection and try again.", e)
-    } else {
-        e
+fn plain(e: Failure) -> String {
+    match e {
+        Failure::Said(sentence) => sentence,
+        Failure::Log(e) => super::errors::logged(&t("update.check_connection"), e),
     }
 }
 
@@ -206,15 +206,18 @@ fn check_now(s: &mut AppState) {
             match result {
                 Ok(Some(found)) => {
                     let v = found.version.clone();
-                    s.update.checked = Some((Tone::Accent, format!("Mimvox {v} is available.")));
+                    s.update.checked = Some((Tone::Accent, tf("update.available_check", &[("version", &v)])));
                     s.update.selected = Some(v);
                     offer(s, found);
                 }
                 Ok(None) => {
-                    s.update.checked =
-                        Some((Tone::Success, format!("You have the newest version, {}.", env!("CARGO_PKG_VERSION"))));
+                    let newest = tf("update.newest", &[("version", &env!("CARGO_PKG_VERSION"))]);
+                    s.update.checked = Some((Tone::Success, newest));
                 }
-                Err(e) => s.update.checked = Some((Tone::Danger, format!("Could not check for updates. {}", plain(e)))),
+                Err(e) => {
+                    let why = plain(e);
+                    s.update.checked = Some((Tone::Danger, tf("update.check_failed", &[("why", &why)])));
+                }
             }
         });
     });
@@ -349,7 +352,7 @@ fn notes_view(p: Palette, notes: &str) -> El {
     let mut c = col().w_full().gap(12.0);
     let list = blocks(notes);
     if list.is_empty() {
-        return c.child(text("No notes for this version.").font(ty::BODY).color(p.text_faint));
+        return c.child(text(t("update.no_notes")).font(ty::BODY).color(p.text_faint));
     }
     for b in list {
         c = c.child(match b {
@@ -397,13 +400,13 @@ pub fn version_button(s: &AppState, p: Palette) -> El {
     };
     let waiting = s.update.found.as_ref().is_some_and(|f| update::compare(&f.version) == Ordering::Greater);
     let help = match &s.update.found {
-        Some(f) if waiting => format!("Mimvox {} is available: updates and what's new", f.version),
-        _ => "Updates and what's new".to_owned(),
+        Some(f) if waiting => tf("update.button_help_new", &[("version", &f.version)]),
+        _ => t("update.button_help"),
     };
     let pill = row()
         .key("version-button")
         .role("button")
-        .label("Updates")
+        .label(t("update.updates"))
         .h(28.0)
         .px(12.0)
         .center()
@@ -441,23 +444,22 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
     let auto = kind(s) == Kind::Auto;
     let (title, detail, progress): (String, String, Option<f32>) = match &s.update.phase {
         Phase::Offered => (
-            format!("Mimvox {v} is available"),
-            found.notes.as_deref().and_then(summary).unwrap_or_else(|| format!("You have {}.", env!("CARGO_PKG_VERSION"))),
+            tf("update.available", &[("version", v)]),
+            found
+                .notes
+                .as_deref()
+                .and_then(summary)
+                .unwrap_or_else(|| tf("update.you_have", &[("version", &env!("CARGO_PKG_VERSION"))])),
             None,
         ),
         Phase::Downloading { got, total } => {
-            (format!("Downloading Mimvox {v}…"), size_line(*got, *total), Some(fraction(*got, *total)))
+            (tf("update.downloading", &[("version", v)]), size_line(*got, *total), Some(fraction(*got, *total)))
         }
-        Phase::Ready => (
-            format!("Mimvox {v} is ready to install"),
-            "It installs when you close Mimvox, or restart now. A running training or book pauses and continues after the restart."
-                .to_owned(),
-            None,
-        ),
-        Phase::Failed(e) => (format!("Mimvox {v} could not be downloaded"), e.clone(), None),
+        Phase::Ready => (tf("update.ready", &[("version", v)]), t("update.ready_detail"), None),
+        Phase::Failed(e) => (tf("update.download_failed_title", &[("version", v)]), e.clone(), None),
     };
     let version = v.clone();
-    let whats_new = Button::new("What's new")
+    let whats_new = Button::new(t("update.whats_new"))
         .ghost()
         .small()
         .key("update-notes")
@@ -466,9 +468,9 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
     match &s.update.phase {
         Phase::Offered => {
             buttons = buttons
-                .child(Button::new("Skip this version").ghost().small().key("update-skip").on_press(skip).build(p))
+                .child(Button::new(t("update.skip")).ghost().small().key("update-skip").on_press(skip).build(p))
                 .child(
-                    Button::new("Later")
+                    Button::new(t("update.later"))
                         .ghost()
                         .small()
                         .key("update-later")
@@ -479,7 +481,7 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
             let version = v.clone();
             buttons = if auto {
                 buttons.child(
-                    Button::new("Update")
+                    Button::new(t("update.update"))
                         .primary()
                         .small()
                         .icon(&icons::SPARKLE)
@@ -489,7 +491,7 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
                 )
             } else {
                 buttons.child(
-                    Button::new("Download")
+                    Button::new(t("update.download"))
                         .primary()
                         .small()
                         .icon(&icons::OPEN)
@@ -503,7 +505,7 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
         Phase::Ready => {
             buttons = buttons
                 .child(
-                    Button::new("Later")
+                    Button::new(t("update.later"))
                         .ghost()
                         .small()
                         .key("update-later")
@@ -511,7 +513,7 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
                         .build(p),
                 )
                 .child(
-                    Button::new("Restart now")
+                    Button::new(t("update.restart_now"))
                         .primary()
                         .small()
                         .icon(&icons::REFRESH)
@@ -524,7 +526,7 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
             let version = v.clone();
             buttons = buttons
                 .child(
-                    Button::new("Download page")
+                    Button::new(t("update.download_page"))
                         .ghost()
                         .small()
                         .key("update-page")
@@ -532,7 +534,7 @@ pub fn banner(s: &AppState, p: Palette) -> Option<El> {
                         .build(p),
                 )
                 .child(
-                    Button::new("Try again")
+                    Button::new(t("update.try_again"))
                         .primary()
                         .small()
                         .icon(&icons::REFRESH)
@@ -569,8 +571,11 @@ fn mb(b: u64) -> f64 {
 }
 
 fn size_line(got: u64, total: Option<u64>) -> String {
-    let size = total.map(|t| format!(" of {:.0} MB", mb(t))).unwrap_or_default();
-    format!("{:.1} MB{size}", mb(got))
+    let got = format!("{:.1}", mb(got));
+    match total {
+        Some(total) => tf("update.size_of", &[("got", &got), ("total", &format!("{:.0}", mb(total)))]),
+        None => tf("update.size", &[("got", &got)]),
+    }
 }
 
 fn fraction(got: u64, total: Option<u64>) -> f32 {
@@ -585,16 +590,11 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
     let current = env!("CARGO_PKG_VERSION");
     let kind = kind(s);
     let subtitle = match kind {
-        Kind::Auto => format!(
-            "You have Mimvox {current}. Any version from {} on can be installed here, older ones too.",
-            update::OLDEST
-        ),
-        Kind::Manual => format!(
-            "You have Mimvox {current}. This copy cannot replace itself: install a version from its download page."
-        ),
-        Kind::Never => format!("You have Mimvox {current}, a development build: it never installs releases."),
+        Kind::Auto => tf("update.subtitle_auto", &[("version", &current), ("oldest", &update::OLDEST)]),
+        Kind::Manual => tf("update.subtitle_manual", &[("version", &current)]),
+        Kind::Never => tf("update.subtitle_dev", &[("version", &current)]),
     };
-    let check = Button::new(if s.update.checking { "Checking…" } else { "Check for updates" })
+    let check = Button::new(if s.update.checking { t("update.checking") } else { t("update.check") })
         .ghost()
         .small()
         .icon(&icons::REFRESH)
@@ -611,11 +611,11 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text("Updates").font(ty::TITLE).color(p.text))
+                .child(text(t("update.updates")).font(ty::TITLE).color(p.text))
                 .child(text(subtitle).font(ty::CAPTION).color(p.text_dim).wrap()),
         )
         .child(check)
-        .child(icon_button(p, "updates-close", &icons::CLOSE, "Close", close_dialog));
+        .child(icon_button(p, "updates-close", &icons::CLOSE, &t("update.close"), close_dialog));
     let mut card = col()
         .key("updates-dialog")
         .w(860.0)
@@ -657,32 +657,39 @@ fn version_list(s: &AppState, p: Palette, chosen: Option<&str>) -> El {
     let mut list = col().w_full().gap(4.0);
     match &s.update.list {
         List::NotAsked | List::Loading => {
-            list = list.child(text("Loading versions…").font(ty::CAPTION).color(p.text_faint).px(10.0).py(8.0))
+            list = list.child(text(t("update.loading_versions")).font(ty::CAPTION).color(p.text_faint).px(10.0).py(8.0))
         }
         List::Failed(e) => {
             list = list
                 .child(
-                    text(format!("The versions could not be loaded. {e}"))
+                    text(tf("update.list_failed", &[("why", e)]))
                         .font(ty::CAPTION)
                         .color(p.text_dim)
                         .wrap()
                         .px(10.0)
                         .py(6.0),
                 )
-                .child(el().px(10.0).child(
-                    Button::new("Try again").ghost().small().key("updates-reload").on_press(load_list).build(p),
-                ));
+                .child(
+                    el().px(10.0).child(
+                        Button::new(t("update.try_again"))
+                            .ghost()
+                            .small()
+                            .key("updates-reload")
+                            .on_press(load_list)
+                            .build(p),
+                    ),
+                );
         }
         List::Loaded(all) if all.is_empty() => {
-            list = list.child(text("No versions found.").font(ty::CAPTION).color(p.text_faint).px(10.0).py(8.0))
+            list = list.child(text(t("update.no_versions")).font(ty::CAPTION).color(p.text_faint).px(10.0).py(8.0))
         }
         List::Loaded(all) => {
             for r in all {
                 let on = chosen == Some(r.version.as_str());
                 let version = r.version.clone();
                 let tag = match update::compare(&r.version) {
-                    Ordering::Equal => Some(badge(p, "Installed", Tone::Success)),
-                    Ordering::Greater => Some(badge(p, "New", Tone::Accent)),
+                    Ordering::Equal => Some(badge(p, &t("update.installed"), Tone::Success)),
+                    Ordering::Greater => Some(badge(p, &t("update.new"), Tone::Accent)),
                     Ordering::Less => None,
                 };
                 list = list.child(
@@ -729,7 +736,7 @@ fn version_list(s: &AppState, p: Palette, chosen: Option<&str>) -> El {
 fn details(s: &AppState, p: Palette, chosen: Option<&str>, kind: Kind) -> El {
     let pane = super::components::well(p).key("updates-details").grow(1.0).min_w(0.0).h_full().padding(18.0).gap(12.0);
     let Some(v) = chosen else {
-        return pane.child(text("Choose a version on the left.").font(ty::BODY).color(p.text_faint));
+        return pane.child(text(t("update.choose_version")).font(ty::BODY).color(p.text_faint));
     };
     let r = release(s, v);
     let notes = r
@@ -744,7 +751,7 @@ fn details(s: &AppState, p: Palette, chosen: Option<&str>, kind: Kind) -> El {
         .children(date.map(|d| text(d).font(ty::CAPTION).color(p.text_faint)))
         .child(el().grow(1.0))
         .child(
-            Button::new("Release page")
+            Button::new(t("update.release_page"))
                 .ghost()
                 .small()
                 .icon(&icons::OPEN)
@@ -765,7 +772,7 @@ fn details(s: &AppState, p: Palette, chosen: Option<&str>, kind: Kind) -> El {
         .scroll_edge_fade(14.0)
         .child(match notes {
             Some(n) => notes_view(p, &n),
-            None => text("Loading the notes…").font(ty::BODY).color(p.text_faint),
+            None => text(t("update.loading_notes")).font(ty::BODY).color(p.text_faint),
         });
     pane.child(head).child(body).child(action(s, p, v, kind))
 }
@@ -780,7 +787,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(icon_el(&icons::CHECK, 14.0, p.ok))
-                .child(text("This is the version you have.").font(ty::BODY).color(p.text_dim)),
+                .child(text(t("update.this_version")).font(ty::BODY).color(p.text_dim)),
         );
     }
     let this = s.update.found.as_ref().is_some_and(|f| f.version == v);
@@ -788,7 +795,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
         (Phase::Downloading { got, total }, true) => {
             return foot
                 .child(
-                    text(format!("Downloading Mimvox {v}…  {}", size_line(*got, *total)))
+                    text(tf("update.downloading_size", &[("version", &v), ("size", &size_line(*got, *total))]))
                         .font(ty::BODY)
                         .color(p.text_dim),
                 )
@@ -801,7 +808,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
                     .gap(10.0)
                     .center_y()
                     .child(
-                        text(format!("Mimvox {v} is downloaded and verified. It installs when you close Mimvox."))
+                        text(tf("update.downloaded", &[("version", &v)]))
                             .font(ty::BODY)
                             .color(p.text_dim)
                             .wrap()
@@ -809,7 +816,7 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
                             .min_w(0.0),
                     )
                     .child(
-                        Button::new("Restart now")
+                        Button::new(t("update.restart_now"))
                             .primary()
                             .small()
                             .icon(&icons::REFRESH)
@@ -821,10 +828,10 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
         }
         (Phase::Failed(e), true) => {
             return foot
-                .child(kit::notice(&p, Tone::Danger, &format!("Mimvox {v} could not be downloaded. {e}")))
+                .child(kit::notice(&p, Tone::Danger, &tf("update.download_failed", &[("version", &v), ("why", e)])))
                 .child(
                     row().w_full().justify_end().child(
-                        Button::new("Try again")
+                        Button::new(t("update.try_again"))
                             .primary()
                             .small()
                             .icon(&icons::REFRESH)
@@ -839,15 +846,17 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
     let older = order == Ordering::Less;
     let mut foot = foot;
     if older && kind != Kind::Never {
-        foot = foot.child(kit::notice(&p, Tone::Warning,
-            "An older version: what came after it is gone until you update again. Your voices, results and settings stay, \
-             and it offers the newest version again when it starts."));
+        foot = foot.child(kit::notice(&p, Tone::Warning, &t("update.older_warning")));
     }
     let version = v.to_owned();
     // Without an installer to run, the header's Release page is the way to a version: no second button for it.
     let button = match kind {
         Kind::Auto => Some({
-            let label = if older { format!("Install {v}") } else { format!("Update to {v}") };
+            let label = if older {
+                tf("update.install", &[("version", &v)])
+            } else {
+                tf("update.update_to", &[("version", &v)])
+            };
             let b = Button::new(label)
                 .small()
                 .icon(&icons::SPARKLE)
@@ -859,14 +868,12 @@ fn action(s: &AppState, p: Palette, v: &str, kind: Kind) -> El {
         Kind::Manual | Kind::Never => None,
     };
     let note = if downloading(s) {
-        "Another version is downloading."
+        t("update.another_downloading")
     } else {
         match kind {
-            Kind::Auto => {
-                "It downloads in the background and installs when you close Mimvox (or at once with Restart now)."
-            }
-            Kind::Manual => "Release page (above) has its installers.",
-            Kind::Never => "A development build installs nothing: Release page (above) has the installers.",
+            Kind::Auto => t("update.note_auto"),
+            Kind::Manual => t("update.note_manual"),
+            Kind::Never => t("update.note_dev"),
         }
     };
     foot.child(
@@ -946,7 +953,7 @@ pub fn scene_newer(s: &mut AppState) {
     demo(s, true);
     s.update.found = Some(Found::preview("0.9.5", Some("\n* **Updates window:** every version with its notes.\n")));
     s.update.selected = Some("0.9.5".into());
-    s.update.checked = Some((Tone::Accent, "Mimvox 0.9.5 is available.".into()));
+    s.update.checked = Some((Tone::Accent, tf("update.available_check", &[("version", &"0.9.5")])));
 }
 
 pub fn scene_dev(s: &mut AppState) {

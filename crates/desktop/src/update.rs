@@ -1,3 +1,4 @@
+use crate::i18n::{t, tf};
 use cargo_packager_updater::semver::Version;
 use cargo_packager_updater::{Config, Update, UpdaterBuilder, WindowsConfig, WindowsUpdateInstallMode, reqwest};
 use std::path::PathBuf;
@@ -12,6 +13,17 @@ const RELEASES_API: &str = "https://api.github.com/repos/tarpetos/mimvox/release
 pub const OLDEST: &str = "0.2.0";
 /// Public half of the release workflow's signing key (`cargo packager signer generate`).
 const PUBKEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5RTBDMENBNjhDNkQ0MTUKUldRVjFNWm95c0RnMlNRSXdyc0NFd3BFTlYrcGdmb1BjMG5aQy8vZXBza2hpVWcrREsxYzVOQjAK";
+
+/// A sentence for the screen, or a technical text for the log only.
+#[derive(Debug)]
+pub enum Failure {
+    Said(String),
+    Log(String),
+}
+
+fn log(e: impl std::fmt::Display) -> Failure {
+    Failure::Log(e.to_string())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -112,22 +124,21 @@ struct ApiRelease {
 }
 
 /// From [`OLDEST`] on, newest first, without drafts and pre-releases. Blocking.
-pub fn releases() -> Result<Vec<Release>, String> {
+pub fn releases() -> Result<Vec<Release>, Failure> {
     let client = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(30))
         .user_agent(concat!("mimvox/", env!("CARGO_PKG_VERSION")))
         .build()
-        .map_err(|e| e.to_string())?;
-    let response =
-        client.get(RELEASES_API).header("Accept", "application/vnd.github+json").send().map_err(|e| e.to_string())?;
+        .map_err(log)?;
+    let response = client.get(RELEASES_API).header("Accept", "application/vnd.github+json").send().map_err(log)?;
     let status = response.status();
     if status.as_u16() == 403 || status.as_u16() == 429 {
-        return Err("GitHub is limiting requests from this network for now. Try again in an hour.".into());
+        return Err(Failure::Said(t("update.rate_limited")));
     }
     if !status.is_success() {
-        return Err(format!("GitHub answered HTTP {status}."));
+        return Err(Failure::Log(format!("GitHub answered HTTP {status}.")));
     }
-    let list: Vec<ApiRelease> = response.json().map_err(|e| e.to_string())?;
+    let list: Vec<ApiRelease> = response.json().map_err(log)?;
     Ok(listed(list))
 }
 
@@ -149,21 +160,21 @@ fn listed(list: Vec<ApiRelease>) -> Vec<Release> {
 }
 
 /// Blocking. The installed version itself is refused.
-pub fn fetch(version: &str) -> Result<Found, String> {
-    let current = current()?;
+pub fn fetch(version: &str) -> Result<Found, Failure> {
+    let current = current().map_err(Failure::Log)?;
     let builder = UpdaterBuilder::new(current, config_at(&manifest(version), false))
         // reqwest counts this against the whole download body: 215 MB needs ~30 min on a 1 Mbit/s link
         .timeout(Duration::from_secs(30 * 60))
         .version_comparator(|current, release| release.version != current);
-    let update = builder.build().map_err(|e| e.to_string())?.check().map_err(|e| e.to_string())?;
-    let update = update.ok_or_else(|| format!("Mimvox {version} is the version you have."))?;
+    let update = builder.build().map_err(log)?.check().map_err(log)?;
+    let update = update.ok_or_else(|| Failure::Said(tf("update.same_version", &[("version", &version)])))?;
     Ok(Found { version: update.version.clone(), notes: update.body.clone(), update: Some(update) })
 }
 
 /// Blocking. `Ok(None)`: this is the newest.
-pub fn check() -> Result<Option<Found>, String> {
-    let builder = UpdaterBuilder::new(current()?, config(false)).timeout(Duration::from_secs(30));
-    let update = builder.build().map_err(|e| e.to_string())?.check().map_err(|e| e.to_string())?;
+pub fn check() -> Result<Option<Found>, Failure> {
+    let builder = UpdaterBuilder::new(current().map_err(Failure::Log)?, config(false)).timeout(Duration::from_secs(30));
+    let update = builder.build().map_err(log)?.check().map_err(log)?;
     Ok(update.map(|u| Found { version: u.version.clone(), notes: u.body.clone(), update: Some(u) }))
 }
 
@@ -171,12 +182,12 @@ static READY: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
 static RELAUNCH: AtomicBool = AtomicBool::new(false);
 
 /// Blocking. `progress` gets the bytes received so far and the size when known.
-pub fn download(found: &Found, progress: impl Fn(u64, Option<u64>)) -> Result<(), String> {
-    let update = found.update.as_ref().ok_or("This is a preview; there is nothing to download.")?;
+pub fn download(found: &Found, progress: impl Fn(u64, Option<u64>)) -> Result<(), Failure> {
+    let update = found.update.as_ref().ok_or_else(|| Failure::Said(t("update.preview")))?;
     let got = std::sync::atomic::AtomicU64::new(0);
     let bytes = update
         .download_extended(|n, total| progress(got.fetch_add(n as u64, Ordering::Relaxed) + n as u64, total), || {})
-        .map_err(|e| e.to_string())?;
+        .map_err(log)?;
     *READY.lock().unwrap_or_else(|e| e.into_inner()) = Some((update.clone(), bytes));
     Ok(())
 }
