@@ -187,3 +187,23 @@ def test_every_key_in_the_code_has_english_text_and_every_text_is_used():
         assert (base(key) or key) in names, f"{key} is never used"
         if base(key):
             assert key.endswith((".one", ".other")), f"English has only one and other: {key}"
+
+
+PLURAL_FORMS = {"uk": "one few many", "ru": "one few many", "pl": "one few many", "ja": "other", "zh-Hans": "other"}
+PLURAL_FORMS |= {"ko": "other", "id": "other"}
+PLACEHOLDER = re.compile(r"\{(\w+)\}")
+
+
+@pytest.mark.parametrize("lang", [lang for lang in i18n.LANGUAGES if lang != "en"])
+def test_every_language_has_every_text_with_its_plural_forms_and_placeholders(lang):
+    english = json.loads((ENGINE / "locales" / "en.json").read_text(encoding="utf-8"))
+    texts = json.loads((ENGINE / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+    forms = PLURAL_FORMS.get(lang, "one other").split()
+    wanted = {key for key in english if not base(key)}
+    wanted |= {f"{base(key)}.{form}" for key in english if base(key) for form in forms}
+    assert sorted(wanted - texts.keys()) == [], "missing"
+    assert sorted(texts.keys() - wanted) == [], "not used"
+    for key, text in texts.items():
+        source = english[key] if key in english else english[f"{base(key)}.other"]
+        names = set(PLACEHOLDER.findall(source)) - {"n"}
+        assert set(PLACEHOLDER.findall(text)) - {"n"} == names, key

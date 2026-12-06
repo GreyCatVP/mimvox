@@ -32,6 +32,7 @@
   their dependencies optimised, which makes them about three times as fast.
 * **Design in 15 languages:** the Design screen follows the language picked in the top bar; descriptions for VoxCPM2 stay in English, as the model reads them.
 * **Setup in 15 languages:** the start screen, setup and the module list in Settings follow the language picked in the top bar.
+* **The engine's messages in 15 languages:** errors, setup steps, recording notes, reading levels and reading presets from the speech engine follow the language picked in the top bar. API and MCP clients keep English unless they ask for another language with `engine.language`.
 
 ## 0.9.4
 
