@@ -10,6 +10,11 @@
   Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi, Turkish, Polish and Indonesian, each with its own
   download buttons; a language bar under the title switches between them.
 
+* **Book mode stays quick with long books:** only the chapters near the visible part of the list are built, and a read
+  book's chapters are no longer hashed again on every redraw. With a 46-chapter book, a redraw of Speak takes 0.85 ms
+  instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile
+  their dependencies optimised, which makes them about three times as fast.
+
 ## 0.9.4
 
 * **Resuming a training works on non-English Windows:** on Russian Windows, Resume stopped with an error because
