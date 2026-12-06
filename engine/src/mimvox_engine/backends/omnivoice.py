@@ -344,7 +344,7 @@ class OmniVoiceBackend(TtsBackend):
                 **sampling_for(params.temperature),
                 **({"ref_text": params.reference_text} if params.reference_text else {}),
             },
-            fallback=not params.first,
+            fallback=not params.warm_up,
         )
         self._mark_warm(ref)
         log.info(

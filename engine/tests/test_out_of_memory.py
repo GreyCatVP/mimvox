@@ -317,10 +317,21 @@ def test_omnivoice_warm_up_that_does_not_fit_the_card_stays_off_the_processor(mo
     b._status = "ready"
     ref = tmp_path / "ref.wav"
     ref.write_bytes(b"")
-    params = SynthParams(out_path=tmp_path / "warm.wav", first=True, reference_text="hi")
+    params = SynthParams(out_path=tmp_path / "warm.wav", first=True, warm_up=True, reference_text="hi")
     with pytest.raises(registry.EngineError) as info:
         asyncio.run(b.synthesize("Hello.", "en", str(ref), params))
     assert info.value.code == "no_memory" and not b._cpu and len(made) == 1 and made[0].stopped
+
+
+def test_omnivoice_request_that_does_not_fit_the_card_moves_to_the_processor(monkeypatch, tmp_path):
+    b, made = _omnivoice(monkeypatch)
+    b._ensure_client(b._runtime)
+    b._status = "ready"
+    ref = tmp_path / "ref.wav"
+    ref.write_bytes(b"")
+    params = SynthParams(out_path=tmp_path / "s0.wav", first=True, reference_text="hi")
+    asyncio.run(b.synthesize("Hello.", "en", str(ref), params))
+    assert b._cpu and len(made) == 2 and made[0].stopped and made[1].calls == ["load", "synth"]
 
 
 def test_a_model_that_comes_back_after_training_is_waited_for_not_missing(monkeypatch):
