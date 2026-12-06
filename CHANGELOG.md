@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* **The README in 15 languages:** besides English, it is in Ukrainian, Russian, German, French, Spanish, Italian,
+  Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi, Turkish, Polish and Indonesian, each with its own
+  download buttons; a language bar under the title switches between them.
+
 ## 0.9.4
 
 * **Resuming a training works on non-English Windows:** on Russian Windows, Resume stopped with an error because
