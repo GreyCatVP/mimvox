@@ -143,6 +143,10 @@ pub fn settle(s: &mut AppState, tx: &mut rune::Tx) -> bool {
     let show = video_shown(s) && !s.shell.scripted();
     let size = if s.playbar.video_big { super::video::BIG } else { super::video::SMALL };
     super::video::follow(n.filter(|_| show).and_then(|n| n.video.as_deref().map(|v| (v, n.track, size))));
+    // A paused or finished track does not redraw by itself: look again until the first frame of a shown video is in.
+    if show && n.is_some_and(|n| n.video.is_some()) && super::video::pixels().is_some_and(|p| p.size() == (0, 0)) {
+        tx.wake_at(shell::clock_now(s) + 0.05);
+    }
     let Some((track, due)) = s.playbar.watch else { return false };
     let now = shell::clock_now(s);
     if now < due {
