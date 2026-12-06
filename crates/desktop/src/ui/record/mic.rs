@@ -3,6 +3,7 @@
 use super::widgets::*;
 use super::{RecordState, guard, meter_sink};
 use crate::audio::{self, CaptureEvent, Recorder};
+use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use crate::ui::components::{glass_edge, icon_el, icons};
 use crate::ui::onboarding;
@@ -84,7 +85,7 @@ impl RecordState {
         let known = |devices: &[String], name: &str| devices.iter().any(|d| d.trim().eq_ignore_ascii_case(name.trim()));
         if let Some(cur) = self.input_device.clone() {
             if !known(&self.mic.devices, &cur) {
-                self.mic.warning = Some(format!("\"{cur}\" is not available, using the system default"));
+                self.mic.warning = Some(tf("record.mic_missing", &[("device", &cur)]));
                 self.mic.missing = Some(cur);
                 self.input_device = None;
                 if self.mic.open {
@@ -229,7 +230,7 @@ fn label(r: &RecordState, name: &str) -> String {
 }
 
 fn current_label(r: &RecordState) -> String {
-    r.input_device.as_deref().map_or_else(|| "System default".to_string(), |d| label(r, d))
+    r.input_device.as_deref().map_or_else(|| t("record.mic_system_default"), |d| label(r, d))
 }
 
 pub fn chip(r: &RecordState, p: Pal) -> El {
@@ -240,7 +241,7 @@ pub fn chip(r: &RecordState, p: Pal) -> El {
     let pill = row()
         .key("mic-chip")
         .role("button")
-        .label(format!("Microphone: {name}"))
+        .label(tf("record.mic_label", &[("device", &name)]))
         .h(32.0)
         .pl(12.0)
         .pr(12.0)
@@ -263,7 +264,7 @@ pub fn chip(r: &RecordState, p: Pal) -> El {
         .shadow(3.0, 10.0, p.shadow_soft);
     let mut pill = glass_edge(p, pill);
     pill = if busy {
-        pill.opacity(0.5).help("Stop recording to change the microphone")
+        pill.opacity(0.5).help(t("record.mic_busy"))
     } else {
         pill.hover(p.glass_hover).focusable(true).motion(motion::UI).on_press(|s: &mut AppState| {
             let o = s.record.mic.open;
@@ -305,8 +306,8 @@ fn device_row(p: Pal, key: String, title: String, caption: Option<String>, on: b
 
 fn test_block(r: &RecordState, p: Pal) -> El {
     let (line, tone) = match &r.mic.test {
-        Test::Off | Test::Starting(_) => ("Opening the microphone...".to_string(), p.text_faint),
-        Test::Running(_) => ("Say a few words: the bar should move. Nothing is recorded.".to_string(), p.text_dim),
+        Test::Off | Test::Starting(_) => (t("record.mic_opening"), p.text_faint),
+        Test::Running(_) => (t("record.mic_test_hint"), p.text_dim),
         Test::Failed(e) => (e.clone(), p.bad),
     };
     let meter_el = match &r.mic.test {
@@ -324,8 +325,8 @@ fn test_block(r: &RecordState, p: Pal) -> El {
                 .w_full()
                 .center_y()
                 .justify_between()
-                .child(text("Input level").font(ty::LABEL).color(p.text_dim))
-                .child(text(if ok { "Live" } else { "" }).font(ty::CAPTION).color(p.ok)),
+                .child(text(t("record.mic_input_level")).font(ty::LABEL).color(p.text_dim))
+                .child(text(if ok { t("record.mic_live") } else { String::new() }).font(ty::CAPTION).color(p.ok)),
         )
         .child(meter_el)
         .child(text(line).font(ty::CAPTION).color(tone).wrap().max_lines(3))
@@ -346,8 +347,10 @@ pub fn overlay(r: &RecordState, p: Pal) -> Option<El> {
     let mut list = col().w_full().gap(2.0).child(device_row(
         p,
         "mic-default".into(),
-        "System default".into(),
-        default_name.map(|d| format!("Currently {d}")).or(Some("Follows your system sound settings".into())),
+        t("record.mic_system_default"),
+        default_name
+            .map(|d| tf("record.mic_currently", &[("device", &d)]))
+            .or_else(|| Some(t("record.mic_follows_system"))),
         r.input_device.is_none(),
         None,
     ));
@@ -356,13 +359,13 @@ pub fn overlay(r: &RecordState, p: Pal) -> Option<El> {
             p,
             format!("mic-dev-{i}"),
             label(r, d),
-            (first_is_default && i == 0).then(|| "System default device".to_string()),
+            (first_is_default && i == 0).then(|| t("record.mic_default_device")),
             r.input_device.as_deref() == Some(d.as_str()),
             Some(d.clone()),
         ));
     }
     if r.mic.devices.is_empty() {
-        let msg = if r.mic.loaded { "No other microphones found" } else { "Looking for microphones..." };
+        let msg = if r.mic.loaded { t("record.mic_none_found") } else { t("record.mic_looking") };
         list = list.child(text(msg).font(ty::CAPTION).color(p.text_faint).px(12.0).py(8.0));
     }
     let scroll = col().w_full().max_h(230.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list);
@@ -373,11 +376,12 @@ pub fn overlay(r: &RecordState, p: Pal) -> Option<El> {
         .pt(4.0)
         .center_y()
         .justify_between()
-        .child(text("Microphone").font(ty::LABEL).color(p.text));
+        .child(text(t("record.mic_title")).font(ty::LABEL).color(p.text));
     if r.mic.listing {
-        head = head.child(text("Refreshing...").font(ty::CAPTION).color(p.text_faint));
+        head = head.child(text(t("record.mic_refreshing")).font(ty::CAPTION).color(p.text_faint));
     }
-    let done = button(p, "mic-done", "Done", BtnKind::Ghost, true, |s: &mut AppState| s.record.mic_set_open(false));
+    let done =
+        button(p, "mic-done", &t("record.done"), BtnKind::Ghost, true, |s: &mut AppState| s.record.mic_set_open(false));
     let panel = col()
         .key("mic-menu")
         .w(330.0)

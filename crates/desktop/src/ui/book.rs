@@ -14,9 +14,11 @@ use crate::engine::protocol::{
     BookProgress, BookStarted, BookSummary, CastMode, CastVoices, TextImport,
 };
 use crate::state::{AppState, Screen};
-use rune::{El, ScrollSpec, TextEdit, col, el, row, text};
+use rune::{El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, text};
 use serde_json::{Value, json};
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Longer texts open in Book mode instead of the Speak editor.
 pub const LONG_WORDS: u32 = 5000;
@@ -45,6 +47,15 @@ pub struct DraftChapter {
     pub words: u32,
     pub est_s: f32,
     pub include: bool,
+    /// [`text_key`] of `text`, hashed once: a 46-chapter book took 0.8 ms a commit to hash in a release build.
+    #[serde(skip)]
+    key: OnceLock<u64>,
+}
+
+impl DraftChapter {
+    fn key(&self) -> u64 {
+        *self.key.get_or_init(|| text_key(&self.text))
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -68,6 +79,7 @@ fn draft_chapters(list: &[protocol::TextChapter]) -> Vec<DraftChapter> {
             words: c.words,
             est_s: c.est_s,
             include: true,
+            key: OnceLock::new(),
         })
         .collect()
 }
@@ -492,6 +504,7 @@ fn merge_next(s: &mut AppState, i: usize) {
     let b = d.chapters.remove(i + 1);
     let a = &mut d.chapters[i];
     a.text = format!("{}\n\n{}\n\n{}", a.text, b.title, b.text);
+    a.key = OnceLock::new();
     a.words += b.words;
     a.est_s += b.est_s;
     a.include = a.include || b.include;
@@ -521,6 +534,7 @@ fn split(s: &mut AppState, i: usize) {
         words: wa,
         est_s: c.est_s * wa as f32 / total,
         include: c.include,
+        key: OnceLock::new(),
     };
     let second = DraftChapter {
         title: format!("{} (2)", c.title),
@@ -528,6 +542,7 @@ fn split(s: &mut AppState, i: usize) {
         words: wb,
         est_s: c.est_s * wb as f32 / total,
         include: c.include,
+        key: OnceLock::new(),
     };
     d.chapters.splice(i..=i, [first, second]);
 }
@@ -1122,7 +1137,7 @@ fn linked(s: &AppState) -> Option<&BookSummary> {
 /// A draft chapter's place in its book and how far it is read.
 fn book_row<'a>(s: &'a AppState, c: &DraftChapter) -> Option<(&'a BookSummary, &'a BookChapterRow)> {
     let b = linked(s)?;
-    let key = text_key(&c.text);
+    let key = c.key();
     let at = s.book.book_keys.iter().position(|k| *k == key)?;
     Some((b, b.chapter_list.iter().find(|r| r.index as usize == at)?))
 }
@@ -1271,7 +1286,7 @@ fn reading_locked(s: &AppState) -> bool {
 fn new_chapters(s: &AppState) -> Vec<(usize, &DraftChapter)> {
     let Some(d) = s.book.draft.as_ref() else { return Vec::new() };
     let have: Vec<u64> = if linked(s).is_some() { s.book.book_keys.clone() } else { Vec::new() };
-    d.chapters.iter().enumerate().filter(|(_, c)| c.include && !have.contains(&text_key(&c.text))).collect()
+    d.chapters.iter().enumerate().filter(|(_, c)| c.include && !have.contains(&c.key())).collect()
 }
 
 fn read_blocker(s: &AppState) -> Option<String> {
@@ -1673,7 +1688,7 @@ fn on_response(s: &mut AppState, id: u64, result: &Result<Value, protocol::Engin
             Ok(st) => {
                 let Some(d) = b.draft.as_mut() else { return };
                 d.book_id = Some(st.id.clone());
-                b.book_keys = d.chapters.iter().filter(|c| c.include).map(|c| text_key(&c.text)).collect();
+                b.book_keys = d.chapters.iter().filter(|c| c.include).map(DraftChapter::key).collect();
                 let d = &*d;
                 let rows = d
                     .chapters
@@ -2394,10 +2409,15 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         .border(1.0, p.well_rim)
         .child(stats)
         .children(split_line(p, d));
-    let list = col()
-        .w_full()
-        .gap(2.0)
-        .children(d.chapters.iter().enumerate().map(|(i, c)| draft_row(s, p, i, c, i + 1 == d.chapters.len())));
+    let list = col().key("book-chapter-rows").w_full().gap(2.0).growth(GrowthSpec::default()).virtual_rows(
+        d.chapters.len(),
+        40.0,
+        |_: &AppState, i| Cow::Owned(format!("book-ch{i}")),
+        move |s: &AppState, i| {
+            let Some(d) = s.book.draft.as_ref().filter(|d| i < d.chapters.len()) else { return el() };
+            draft_row(s, p, i, &d.chapters[i], i + 1 == d.chapters.len())
+        },
+    );
     let linked = linked(s);
     let block = read_blocker(s);
     let voice = role_voice(s, Role::Narrator).map(|v| v.name.clone()).unwrap_or_else(|| "no voice".into());
@@ -3506,6 +3526,7 @@ pub fn scene_imported(s: &mut AppState) {
             words: *w,
             est_s: *w as f32 / 145.0 * 60.0,
             include: i > 0,
+            key: OnceLock::new(),
         })
         .collect();
     s.book.draft = Some(Draft { file: scene_file(), chapters, auto: None, before_split: None, book_id: None });
@@ -3535,6 +3556,7 @@ pub fn scene_autosplit_offer(s: &mut AppState) {
         words,
         est_s: words as f32 / 145.0 * 60.0,
         include: true,
+        key: OnceLock::new(),
     };
     let parts = [1833, 1601, 1957, 1925, 1704, 2222, 1763, 1708, 1083]
         .iter()
@@ -3713,6 +3735,7 @@ mod draft_tests {
             words: 2,
             est_s: 1.0,
             include: true,
+            key: OnceLock::new(),
         };
         let mut file = scene_file();
         file.title = "Тіні забутих предків".into();

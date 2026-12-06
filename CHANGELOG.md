@@ -12,6 +12,16 @@
 * **A video's picture stays out of the way:** it draws under menus and dialogs, hides on other screens and comes
   back on its own screen or with the video button at the size it had, shows again at once (a finished video shows
   its last frame), and keeps even margins at full size.
+* **Train in 15 languages:** the Train screen follows the language picked in the top bar.
+* **Speak in 15 languages:** the Speak screen follows the language picked in the top bar.
+* **Redub in 15 languages:** the Redub screen, its four modes and the results follow the language picked in the top bar.
+* **Record in 15 languages:** the Record screen, the microphone picker and file import follow the language picked in the top bar.
+* **Voices in 15 languages:** the Voices screen, reference clips, voices from media files and voice model import follow the language picked in the top bar.
+
+* **Book mode stays quick with long books:** only the chapters near the visible part of the list are built, and a read
+  book's chapters are no longer hashed again on every redraw. With a 46-chapter book, a redraw of Speak takes 0.85 ms
+  instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile
+  their dependencies optimised, which makes them about three times as fast.
 * **Design in 15 languages:** the Design screen follows the language picked in the top bar; descriptions for VoxCPM2 stay in English, as the model reads them.
 
 ## 0.9.4
