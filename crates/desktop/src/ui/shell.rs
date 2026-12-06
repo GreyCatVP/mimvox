@@ -1199,21 +1199,33 @@ fn flag(s: &ShellState, lang: Lang) -> El {
 
 fn language_pill(s: &AppState, p: Palette) -> El {
     let open = s.shell.language_menu_open;
-    row()
+    let lang = i18n::lang();
+    // "UK" reads as Britain beside the Ukrainian flag; Ukrainian sites write UA.
+    let short =
+        if lang == Lang::Uk { "UA".into() } else { lang.code().split('-').next().unwrap_or_default().to_uppercase() };
+    let chip = row()
         .key("language-pill")
         .role("button")
         .label(t("language.choose"))
-        .help(i18n::lang().name().to_owned())
         .h(32.0)
-        .px(8.0)
+        .pl(11.0)
+        .pr(10.0)
+        .gap(7.0)
         .center()
         .radius(16.0)
-        .fill(if open { p.glass_hover } else { Color::TRANSPARENT })
+        .fill(if open { p.lens } else { p.glass })
+        .gradient(p.glass_top, p.glass_bottom)
+        .border_gradient(1.0, p.rim_top, if open { p.accent.alpha(0.4) } else { p.rim_bottom })
+        .shadow(3.0, 10.0, p.shadow_soft);
+    glass_edge(p, chip)
         .hover(p.glass_hover)
         .focusable(true)
         .motion(motion::UI)
+        .help(lang.name().to_owned())
         .on_press(|s: &mut AppState| s.shell.language_menu_open = !s.shell.language_menu_open)
-        .child(flag(&s.shell, i18n::lang()))
+        .child(flag(&s.shell, lang))
+        .child(text(short).font(ty::LABEL).color(p.text).a11y_hidden())
+        .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim))
 }
 
 fn language_menu(s: &AppState, p: Palette) -> El {
