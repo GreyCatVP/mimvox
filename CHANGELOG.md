@@ -31,10 +31,10 @@
   instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile
   their dependencies optimised, which makes them about three times as fast.
 * **Design in 15 languages:** the Design screen follows the language picked in the top bar; descriptions for VoxCPM2 stay in English, as the model reads them.
+* **File dialogs in 15 languages:** the titles and file types of the app's open and save dialogs follow the language picked in the top bar.
 * **Setup in 15 languages:** the start screen, setup and the module list in Settings follow the language picked in the top bar.
 * **Book in 15 languages:** the Book screen follows the language picked in the top bar.
 * **The rest of the app in 15 languages:** the player, updates, error messages, language names, export formats and the bin follow the language picked in the top bar.
-* **File dialogs in 15 languages:** the titles and file types of the app's open and save dialogs follow the language picked in the top bar.
 
 ## 0.9.4
 
