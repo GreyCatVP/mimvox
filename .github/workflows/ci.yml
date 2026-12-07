@@ -32,6 +32,24 @@ jobs:
             exit 1
           fi
 
+  history:
+    name: No merge commits
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check the commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMITS: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/commits
+        run: |
+          merges=$(gh api --paginate "$COMMITS" --jq '.[] | select(.parents | length > 1) | .sha')
+          if [ -n "$merges" ]; then
+            echo "::error::Merge commits in this branch: $(echo $merges). Rebase it onto master instead (git rebase origin/master)."
+            exit 1
+          fi
+
   changes:
     name: Changes
     runs-on: ubuntu-latest
