@@ -368,6 +368,8 @@
   "speak.model_holos": "Bahasa Ukraina dengan tekanan kata yang tepat dari kamus; tanda + sebelum vokal mengubahnya",
   "speak.language": "Bahasa",
   "speak.language_caption": "Bahasa yang dipakai dalam teks",
+  "speak.text_language": "Teks tampaknya dalam bahasa lain: {lang}. Dipilih: {picked}.",
+  "speak.switch_language": "Ganti",
   "speak.stress_exact": "Tanda + sebelum vokal mengubah tekanan sebuah kata: співак+ом.",
   "speak.stress_hint": "Tekanan salah? Ketik + sebelum vokal yang ditekan: співак+ом.",
   "speak.exact_stress": "Tekanan kata bahasa Ukraina yang tepat",

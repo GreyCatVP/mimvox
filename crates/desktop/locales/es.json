@@ -375,6 +375,8 @@
   "speak.model_holos": "Ucraniano con acentuación exacta del diccionario; un + antes de una vocal la cambia",
   "speak.language": "Idioma",
   "speak.language_caption": "En qué idioma está escrito el texto",
+  "speak.text_language": "El texto parece estar en otro idioma: {lang}. Elegido: {picked}.",
+  "speak.switch_language": "Cambiar",
   "speak.stress_exact": "Un + antes de una vocal cambia la acentuación de una palabra: співак+ом.",
   "speak.stress_hint": "¿Acentuación incorrecta? Escribe + antes de la vocal tónica: співак+ом.",
   "speak.exact_stress": "Acentuación exacta del ucraniano",

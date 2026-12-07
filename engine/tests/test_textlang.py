@@ -58,3 +58,27 @@ def test_the_old_guesses_use_fasttext(model):
     assert lang.detect("i like eating bread", among=lang.DETECTABLE) == "en"
     assert langs.script_language_guess("Me gusta comer pan con mantequilla") == "es"
     assert reflang.script_language("Jeg kan godt lide at spise brød") == "da"
+
+
+def _ask(monkeypatch, text, codes=("en", "uk", "ru", "de")):
+    import asyncio
+
+    from mimvox_engine import server
+
+    monkeypatch.setattr(server, "speech_languages", lambda: [{"code": c} for c in codes])
+    return asyncio.run(server.text_language(None, {"text": text}))["language"]
+
+
+def test_the_text_language_is_one_the_models_speak(model, monkeypatch):
+    uk = "Ранковий туман повільно розсіюється над пагорбами, відкриваючи погляду золоті поля."
+    assert _ask(monkeypatch, uk) == "uk"
+    assert _ask(monkeypatch, "[whisper] The morning fog slowly lifts over the quiet hills.") == "en"
+    assert _ask(monkeypatch, uk, codes=("en", "de")) is None
+    assert _ask(monkeypatch, "Привіт, як справи?") is None
+
+
+def test_the_text_language_needs_a_string(monkeypatch):
+    from mimvox_engine.registry import EngineError
+
+    with pytest.raises(EngineError):
+        _ask(monkeypatch, None)

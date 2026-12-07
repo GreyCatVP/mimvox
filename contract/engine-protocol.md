@@ -359,6 +359,12 @@ goes to its log only. The reading texts themselves stay in the language being re
 forms `.one`, `.few`, `.many`, `.other` picked by the same CLDR rules as the app); a text missing in one falls back to
 English.
 
+### `text.language`
+`{"text":"<text>"}` -> `{"language":"uk"|null}`: the language the text is written in, among the languages of `hello`'s
+`languages`, by fastText `lid.176` (setup's `<runtime>/models/lid`). Square brackets and what they hold (speech marks,
+pronunciations) are left out. `null` for under 20 letters, without the model, or below 0.6 probability. Speak asks it
+while you type and offers to switch when the text is not in the language picked.
+
 ### `components.set`
 `{"id":"<optional component>","on":true|false}` -> `{"off":[...],"restart":true}`: turns an installed part on or off
 in `components.json`. It takes effect when the engine starts again, so the app restarts it. `speech` and the last
