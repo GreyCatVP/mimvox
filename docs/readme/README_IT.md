@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=versione&color=e8743b" alt="Ultima versione"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI dell'ultima pull request unita"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=download" alt="Download"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-it-it.svg" alt="Scarica per Windows" height="48"></a>
@@ -29,6 +30,17 @@ tuoi modelli vocali e il parlato generato non vengono mai caricati da nessuna pa
 > funzionare, funzionare male o cambiare da una versione all'altra, e l'installazione potrebbe fallire su sistemi su cui
 > non è stata provata. Conserva copie delle registrazioni a cui tieni. Le segnalazioni di bug sono benvenute: apri una
 > issue.
+
+## Sostieni Mimvox
+
+Mimvox è gratuito per uso personale: niente pubblicità, niente account, niente telemetria. Lo sviluppo da solo, a tempo
+pieno, e cerco lavoro da sei mesi. Se Mimvox ti è utile, una donazione mi aiuta a continuare a lavorarci.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Sono anche aperto a offerte di lavoro: Rust, Python e ML del parlato. Se il tuo team assume, scrivimi su
+[X](https://x.com/hevlichtaras).
 
 ## Piattaforme e hardware
 

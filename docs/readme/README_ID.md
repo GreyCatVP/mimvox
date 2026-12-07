@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=rilis&color=e8743b" alt="Rilis terbaru"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI dari pull request terakhir yang digabungkan"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=unduhan" alt="Unduhan"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-id-id.svg" alt="Unduh untuk Windows" height="48"></a>
@@ -28,6 +29,17 @@ berjalan di komputer Anda: rekaman, model suara, dan ucapan yang dihasilkan tida
 > **Versi awal: bug masih mungkin muncul.** Ini adalah proyek hobi yang sedang aktif dikembangkan. Fitur bisa saja
 > tidak berfungsi, berfungsi dengan buruk, atau berubah dari versi ke versi, dan instalasi bisa gagal pada sistem yang
 > belum pernah dicoba. Simpan salinan sendiri dari rekaman yang penting. Laporan bug sangat diterima: buka issue.
+
+## Dukung Mimvox
+
+Mimvox gratis untuk penggunaan pribadi: tanpa iklan, tanpa akun, tanpa telemetri. Saya mengembangkannya sendirian, penuh
+waktu, dan sudah enam bulan mencari pekerjaan. Jika Mimvox berguna bagi Anda, donasi membantu saya terus mengerjakannya.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Saya juga terbuka untuk pekerjaan: Rust, Python, dan ML ucapan. Jika tim Anda sedang merekrut, kirim pesan ke saya di
+[X](https://x.com/hevlichtaras).
 
 ## Platform dan perangkat keras
 

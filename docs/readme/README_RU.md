@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=e8743b" alt="Последняя версия"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI последнего влитого pull request"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8" alt="Загрузки"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-ru-ru.svg" alt="Скачать для Windows" height="48"></a>
@@ -28,6 +29,18 @@ Mimvox — это настольное приложение. Вы добавля
 > **Ранняя версия: возможны ошибки.** Это хобби-проект в активной разработке. Функции могут не работать, работать
 > плохо или меняться от версии к версии, а установка может не сработать на системах, где её не пробовали. Храните
 > собственные копии важных записей. Сообщения об ошибках приветствуются: создайте issue.
+
+## Поддержать Mimvox
+
+Mimvox бесплатен для личного использования: без рекламы, без учётной записи, без телеметрии. Я разрабатываю его один, на
+полный рабочий день, и уже шесть месяцев ищу работу. Если Mimvox вам полезен, донат поможет мне продолжать над ним
+работать.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Я также открыт к предложениям работы: Rust, Python и речевое ML. Если ваша команда ищет людей, напишите мне в
+[X](https://x.com/hevlichtaras).
 
 ## Платформы и оборудование
 

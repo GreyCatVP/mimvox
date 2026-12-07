@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=%D0%B2%D0%B5%D1%80%D1%81%D1%96%D1%8F&color=e8743b" alt="Остання версія"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI останнього злитого pull request"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=%D0%B7%D0%B0%D0%B2%D0%B0%D0%BD%D1%82%D0%B0%D0%B6%D0%B5%D0%BD%D0%BD%D1%8F" alt="Завантаження"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-uk-ua.svg" alt="Завантажити для Windows" height="48"></a>
@@ -28,6 +29,18 @@ Mimvox — це настільний застосунок. Ви додаєте �
 > **Рання версія: можливі помилки.** Це хобі-проєкт в активній розробці. Функції можуть не працювати, працювати
 > погано або змінюватися між версіями, а встановлення може не вдатися на системах, де його не випробовували. Зберігайте
 > власні копії важливих записів. Повідомлення про помилки вітаються: створіть issue.
+
+## Підтримати Mimvox
+
+Mimvox безкоштовний для особистого використання: без реклами, без облікового запису, без телеметрії. Я розробляю його
+сам, на повний робочий день, і вже шість місяців шукаю роботу. Якщо Mimvox вам корисний, донат допоможе мені
+продовжувати над ним працювати.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Я також відкритий до пропозицій роботи: Rust, Python і мовленнєве ML. Якщо ваша команда шукає людей, напишіть мені в
+[X](https://x.com/hevlichtaras).
 
 ## Платформи та обладнання
 
