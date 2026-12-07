@@ -4881,6 +4881,39 @@
       }
     },
     {
+      "name": "text.language",
+      "summary": "Guess the language a text is written in",
+      "description": "Among the languages the speech models speak; null for a short text (under 20 letters) or when unsure. Square brackets and what they hold are left out.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 639-1 code, or null"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      }
+    },
+    {
       "name": "tts.languages",
       "summary": "List the languages the speech model speaks",
       "description": "Returns the same language list as hello: common languages first, then the rest by English name.",

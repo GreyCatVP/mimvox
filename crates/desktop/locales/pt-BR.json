@@ -375,6 +375,8 @@
   "speak.model_holos": "Ucraniano com acento tônico exato do dicionário; um + antes de uma vogal o altera",
   "speak.language": "Idioma",
   "speak.language_caption": "Em que idioma o texto está escrito",
+  "speak.text_language": "O texto parece estar em outro idioma: {lang}. Escolhido: {picked}.",
+  "speak.switch_language": "Trocar",
   "speak.stress_exact": "Um + antes de uma vogal muda o acento tônico de uma palavra: співак+ом.",
   "speak.stress_hint": "Acento tônico errado? Digite + antes da vogal tônica: співак+ом.",
   "speak.exact_stress": "Acento tônico exato do ucraniano",

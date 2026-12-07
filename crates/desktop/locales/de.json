@@ -375,6 +375,8 @@
   "speak.model_holos": "Ukrainisch mit exakter Betonung aus dem Wörterbuch; ein + vor einem Vokal ändert sie",
   "speak.language": "Sprache",
   "speak.language_caption": "In welcher Sprache der Text geschrieben ist",
+  "speak.text_language": "Der Text scheint in einer anderen Sprache zu sein: {lang}. Gewählt: {picked}.",
+  "speak.switch_language": "Wechseln",
   "speak.stress_exact": "Ein + vor einem Vokal ändert die Betonung eines Wortes: співак+ом.",
   "speak.stress_hint": "Falsche Betonung? Tippen Sie + vor den betonten Vokal: співак+ом.",
   "speak.exact_stress": "Exakte ukrainische Betonung",

@@ -375,6 +375,8 @@
   "speak.model_holos": "Sözlükten kesin vurgulu Ukraynaca; bir ünlüden önce + koymak vurguyu değiştirir",
   "speak.language": "Dil",
   "speak.language_caption": "Metnin yazıldığı dil",
+  "speak.text_language": "Metin başka bir dilde görünüyor: {lang}. Seçili: {picked}.",
+  "speak.switch_language": "Değiştir",
   "speak.stress_exact": "Bir ünlüden önce + koymak sözcüğün vurgusunu değiştirir: співак+ом.",
   "speak.stress_hint": "Vurgu yanlış mı? Vurgulu ünlüden önce + yazın: співак+ом.",
   "speak.exact_stress": "Kesin Ukraynaca vurgu",

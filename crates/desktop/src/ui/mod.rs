@@ -74,6 +74,7 @@ pub const SCENES: &[Scene] = &[
     ("speak_idle", speak::scene_idle),
     ("speak_typed", speak::scene_typed),
     ("speak_language_uk", speak::scene_language_uk),
+    ("speak_text_language", speak::scene_text_language),
     ("speak_language_uk_no_extension", speak::scene_language_uk_no_extension),
     ("speak_language_picker", speak::scene_language_picker),
     ("speak_models", speak::scene_models),

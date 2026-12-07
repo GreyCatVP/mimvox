@@ -188,6 +188,10 @@ pub struct SpeakState {
     /// `Auto` picks by the voice's pitch.
     pub native_voice: NativeVoice,
     accent_dirty: bool,
+    /// The text last sent to `text.language` and that request, then the language the engine found in it.
+    lang_asked: Option<String>,
+    lang_req: Option<u64>,
+    pub(crate) text_language: Option<String>,
     gen_: Gen,
     pub takes: Vec<Take>,
     next_take: u64,
@@ -219,6 +223,9 @@ impl Default for SpeakState {
             native_accent: true,
             native_voice: NativeVoice::Auto,
             accent_dirty: false,
+            lang_asked: None,
+            lang_req: None,
+            text_language: None,
             gen_: Gen::Idle,
             takes: Vec::new(),
             next_take: 0,
@@ -437,7 +444,27 @@ fn friendly_error(e: &EngineError) -> String {
     }
 }
 
+fn ask_language(s: &mut AppState) {
+    if s.speak.lang_req.is_some() || s.speak.lang_asked.as_deref() == Some(s.speak.text.text.as_str()) {
+        return;
+    }
+    let text = s.speak.text.text.clone();
+    s.speak.lang_req = shell::request(s, "text.language", json!({ "text": text }));
+    if s.speak.lang_req.is_some() {
+        s.speak.lang_asked = Some(text);
+    }
+}
+
 pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
+    match msg {
+        EngineMsg::Response { id, result } if s.speak.lang_req == Some(*id) => {
+            s.speak.lang_req = None;
+            s.speak.text_language = result.as_ref().ok().and_then(|v| v["language"].as_str()).map(str::to_owned);
+            return;
+        }
+        EngineMsg::Ready(_) => (s.speak.lang_asked, s.speak.lang_req) = (None, None),
+        _ => {}
+    }
     let Gen::Active(mut a) = s.speak.gen_.clone() else { return };
     match msg {
         EngineMsg::Response { id, result } if *id == a.req => match result {
@@ -602,6 +629,7 @@ fn keep_text(s: &mut AppState) -> bool {
 pub fn settle(s: &mut AppState) -> bool {
     let mut changed = false;
     if !s.shell.scripted() {
+        ask_language(s);
         changed |= keep_text(s);
         if !s.speak.speed_loaded {
             s.speak.speed_loaded = true;
@@ -1286,6 +1314,35 @@ fn language_row(s: &AppState, p: Palette) -> El {
         )
         .child(lang::chip(&p, "speak-lang-chip", &lang::label(&code), lang::Target::Speak, voice.is_some()));
     let mut c = col().w_full().gap(8.0).child(head);
+    if let Some(found) = s
+        .speak
+        .text_language
+        .clone()
+        .filter(|f| !(s.screen == Screen::Speak && s.book.shown) && !code.starts_with(f.as_str()))
+    {
+        let note = tf("speak.text_language", &[("lang", &lang::name(&found)), ("picked", &lang::name(&code))]);
+        c = c.child(
+            col()
+                .key("speak-text-lang")
+                .w_full()
+                .gap(8.0)
+                .padding(10.0)
+                .radius(super::theme::radius::CONTROL)
+                .fill(p.warn.alpha(0.08))
+                .border(1.0, p.warn.alpha(0.25))
+                .child(text(note).font(ty::CAPTION).color(p.warn).wrap())
+                .child(
+                    row().child(
+                        Button::new(t("speak.switch_language"))
+                            .small()
+                            .icon(&lang::GLOBE)
+                            .key("speak-text-lang-switch")
+                            .on_press(move |s| set_language(s, &found))
+                            .build(p),
+                    ),
+                ),
+        );
+    }
     if exact_ukrainian(s) {
         c = c.child(text(t("speak.stress_exact")).font(ty::CAPTION).color(p.text_faint).wrap());
     } else if code == "uk" {
@@ -1663,6 +1720,12 @@ pub fn scene_language_uk(s: &mut AppState) {
     s.speak.languages.insert("me".into(), "uk".into());
 }
 
+pub fn scene_text_language(s: &mut AppState) {
+    demo_voice(s, true);
+    s.speak.text = TextEdit::new(SAMPLE_UK);
+    s.speak.text_language = Some("uk".into());
+}
+
 pub(crate) fn demo_models(s: &mut AppState) {
     use crate::engine::protocol::SpeechModel;
     let model = |id: &str, name: &str, langs: &[&str]| SpeechModel {
@@ -1966,6 +2029,16 @@ mod text_tests {
     fn a_code_without_its_own_text_shows_the_engine_message() {
         let msg = "OmniVoice cannot run now: there is not enough free RAM for it. Close other programs, or pick another model.";
         assert_eq!(friendly_error(&EngineError::new("no_memory", msg)), msg);
+    }
+
+    #[test]
+    fn the_text_language_comes_from_its_own_answer() {
+        let mut s = AppState::default();
+        s.speak.lang_req = Some(7);
+        on_engine(&mut s, &EngineMsg::Response { id: 8, result: Ok(json!({ "language": "de" })) });
+        assert_eq!(s.speak.text_language, None);
+        on_engine(&mut s, &EngineMsg::Response { id: 7, result: Ok(json!({ "language": "uk" })) });
+        assert_eq!((s.speak.text_language.as_deref(), s.speak.lang_req), (Some("uk"), None));
     }
 
     #[test]

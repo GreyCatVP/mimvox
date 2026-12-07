@@ -368,6 +368,8 @@
   "speak.model_holos": "사전에 따른 정확한 강세의 우크라이나어. 모음 앞에 +를 넣으면 강세가 바뀜",
   "speak.language": "언어",
   "speak.language_caption": "텍스트가 쓰인 언어",
+  "speak.text_language": "텍스트가 다른 언어인 것 같습니다: {lang}. 선택됨: {picked}.",
+  "speak.switch_language": "전환",
   "speak.stress_exact": "모음 앞에 +를 넣으면 단어의 강세가 바뀝니다: співак+ом.",
   "speak.stress_hint": "강세가 틀렸나요? 강세가 있는 모음 앞에 +를 입력하십시오: співак+ом.",
   "speak.exact_stress": "정확한 우크라이나어 강세",
