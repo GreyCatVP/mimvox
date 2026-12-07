@@ -31,7 +31,7 @@ twoim komputerze: twoje nagrania, modele głosu i wygenerowana mowa nigdy nie s�
 
 ## Platformy i sprzęt
 
-Gdzie działa Mimvox i na czym liczy. Mowa, trening i Dubbing działają na GPU, jeśli w komputerze jest obsługiwana
+Gdzie działa Mimvox i na czym liczy. Mowa, trening i Montaż działają na GPU, jeśli w komputerze jest obsługiwana
 karta graficzna; bez niej korzystają z procesora, co działa, ale kilka razy wolniej (trening głosu trwa wiele godzin).
 
 | System | GPU NVIDIA | GPU AMD | GPU Apple | GPU Intel | Tylko procesor (Intel lub AMD) |
@@ -62,7 +62,7 @@ wypróbował.
   | VoxCPM2 | 6,1 GB | 10,9 GB podczas ładowania, także z kartą graficzną |
   | Chatterbox | 3,2 GB | 5,1 GB |
   | HolosTTS (ukraiński) | 1,2 GB (1,9 GB na GTX 1650) | 2,1 GB |
-  | Whisper (Dubbing, sprawdzanie głosu) | 2,4 GB (4,8 GB z tłumaczeniem) | 2,2 GB; 5,1 GB na procesorze |
+  | Whisper (Montaż, sprawdzanie głosu) | 2,4 GB (4,8 GB z tłumaczeniem) | 2,2 GB; 5,1 GB na procesorze |
   | Usuwanie muzyki | 1,2 GB | 1,4 GB |
   | Trening głosu | 5,8 GB (mniejsze partie, gdy karta ma mniej pamięci) | 2,6 GB |
   | Dopasowanie głosu (RVC) | 1,9 GB | 2,1 GB |
@@ -89,7 +89,7 @@ wypróbował.
   oczekuje tego prawo lub zwykła przyzwoitość.
 - **Tylko do użytku niekomercyjnego.** Wagi modelu OmniVoice, którym mówi aplikacja, są udostępnione na licencji
   [CC BY-NC 4.0](../../THIRD_PARTY_NOTICES.md#omnivoice-code-apache-20-model-weights-cc-by-nc-40) (ze względu na dane
-  treningowe), podobnie jak modele tłumaczeniowe NLLB-200 używane przez Dubbing. Dlatego ten projekt jest przeznaczony
+  treningowe), podobnie jak modele tłumaczeniowe NLLB-200 używane przez Montaż. Dlatego ten projekt jest przeznaczony
   do osobistego, niekomercyjnego użytku.
 - **Przestrzegaj lokalnego prawa.** Przepisy dotyczące danych biometrycznych, praw do głosu, deepfake'ów i mediów
   syntetycznych różnią się w zależności od kraju i stanu. Tylko ty decydujesz, jak używasz aplikacji, i to ty
@@ -122,16 +122,16 @@ został zmodyfikowany (pięć nagrań połączonych krótkimi pauzami).
 
 | Funkcja | Opis |
 | --- | --- |
-| **Głos z nagrań, które już masz** | Przeciągnij nagranie audio lub wideo jednej osoby na ekran **Nagraj** (notatkę głosową, podcast, film): bez czytania i bez zestawu. Aplikacja pyta, czyj to głos (nowy głos albo kolejne nagrania wybranego), czyści i łączy pliki, a głos od razu mówi; od trzech minut nagrań można go też wytrenować. |
+| **Głos z nagrań, które już masz** | Przeciągnij nagranie audio lub wideo jednej osoby na ekran **Głos** > **Nagrywanie** (notatkę głosową, podcast, film): bez czytania i bez zestawu. Aplikacja pyta, czyj to głos (nowy głos albo kolejne nagrania wybranego), czyści i łączy pliki, a głos od razu mówi; od trzech minut nagrań można go też wytrenować. |
 | **Zestawy do nagrywania z podpowiedziami** | Albo przeczytaj tekst z ekranu: **Szybki** (około 1 minuty, działa od razu, bez treningu), **Standardowy** (około 6-7 minut, trenuje model barwy, sprawdzona konfiguracja) lub **Pro** (około 15-20 minut, największe podobieństwo), z tekstami do czytania napisanymi dla każdego z 67 języków, którymi mówią modele mowy. Jedna część naraz, duży tekst, jeden klawisz do startu i zatrzymania, automatyczny zapis i automatyczne przejście dalej. |
 | **Twój własny tekst** | Wolisz przeczytać coś innego? Wklej swój tekst, a aplikacja go przeanalizuje: liczba słów, szacowany czas czytania, **pokrycie fonemów** (które dźwięki języka obejmuje twój tekst, a których brakuje) i ocena (za krótki, zero-shot, nadaje się do treningu, świetny). Potem dzieli tekst na części po około 60-90 sekund. |
 | **Kontrola jakości nagrań** | Każde ujęcie jest sprawdzane od razu: długość, poziom szczytowy, przesterowanie, głośność, poziom szumu, stosunek sygnału do szumu i cisza. Dostajesz prostą ocenę (ok, uwaga, źle) z radą w rodzaju „Za cicho: mów bliżej mikrofonu”, więc nagrywasz ponownie przed treningiem, a nie po nim. |
-| **Trening jednym kliknięciem** | Naciśnij **Trenuj**. Aplikacja przygotowuje zbiór danych, wyodrębnia cechy, trenuje model barwy, buduje jego indeks, pokazuje postęp i szacowany czas, a trening można anulować. Liczba epok jest dobierana do długości twojego nagrania. |
+| **Trening jednym kliknięciem** | Naciśnij **Rozpocznij trening** w **Głos** > **Trening**. Aplikacja przygotowuje zbiór danych, wyodrębnia cechy, trenuje model barwy, buduje jego indeks, pokazuje postęp i szacowany czas, a trening można anulować. Liczba epok jest dobierana do długości twojego nagrania. |
 | **Szybkie generowanie strumieniowe** | Wpisz tekst po angielsku, ukraińsku lub w innym obsługiwanym języku i naciśnij **Mów**. Długi tekst jest dzielony na fragmenty, a każdy fragment odtwarza się, gdy tylko jest gotowy, podczas gdy reszta wciąż się generuje. Modele pozostają załadowane, gdy pracujesz, więc druga fraza powstaje znacznie szybciej niż pierwsza. |
 | **Lekki w spoczynku, bezpieczny przy pełnej pamięci** | Modele ładują się, gdy są potrzebne, i zwalniają pamięć po 10 minutach bezczynności: bezczynny Mimvox zajmuje około 0,3 GB RAM-u i nic na karcie graficznej. Każdy proces modelu jest ograniczony do wolnej pamięci, więc generowanie, które się nie mieści, zatrzymuje się z prostym komunikatem; nie może wyczerpać pamięci komputera. |
 | **Audiobooki** | Otwórz książkę (EPUB, DOCX, ODT, FB2, PDF z tekstem, TXT w dowolnym kodowaniu, Markdown, HTML, RTF, napisy), a tryb **Książka** przeczyta ją twoim głosem, jeden plik na rozdział (WAV, MP3, ...; opcjonalnie jeden M4B ze znacznikami rozdziałów). Rozdziały są wykrywane na podstawie struktury książki i można je zaznaczać, zmieniać im nazwy, dzielić lub łączyć. Całe zdania, pauzy zgodne z interpunkcją, każdy rozdział wyrównany do tej samej głośności. Wstrzymywanie i wznawianie w dowolnym momencie, nawet po zamknięciu aplikacji; postęp pokazuje rozdział, pozostały czas i tempo. Krótkie pliki tekstowe otwierają się od razu w **Mów**. **Jeden, dwa lub trzy głosy:** lokalny model językowy (Gemma 4, opcjonalny) ustala, kto wypowiada każdą kwestię, a narrator, mężczyźni i kobiety czytają własnymi głosami, twoim lub wygenerowanymi dla tej książki. |
-| **Rodzimy akcent angielski** | Głos nagrany po ukraińsku (lub w innym języku) mówiłby po angielsku z twoim akcentem. **Rodzimy (amerykański)**, ustawienie domyślne, gdy klip referencyjny nie jest po angielsku, sprawia, że tekst wypowiada rodzimy mówca z USA z publicznego korpusu CMU ARCTIC, a następnie nadaje nagraniu twoją barwę: zupełnie bez treningu, na podstawie twojego klipu referencyjnego (konwersja głosu zero-shot Seed-VC, instalowana podczas instalacji) albo, gdy głos jest już wytrenowany, twoim własnym modelem głosu w twojej wysokości tonu, co brzmi bliżej ciebie. Dostępny też w trybach „Przetłumacz i zdubbinguj” oraz „Wypowiedz ponownie po angielsku” w **Dubbingu**. |
-| **Dubbing filmu z zachowaniem muzyki** | Przeciągnij film, a **Dubbing** przetłumaczy go i zdubbinguje twoim głosem (albo wypowie go ponownie lub przekonwertuje głos), a potem zapisze kopię filmu z nowym głosem: oryginalna muzyka i efekty dźwiękowe są oddzielane od starego głosu i zostają pod twoim, w pierwotnych proporcjach, a obraz jest kopiowany bez ponownego kodowania. Albo zapisz tylko dźwięk. |
+| **Rodzimy akcent angielski** | Głos nagrany po ukraińsku (lub w innym języku) mówiłby po angielsku z twoim akcentem. **Rodzimy (amerykański)**, ustawienie domyślne, gdy klip referencyjny nie jest po angielsku, sprawia, że tekst wypowiada rodzimy mówca z USA z publicznego korpusu CMU ARCTIC, a następnie nadaje nagraniu twoją barwę: zupełnie bez treningu, na podstawie twojego klipu referencyjnego (konwersja głosu zero-shot Seed-VC, instalowana podczas instalacji) albo, gdy głos jest już wytrenowany, twoim własnym modelem głosu w twojej wysokości tonu, co brzmi bliżej ciebie. Dostępny też w trybach „Przetłumacz i zdubbinguj” oraz „Wypowiedz ponownie po angielsku” w **Montażu**. |
+| **Dubbing filmu z zachowaniem muzyki** | Przeciągnij film na **Montaż**, a aplikacja przetłumaczy go i zdubbinguje twoim głosem (albo wypowie go ponownie lub przekonwertuje głos), a potem zapisze kopię filmu z nowym głosem: oryginalna muzyka i efekty dźwiękowe są oddzielane od starego głosu i zostają pod twoim, w pierwotnych proporcjach, a obraz jest kopiowany bez ponownego kodowania. Albo zapisz tylko dźwięk. |
 | **Historia i eksport** | Każdy wynik jest zapisywany jako jeden plik w wybranym formacie (domyślnie WAV, albo MP3, FLAC, OGG, Opus, M4A, AIFF). Odtwórz go ponownie albo wyeksportuj do innego formatu. |
 | **Kilka głosów** | Trzymaj więcej niż jeden głos (na przykład „Studio” i „Na luzie”), zmieniaj ich nazwy lub je usuwaj i sprawdzaj, ile danych ma każdy z nich. |
 | **Import modelu RVC** | Masz już model RVC lub Applio (`.pth`, opcjonalnie `.index`) własnego głosu albo osoby, która się zgodziła? **Importuj model głosu…** zamienia go razem z krótkim, czystym klipem w wytrenowany głos, bez treningu. |
@@ -190,7 +190,7 @@ Więcej: [docs/architecture.md](../../docs/architecture.md).
 | **GPU AMD** | **Tylko Linux, nowość, słabiej przetestowane.** Karta Radeon obsługiwana przez wersje PyTorch dla ROCm (RDNA2 lub nowsza to bezpieczny wybór), z 8 GB VRAM lub więcej. Instalacja wykrywa ją i instaluje wersje PyTorch dla ROCm; osobna instalacja ROCm nie jest potrzebna. Twój użytkownik musi mieć dostęp do `/dev/kfd` (grupy `render` i `video`). Testowane na RX 9070 XT. W Windows z kartą AMD używany jest procesor. |
 | **macOS** | Apple Silicon przez MPS, sprawdzone na MacBooku Pro z M5 Pro. Komputery Mac z procesorem Intel nie są obsługiwane. |
 | **Tylko procesor** | Działa, ale wolno: krótkie zdanie zajmuje około 1-4 minut. Około 12 GB RAM-u dla OmniVoice i 16 GB dla VoxCPM2 (orientacyjnie, zobacz tabelę); przy 8 GB mówi Chatterbox (zobacz [Platformy i sprzęt](#platformy-i-sprzęt)). |
-| **Miejsce na dysku** | Około **30 GB** na środowisko uruchomieniowe (silnik mowy ~9,3 GB z modelem Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: dwa środowiska Pythona z własnym PyTorch, do tego Whisper i model tłumaczeniowy dla Dubbingu ~4,5 GB, model usuwania muzyki ~0,3 GB i konwerter głosu zero-shot dla rodzimego akcentu niewytrenowanych głosów ~2 GB, `--no-zero-shot-vc` go pomija), plus ~0,1 GB na każdy głos. Z kartą NVIDIA lub AMD instalacja dodaje też lepszy model tłumaczeniowy dla Dubbingu (NLLB-200 1.3B, 5,5 GB do pobrania, przechowywany jako 2,7 GB; `--better-translation no` go pomija), łącznie około **33 GB**. Modele klonowania głosu to OmniVoice, VoxCPM2 (6 GB) i Chatterbox (4,3 GB); instalowany jest co najmniej jeden, pozostałe dwa są opcjonalne. Instalacja pyta, gdzie zainstalować (domyślnie: lokalny folder danych aplikacji), pokazuje wolne miejsce i odmawia poniżej 34 GB (40 GB z lepszym modelem tłumaczeniowym, który podczas konwersji potrzebuje miejsca na pobrany plik), chyba że podasz `--force`; `setup --move-to <dir>` przenosi istniejącą instalację. Katalog `runtime/index-tts` ze starszej instalacji (IndexTTS, ~19 GB) nie jest już używany: instalacja proponuje jego usunięcie (`--remove-indextts`). |
+| **Miejsce na dysku** | Około **30 GB** na środowisko uruchomieniowe (silnik mowy ~9,3 GB z modelem Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: dwa środowiska Pythona z własnym PyTorch, do tego Whisper i model tłumaczeniowy dla Montażu ~4,5 GB, model usuwania muzyki ~0,3 GB i konwerter głosu zero-shot dla rodzimego akcentu niewytrenowanych głosów ~2 GB, `--no-zero-shot-vc` go pomija), plus ~0,1 GB na każdy głos. Z kartą NVIDIA lub AMD instalacja dodaje też lepszy model tłumaczeniowy dla Montażu (NLLB-200 1.3B, 5,5 GB do pobrania, przechowywany jako 2,7 GB; `--better-translation no` go pomija), łącznie około **33 GB**. Modele klonowania głosu to OmniVoice, VoxCPM2 (6 GB) i Chatterbox (4,3 GB); instalowany jest co najmniej jeden, pozostałe dwa są opcjonalne. Instalacja pyta, gdzie zainstalować (domyślnie: lokalny folder danych aplikacji), pokazuje wolne miejsce i odmawia poniżej 34 GB (40 GB z lepszym modelem tłumaczeniowym, który podczas konwersji potrzebuje miejsca na pobrany plik), chyba że podasz `--force`; `setup --move-to <dir>` przenosi istniejącą instalację. Katalog `runtime/index-tts` ze starszej instalacji (IndexTTS, ~19 GB) nie jest już używany: instalacja proponuje jego usunięcie (`--remove-indextts`). |
 | **Mikrofon** | Dowolny przyzwoity mikrofon; wystarczy zestaw słuchawkowy albo mikrofon biurkowy 15-20 cm od ust. Zobacz [poradnik nagrywania](../../docs/recording-guide.md). |
 | **Sieć** | Potrzebna raz, podczas instalacji, do pobrania narzędzi programistycznych, środowiska uruchomieniowego i modeli (kilka GB z Hugging Face). |
 | **Język** | Mowa po angielsku, ukraińsku i w około 60 innych językach (język tekstu to ustawienie). Możesz nagrywać po angielsku; aby uzyskać najbardziej naturalny akcent w innym języku, pomaga krótki klip referencyjny w tym języku. |
@@ -206,8 +206,8 @@ Więcej: [docs/architecture.md](../../docs/architecture.md).
    i modele, pokazując w oknie listę postępu: około 13 GB dla mowy z jednym modelem klonowania głosu, około 33 GB,
    jeśli dochodzą też trening głosu, tłumaczenie, rodzimy akcent i usuwanie muzyki. Pominiętą część można doinstalować
    później jednym kliknięciem, na ekranie, który jej potrzebuje.
-3. Przeciągnij posiadane nagrania na **Nagraj** albo wybierz zestaw (lub wklej własny tekst) i przeczytaj go. Zacznij
-   pisać; naciśnij **Trenuj**, żeby uzyskać wierniejszą kopię głosu.
+3. Przeciągnij posiadane nagrania na **Głos** > **Nagrywanie** albo wybierz zestaw (lub wklej własny tekst) i przeczytaj
+   go. Zacznij pisać; **Głos** > **Trening** daje wierniejszą kopię głosu.
 
 [Instrukcja obsługi](../../docs/usage.md#1-install-and-first-start) opisuje szczegóły (ostrzeżenia przy pierwszym
 uruchomieniu niepodpisanych instalatorów, miejsce instalacji, aktualizacje).
@@ -231,7 +231,7 @@ dowolnej chwili; pomija to, co już zostało zrobione.
 
 [Instrukcja obsługi](../../docs/usage.md) prowadzi krok po kroku przez całą aplikację: instalacja i folder danych,
 nagrywanie (zestawy, własny tekst, mikrofon, import plików), głosy i klipy referencyjne, trening ze wstrzymywaniem i
-wznawianiem, mowa w innych językach, Dubbing (tłumaczenie i dubbing filmu, konwersja, ponowne wypowiedzenie),
+wznawianiem, mowa w innych językach, Montaż (tłumaczenie i dubbing filmu, konwersja, ponowne wypowiedzenie),
 wskazówki dotyczące jakości i rozwiązywanie problemów.
 
 ## Lokalne API i MCP
@@ -240,7 +240,7 @@ Z Mimvox mogą korzystać też inne programy i asystenci AI, na tym komputerze l
 są wyłączone, dopóki ich nie włączysz, a wszystko nadal działa na twoim komputerze.
 
 - **Lokalne API HTTP:** punkt końcowy mowy zgodny z OpenAI (`POST /v1/audio/speech`), każda metoda silnika przez
-  `POST /rpc` (głosy, mowa, audiobooki, Dubbing, trening), postęp na żywo przez `GET /events` (Server-Sent Events)
+  `POST /rpc` (głosy, mowa, audiobooki, Montaż, trening), postęp na żywo przez `GET /events` (Server-Sent Events)
   oraz wysyłanie i pobieranie plików przez `/files`.
 - **Serwer MCP:** `mimvox-mcp` pozwala Claude Desktop, Claude Code i innym klientom Model Context Protocol wyświetlać
   listę twoich głosów, wypowiadać tekst i odbierać dźwięk, czytać dokument jako audiobook, wstrzymywać go i wznawiać,
@@ -338,7 +338,7 @@ Gdzie przechowywane są twoje dane (głosy, zbiory danych, wytrenowane modele, w
 
 <!-- Zrzuty ekranu powstają z prawdziwej aplikacji podczas budowania interfejsu; zobacz docs/screenshots/. -->
 
-| Nagraj | Trenuj |
+| Głos > Nagrywanie | Głos > Trening |
 | --- | --- |
 | ![Nagrywanie części zestawu Standardowy](../../docs/screenshots/record.png) | ![Postęp treningu](../../docs/screenshots/train.png) |
 
@@ -350,7 +350,7 @@ Gdzie przechowywane są twoje dane (głosy, zbiory danych, wytrenowane modele, w
 | --- | --- |
 | ![Czytanie książki jako audiobooka, rozdział po rozdziale](../../docs/screenshots/book.png) | ![Głos dla narratora, mężczyzn i kobiet; mówiących rozpoznaje lokalny model](../../docs/screenshots/book-voices.png) |
 
-| Dubbing | Film z napisami |
+| Montaż | Film z napisami |
 | --- | --- |
 | ![Film zdubbingowany na angielski twoim głosem](../../docs/screenshots/redub.png) | ![Napisy na twoich zdjęciach, każdy pojawia się we własnym czasie](../../docs/screenshots/redub-subtitles.png) |
 

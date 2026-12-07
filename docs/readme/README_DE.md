@@ -32,7 +32,7 @@ Computer: Deine Aufnahmen, deine Stimmmodelle und die erzeugte Sprache werden ni
 
 ## Plattformen und Hardware
 
-Wo Mimvox läuft und worauf es rechnet. Sprachausgabe, Training und Neuvertonung laufen auf der GPU, wenn eine
+Wo Mimvox läuft und worauf es rechnet. Sprachausgabe, Training und Bearbeitung laufen auf der GPU, wenn eine
 unterstützte vorhanden ist; ohne sie laufen sie auf dem Prozessor, was funktioniert, aber um ein Mehrfaches langsamer
 ist (das Training einer Stimme dauert viele Stunden).
 
@@ -63,7 +63,7 @@ GPUs werden von PyTorch nicht unterstützt, also liefe alles auf dem Prozessor, 
   | VoxCPM2 | 6,1 GB | 10,9 GB beim Laden, auch mit Grafikkarte |
   | Chatterbox | 3,2 GB | 5,1 GB |
   | HolosTTS (Ukrainisch) | 1,2 GB (1,9 GB auf einer GTX 1650) | 2,1 GB |
-  | Whisper (Neuvertonung, Stimmprüfungen) | 2,4 GB (4,8 GB mit Übersetzung) | 2,2 GB; 5,1 GB auf dem Prozessor |
+  | Whisper (Bearbeitung, Stimmprüfungen) | 2,4 GB (4,8 GB mit Übersetzung) | 2,2 GB; 5,1 GB auf dem Prozessor |
   | Musikentfernung | 1,2 GB | 1,4 GB |
   | Stimmtraining | 5,8 GB (kleinere Batches, wenn die Karte weniger hat) | 2,6 GB |
   | Stimmangleichung (RVC) | 1,9 GB | 2,1 GB |
@@ -93,7 +93,7 @@ GPUs werden von PyTorch nicht unterstützt, also liefe alles auf dem Prozessor, 
   veröffentlichst, weise darauf hin, dass sie synthetisch ist, wo das Gesetz oder der gewöhnliche Anstand es erwartet.
 - **Nur nichtkommerzielle Nutzung.** Die Gewichte des OmniVoice-Modells, mit dem die App spricht, stehen unter
   [CC BY-NC 4.0](../../THIRD_PARTY_NOTICES.md#omnivoice-code-apache-20-model-weights-cc-by-nc-40) (wegen ihrer
-  Trainingsdaten), ebenso die NLLB-200-Übersetzungsmodelle, die die Neuvertonung verwendet. Dieses Projekt ist daher
+  Trainingsdaten), ebenso die NLLB-200-Übersetzungsmodelle, die die Bearbeitung verwendet. Dieses Projekt ist daher
   für die private, nichtkommerzielle Nutzung bestimmt.
 - **Halte dich an das geltende Recht.** Die Regeln zu biometrischen Daten, Stimmrechten, Deepfakes und synthetischen
   Medien unterscheiden sich je nach Land und Bundesstaat. Du allein entscheidest, wie du die App nutzt, und du bist
@@ -126,16 +126,16 @@ Aufnahmen, mit kurzen Pausen aneinandergefügt).
 
 | Funktion | Beschreibung |
 | --- | --- |
-| **Eine Stimme aus Aufnahmen, die du schon hast** | Zieh Audio oder Video einer einzelnen Person auf **Aufnehmen** (eine Sprachnotiz, einen Podcast, ein Video): kein Vorlesen und keine Vorlage. Die App fragt, wessen Stimme es ist (eine neue Stimme oder weitere Aufnahmen der ausgewählten), bereinigt und verbindet die Dateien, und die Stimme spricht sofort; ab drei Minuten lässt sie sich auch trainieren. |
+| **Eine Stimme aus Aufnahmen, die du schon hast** | Zieh Audio oder Video einer einzelnen Person auf **Stimme** > **Aufnahme** (eine Sprachnotiz, einen Podcast, ein Video): kein Vorlesen und keine Vorlage. Die App fragt, wessen Stimme es ist (eine neue Stimme oder weitere Aufnahmen der ausgewählten), bereinigt und verbindet die Dateien, und die Stimme spricht sofort; ab drei Minuten lässt sie sich auch trainieren. |
 | **Geführte Aufnahmevorlagen** | Oder lies den Text auf dem Bildschirm vor: **Schnell** (etwa 1 Minute, sofort ohne Training nutzbar), **Standard** (etwa 6-7 Minuten, trainiert ein Klangfarbenmodell, die erprobte Konfiguration) oder **Pro** (etwa 15-20 Minuten, größte Ähnlichkeit), mit Lesetexten, die für jede der 67 Sprachen der Sprachmodelle eigens geschrieben wurden. Ein Abschnitt nach dem anderen, mit großer Schrift, einer Taste zum Starten und Stoppen, automatischem Speichern und automatischem Weiterschalten. |
 | **Dein eigener Text** | Du möchtest lieber etwas anderes vorlesen? Füge deinen Text ein, und die App analysiert ihn: Wortanzahl, geschätzte Lesezeit, **Phonemabdeckung** (welche Laute der Sprache dein Text abdeckt und welche fehlen) und eine Bewertung (zu kurz, Zero-Shot, trainierbar, sehr gut). Danach teilt sie den Text in Abschnitte von etwa 60-90 Sekunden. |
 | **Prüfung der Aufnahmequalität** | Jede Aufnahme wird sofort geprüft: Dauer, Spitzenpegel, Übersteuerung, Lautheit, Grundrauschen, Signal-Rausch-Abstand und Stille. Du bekommst eine klare Bewertung (ok, Warnung, schlecht) mit Hinweisen wie „Zu leise: Sprich näher am Mikrofon“, sodass du vor dem Training neu aufnimmst und nicht erst danach. |
-| **Training mit einem Klick** | Drück **Trainieren**. Die App bereitet den Datensatz vor, extrahiert Merkmale, trainiert das Klangfarbenmodell, baut seinen Index, zeigt den Fortschritt und die geschätzte Dauer an und lässt sich abbrechen. Die Anzahl der Epochen richtet sich nach der Länge deiner Aufnahme. |
+| **Training mit einem Klick** | Drück **Training starten** unter **Stimme** > **Training**. Die App bereitet den Datensatz vor, extrahiert Merkmale, trainiert das Klangfarbenmodell, baut seinen Index, zeigt den Fortschritt und die geschätzte Dauer an und lässt sich abbrechen. Die Anzahl der Epochen richtet sich nach der Länge deiner Aufnahme. |
 | **Schnelle Erzeugung per Streaming** | Tippe Text auf Englisch, Ukrainisch oder in einer anderen unterstützten Sprache und drück **Sprechen**. Langer Text wird in Segmente geteilt, und jedes Segment wird abgespielt, sobald es fertig ist, während der Rest noch erzeugt wird. Die Modelle bleiben geladen, während du arbeitest, daher ist der zweite Satz viel schneller als der erste. |
 | **Leicht im Leerlauf, sicher bei vollem Speicher** | Die Modelle werden geladen, wenn sie gebraucht werden, und geben den Speicher nach 10 Minuten Leerlauf wieder frei: Ein untätiges Mimvox belegt etwa 0,3 GB RAM und nichts auf der Grafikkarte. Jeder Modellprozess ist auf den freien Speicher begrenzt, sodass eine Erzeugung, die nicht hineinpasst, mit einer verständlichen Meldung stoppt; dem Computer kann dadurch nicht der Speicher ausgehen. |
 | **Hörbücher** | Öffne ein Buch (EPUB, DOCX, ODT, FB2, PDF mit Text, TXT in beliebiger Kodierung, Markdown, HTML, RTF, Untertitel), und der Modus **Buch** liest es mit deiner Stimme vor, eine Datei pro Kapitel (WAV, MP3, ...; wahlweise eine M4B mit Kapitelmarken). Die Kapitel werden anhand der Struktur des Buchs erkannt und lassen sich auswählen, umbenennen, teilen oder zusammenführen. Ganze Sätze, Pausen nach der Zeichensetzung, jedes Kapitel auf dieselbe Lautheit angeglichen. Pausieren und Fortsetzen jederzeit, auch nach dem Schließen der App; der Fortschritt zeigt das Kapitel, die verbleibende Zeit und die Geschwindigkeit. Kurze Textdateien öffnen sich direkt in **Sprechen**. **Eine, zwei oder drei Stimmen:** Ein lokales Sprachmodell (Gemma 4, optional) erkennt, wer welche Zeile spricht, und Erzähler, Männer und Frauen lesen mit eigenen Stimmen, deiner oder eigens für das Buch erzeugten. |
-| **Muttersprachlicher englischer Akzent** | Eine auf Ukrainisch (oder in einer anderen Sprache) aufgenommene Stimme würde Englisch mit deinem Akzent sprechen. **Muttersprachlich (amerikanisch)**, die Voreinstellung, wenn der Referenzclip nicht englisch ist, lässt einen US-amerikanischen Muttersprachler aus dem öffentlichen CMU-ARCTIC-Korpus den Text sprechen und gibt ihm dann deine Klangfarbe: ganz ohne Training aus deinem Referenzclip (Zero-Shot-Stimmumwandlung mit Seed-VC, wird von der Einrichtung installiert) oder, sobald die Stimme trainiert ist, mit deinem eigenen Stimmmodell in deiner Tonhöhe, was dir näher kommt. Auch in „Übersetzen & vertonen“ und „Auf Englisch neu sprechen“ der **Neuvertonung**. |
-| **Video neu vertonen, Musik bleibt** | Zieh ein Video hinein, und die **Neuvertonung** übersetzt und vertont es mit deiner Stimme (oder spricht es neu oder wandelt die Stimme um) und schreibt dann eine Kopie des Videos mit der neuen Stimme: Die Originalmusik und die Soundeffekte werden von der alten Stimme getrennt und unter deiner beibehalten, im ursprünglichen Mischverhältnis, und das Bild wird ohne Neukodierung kopiert. Oder speichere nur den Ton. |
+| **Muttersprachlicher englischer Akzent** | Eine auf Ukrainisch (oder in einer anderen Sprache) aufgenommene Stimme würde Englisch mit deinem Akzent sprechen. **Muttersprachlich (amerikanisch)**, die Voreinstellung, wenn der Referenzclip nicht englisch ist, lässt einen US-amerikanischen Muttersprachler aus dem öffentlichen CMU-ARCTIC-Korpus den Text sprechen und gibt ihm dann deine Klangfarbe: ganz ohne Training aus deinem Referenzclip (Zero-Shot-Stimmumwandlung mit Seed-VC, wird von der Einrichtung installiert) oder, sobald die Stimme trainiert ist, mit deinem eigenen Stimmmodell in deiner Tonhöhe, was dir näher kommt. Auch in „Übersetzen & vertonen“ und „Auf Englisch neu sprechen“ der **Bearbeitung**. |
+| **Video neu vertonen, Musik bleibt** | Zieh ein Video auf **Bearbeitung**, und sie übersetzt und vertont es mit deiner Stimme (oder spricht es neu oder wandelt die Stimme um) und schreibt dann eine Kopie des Videos mit der neuen Stimme: Die Originalmusik und die Soundeffekte werden von der alten Stimme getrennt und unter deiner beibehalten, im ursprünglichen Mischverhältnis, und das Bild wird ohne Neukodierung kopiert. Oder speichere nur den Ton. |
 | **Verlauf und Export** | Jedes Ergebnis wird als eine Datei im gewählten Format gespeichert (standardmäßig WAV, sonst MP3, FLAC, OGG, Opus, M4A, AIFF). Spiel es erneut ab oder exportiere es in ein anderes Format. |
 | **Mehrere Stimmen** | Behalte mehr als eine Stimme (zum Beispiel „Studio“ und „Alltag“), benenne sie um oder lösche sie und sieh nach, wie viele Daten jede hat. |
 | **RVC-Modell importieren** | Du hast schon ein RVC- oder Applio-Modell (`.pth`, optional `.index`) deiner eigenen Stimme oder einer Person, die zugestimmt hat? **Stimmmodell importieren…** macht daraus zusammen mit einem kurzen, sauberen Clip eine trainierte Stimme, ganz ohne Training. |
@@ -194,7 +194,7 @@ Mehr: [docs/architecture.md](../../docs/architecture.md).
 | **AMD-GPU** | **Nur Linux, neu und weniger getestet.** Eine Radeon-Karte, die von den ROCm-Builds von PyTorch unterstützt wird (RDNA2 oder neuer ist die sichere Wahl), mit 8 GB VRAM oder mehr. Die Einrichtung erkennt sie und installiert die ROCm-Builds von PyTorch; eine separate ROCm-Installation ist nicht nötig. Dein Benutzer braucht Zugriff auf `/dev/kfd` (die Gruppen `render` und `video`). Getestet mit einer RX 9070 XT. Unter Windows wird bei einer AMD-GPU die CPU verwendet. |
 | **macOS** | Apple Silicon über MPS, geprüft auf einem MacBook Pro mit M5 Pro. Intel-Macs werden nicht unterstützt. |
 | **Nur Prozessor** | Funktioniert, aber langsam: Ein kurzer Satz dauert etwa 1-4 Minuten. Etwa 12 GB RAM für OmniVoice und 16 GB für VoxCPM2 (als Orientierung, siehe Tabelle); mit 8 GB spricht Chatterbox (siehe [Plattformen und Hardware](#plattformen-und-hardware)). |
-| **Speicherplatz** | Etwa **30 GB** für die Laufzeitumgebung (Sprach-Engine ~9,3 GB mit Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: zwei Python-Umgebungen mit eigenem PyTorch, dazu Whisper und das Übersetzungsmodell für die Neuvertonung ~4,5 GB, das Modell zur Musikentfernung ~0,3 GB und der Zero-Shot-Stimmwandler für den muttersprachlichen Akzent untrainierter Stimmen ~2 GB, `--no-zero-shot-vc` lässt ihn weg), plus ~0,1 GB pro Stimme. Mit einer NVIDIA- oder AMD-GPU fügt die Einrichtung außerdem das bessere Übersetzungsmodell für die Neuvertonung hinzu (NLLB-200 1.3B, ein Download von 5,5 GB, gespeichert als 2,7 GB; `--better-translation no` lässt es weg), insgesamt etwa **33 GB**. Die Modelle zum Stimmklonen sind OmniVoice, VoxCPM2 (6 GB) und Chatterbox (4,3 GB); mindestens eines wird installiert, die anderen beiden sind optional. Die Einrichtung fragt, wohin installiert werden soll (Standard: der lokale App-Datenordner), zeigt den freien Speicherplatz an und bricht unter 34 GB ab (40 GB mit dem besseren Übersetzungsmodell, das während der Umwandlung Platz für den Download braucht), außer mit `--force`; `setup --move-to <dir>` verschiebt eine bestehende Installation. Das Verzeichnis `runtime/index-tts` einer älteren Installation (IndexTTS, ~19 GB) wird nicht mehr verwendet: Die Einrichtung bietet an, es zu löschen (`--remove-indextts`). |
+| **Speicherplatz** | Etwa **30 GB** für die Laufzeitumgebung (Sprach-Engine ~9,3 GB mit Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: zwei Python-Umgebungen mit eigenem PyTorch, dazu Whisper und das Übersetzungsmodell für die Bearbeitung ~4,5 GB, das Modell zur Musikentfernung ~0,3 GB und der Zero-Shot-Stimmwandler für den muttersprachlichen Akzent untrainierter Stimmen ~2 GB, `--no-zero-shot-vc` lässt ihn weg), plus ~0,1 GB pro Stimme. Mit einer NVIDIA- oder AMD-GPU fügt die Einrichtung außerdem das bessere Übersetzungsmodell für die Bearbeitung hinzu (NLLB-200 1.3B, ein Download von 5,5 GB, gespeichert als 2,7 GB; `--better-translation no` lässt es weg), insgesamt etwa **33 GB**. Die Modelle zum Stimmklonen sind OmniVoice, VoxCPM2 (6 GB) und Chatterbox (4,3 GB); mindestens eines wird installiert, die anderen beiden sind optional. Die Einrichtung fragt, wohin installiert werden soll (Standard: der lokale App-Datenordner), zeigt den freien Speicherplatz an und bricht unter 34 GB ab (40 GB mit dem besseren Übersetzungsmodell, das während der Umwandlung Platz für den Download braucht), außer mit `--force`; `setup --move-to <dir>` verschiebt eine bestehende Installation. Das Verzeichnis `runtime/index-tts` einer älteren Installation (IndexTTS, ~19 GB) wird nicht mehr verwendet: Die Einrichtung bietet an, es zu löschen (`--remove-indextts`). |
 | **Mikrofon** | Jedes ordentliche Mikrofon; ein Headset oder ein Tischmikrofon in 15-20 cm Abstand vom Mund reicht aus. Siehe den [Aufnahmeleitfaden](../../docs/recording-guide.md). |
 | **Netzwerk** | Einmalig während der Einrichtung nötig, um die Toolchains, die Laufzeitumgebung und die Modelle herunterzuladen (mehrere GB von Hugging Face). |
 | **Sprache** | Sprachausgabe auf Englisch, Ukrainisch und in rund 60 weiteren Sprachen (die Sprache des Textes ist eine Einstellung). Du kannst auf Englisch aufnehmen; für den natürlichsten Akzent in einer anderen Sprache hilft ein kurzer Referenzclip in dieser Sprache. |
@@ -211,8 +211,8 @@ Mehr: [docs/architecture.md](../../docs/architecture.md).
    Sprachausgabe mit einem Modell zum Stimmklonen, etwa 33 GB, wenn auch Stimmtraining, Übersetzung,
    muttersprachlicher Akzent und Musikentfernung dabei sind. Ein ausgelassener Teil lässt sich später mit einem Klick
    nachinstallieren, auf dem Bildschirm, der ihn braucht.
-3. Zieh vorhandene Aufnahmen auf **Aufnehmen**, oder wähle eine Vorlage (oder füge deinen eigenen Text ein) und lies
-   sie vor. Fang an zu tippen; drück **Trainieren**, damit die Kopie der Stimme genauer wird.
+3. Zieh vorhandene Aufnahmen auf **Stimme** > **Aufnahme**, oder wähle eine Vorlage (oder füge deinen eigenen Text
+   ein) und lies sie vor. Fang an zu tippen; **Stimme** > **Training** macht die Kopie der Stimme genauer.
 
 Der [Benutzerleitfaden](../../docs/usage.md#1-install-and-first-start) erklärt die Details (die Warnungen beim ersten
 Start unsignierter Installationsprogramme, den Installationsort, Updates).
@@ -236,7 +236,7 @@ richtet die beiden Python-Umgebungen ein (die Sprach-Engine und Applio), lädt d
 
 Der [Benutzerleitfaden](../../docs/usage.md) führt Schritt für Schritt durch die ganze App: Einrichtung und
 Datenordner, Aufnahme (Vorlagen, eigener Text, Mikrofon, Import von Dateien), Stimmen und Referenzclips, Training mit
-Pausieren und Fortsetzen, Sprechen in anderen Sprachen, Neuvertonung (ein Video übersetzen und vertonen, umwandeln,
+Pausieren und Fortsetzen, Sprechen in anderen Sprachen, Bearbeitung (ein Video übersetzen und vertonen, umwandeln,
 neu sprechen), Tipps zur Qualität und Fehlerbehebung.
 
 ## Lokale API und MCP
@@ -245,7 +245,7 @@ Auch andere Programme und KI-Assistenten können Mimvox nutzen, auf diesem Compu
 Beides ist ausgeschaltet, bis du es einschaltest, und alles läuft weiterhin auf deinem Computer.
 
 - **Lokale HTTP-API:** ein OpenAI-kompatibler Sprach-Endpunkt (`POST /v1/audio/speech`), jede Engine-Methode über
-  `POST /rpc` (Stimmen, Sprachausgabe, Hörbücher, Neuvertonung, Training), Live-Fortschritt über `GET /events`
+  `POST /rpc` (Stimmen, Sprachausgabe, Hörbücher, Bearbeitung, Training), Live-Fortschritt über `GET /events`
   (Server-Sent Events) sowie Hoch- und Herunterladen von Dateien über `/files`.
 - **MCP-Server:** Mit `mimvox-mcp` können Claude Desktop, Claude Code und andere Clients des Model Context Protocol
   deine Stimmen auflisten, Text sprechen und das Audio zurückbekommen, ein Dokument als Hörbuch vorlesen, es pausieren
@@ -346,7 +346,7 @@ Wo deine Daten liegen (Stimmen, Datensätze, trainierte Modelle, erzeugtes Audio
 
 <!-- Die Screenshots werden beim UI-Build aus der echten App erzeugt; siehe docs/screenshots/. -->
 
-| Aufnehmen | Trainieren |
+| Stimme > Aufnahme | Stimme > Training |
 | --- | --- |
 | ![Aufnahme eines Abschnitts der Vorlage Standard](../../docs/screenshots/record.png) | ![Trainingsfortschritt](../../docs/screenshots/train.png) |
 
@@ -358,7 +358,7 @@ Wo deine Daten liegen (Stimmen, Datensätze, trainierte Modelle, erzeugtes Audio
 | --- | --- |
 | ![Ein Buch Kapitel für Kapitel als Hörbuch vorlesen](../../docs/screenshots/book.png) | ![Eine Stimme für Erzähler, Männer und Frauen; die Sprecher erkennt ein lokales Modell](../../docs/screenshots/book-voices.png) |
 
-| Neuvertonung | Untertitelvideo |
+| Bearbeitung | Untertitelvideo |
 | --- | --- |
 | ![Ein mit deiner Stimme ins Englische vertontes Video](../../docs/screenshots/redub.png) | ![Untertitel über deinen Fotos, jeder beginnt zu seiner eigenen Zeit](../../docs/screenshots/redub-subtitles.png) |
 

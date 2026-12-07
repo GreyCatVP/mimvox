@@ -31,7 +31,7 @@ berjalan di komputer Anda: rekaman, model suara, dan ucapan yang dihasilkan tida
 
 ## Platform dan perangkat keras
 
-Di mana Mimvox berjalan, dan dengan perangkat apa ia menghitung. Ucapan, pelatihan, dan Sulih Suara semuanya berjalan
+Di mana Mimvox berjalan, dan dengan perangkat apa ia menghitung. Ucapan, pelatihan, dan Sunting semuanya berjalan
 di GPU bila ada GPU yang didukung; tanpa itu, semuanya berjalan di prosesor, yang tetap bisa dipakai tetapi beberapa
 kali lebih lambat (melatih satu suara memakan waktu berjam-jam).
 
@@ -62,7 +62,7 @@ GPU-nya tidak didukung oleh PyTorch, sehingga semuanya akan berjalan di prosesor
   | VoxCPM2 | 6,1 GB | 10,9 GB saat dimuat, juga dengan kartu grafis |
   | Chatterbox | 3,2 GB | 5,1 GB |
   | HolosTTS (bahasa Ukraina) | 1,2 GB (1,9 GB di GTX 1650) | 2,1 GB |
-  | Whisper (Sulih Suara, pemeriksaan suara) | 2,4 GB (4,8 GB dengan terjemahan) | 2,2 GB; 5,1 GB di prosesor |
+  | Whisper (Sunting, pemeriksaan suara) | 2,4 GB (4,8 GB dengan terjemahan) | 2,2 GB; 5,1 GB di prosesor |
   | Penghapusan musik | 1,2 GB | 1,4 GB |
   | Pelatihan suara | 5,8 GB (batch lebih kecil jika memori kartu lebih sedikit) | 2,6 GB |
   | Pencocokan suara (RVC) | 1,9 GB | 2,1 GB |
@@ -90,7 +90,7 @@ GPU-nya tidak didukung oleh PyTorch, sehingga semuanya akan berjalan di prosesor
   atau kepatutan umum mengharapkannya.
 - **Hanya untuk penggunaan nonkomersial.** Bobot model OmniVoice yang dipakai aplikasi untuk berbicara berlisensi
   [CC BY-NC 4.0](../../THIRD_PARTY_NOTICES.md#omnivoice-code-apache-20-model-weights-cc-by-nc-40) (karena data
-  pelatihannya), begitu pula model terjemahan NLLB-200 yang digunakan oleh Sulih Suara. Karena itu, proyek ini
+  pelatihannya), begitu pula model terjemahan NLLB-200 yang digunakan oleh Sunting. Karena itu, proyek ini
   ditujukan untuk penggunaan pribadi dan nonkomersial.
 - **Patuhi hukum setempat.** Aturan tentang data biometrik, hak atas suara, deepfake, dan media sintetis berbeda di
   tiap negara dan negara bagian. Hanya Anda yang memutuskan cara menggunakan aplikasi ini, dan Anda bertanggung jawab
@@ -123,16 +123,16 @@ Rekaman CMU ARCTIC adalah Copyright (c) 2003 Carnegie Mellon University; lisensi
 
 | Fitur | Deskripsi |
 | --- | --- |
-| **Suara dari rekaman yang sudah Anda miliki** | Seret audio atau video satu orang ke **Rekam** (memo suara, podcast, video): tanpa membaca dan tanpa preset. Aplikasi menanyakan suara siapa itu (suara baru, atau rekaman tambahan untuk suara yang dipilih), membersihkan dan menggabungkan berkasnya, dan suara itu langsung bisa berbicara; dengan rekaman tiga menit atau lebih, suara itu juga bisa dilatih. |
+| **Suara dari rekaman yang sudah Anda miliki** | Seret audio atau video satu orang ke **Suara** > **Rekam** (memo suara, podcast, video): tanpa membaca dan tanpa preset. Aplikasi menanyakan suara siapa itu (suara baru, atau rekaman tambahan untuk suara yang dipilih), membersihkan dan menggabungkan berkasnya, dan suara itu langsung bisa berbicara; dengan rekaman tiga menit atau lebih, suara itu juga bisa dilatih. |
 | **Preset rekaman terpandu** | Atau bacakan teks di layar: **Cepat** (sekitar 1 menit, langsung bisa dipakai tanpa pelatihan), **Standar** (sekitar 6-7 menit, melatih model timbre, pengaturan yang sudah divalidasi) atau **Pro** (sekitar 15-20 menit, kemiripan terbaik), dengan teks bacaan yang ditulis untuk masing-masing dari 67 bahasa yang dikuasai model ucapan. Satu bagian dalam satu waktu, teks besar, satu tombol untuk mulai dan berhenti, penyimpanan otomatis, dan lanjut otomatis ke bagian berikutnya. |
 | **Teks Anda sendiri** | Ingin membaca yang lain? Tempelkan teks Anda dan aplikasi akan menganalisisnya: jumlah kata, perkiraan waktu baca, **cakupan fonem** (bunyi bahasa mana yang tercakup oleh teks Anda dan mana yang belum), dan kesimpulan (terlalu pendek, zero-shot, bisa dilatih, sangat baik). Lalu teks dibagi menjadi bagian-bagian sekitar 60-90 detik. |
 | **Pemeriksaan kualitas rekaman** | Setiap rekaman langsung diperiksa: durasi, level puncak, clipping, kenyaringan, tingkat derau dasar, rasio sinyal terhadap derau, dan keheningan. Anda mendapat kesimpulan yang jelas (ok, peringatan, buruk) beserta saran seperti “Terlalu pelan: bicaralah lebih dekat ke mikrofon”, sehingga Anda merekam ulang sebelum pelatihan, bukan sesudahnya. |
-| **Pelatihan sekali klik** | Tekan **Latih**. Aplikasi menyiapkan dataset, mengekstrak fitur, melatih model timbre, membangun indeksnya, menampilkan progres dan perkiraan waktu, dan dapat dibatalkan. Jumlah epoch dipilih berdasarkan panjang rekaman Anda. |
+| **Pelatihan sekali klik** | Tekan **Mulai pelatihan** di **Suara** > **Latih**. Aplikasi menyiapkan dataset, mengekstrak fitur, melatih model timbre, membangun indeksnya, menampilkan progres dan perkiraan waktu, dan dapat dibatalkan. Jumlah epoch dipilih berdasarkan panjang rekaman Anda. |
 | **Pembuatan streaming yang cepat** | Ketik teks dalam bahasa Inggris, Ukraina, atau bahasa lain yang didukung lalu tekan **Bicara**. Teks panjang dipecah menjadi segmen, dan setiap segmen diputar begitu siap, sementara sisanya masih dibuat. Model tetap dimuat selama Anda bekerja, sehingga frasa kedua jauh lebih cepat daripada yang pertama. |
 | **Ringan saat menganggur, aman saat penuh** | Model dimuat saat dibutuhkan dan keluar dari memori setelah 10 menit tidak dipakai: Mimvox yang menganggur hanya memakai sekitar 0,3 GB RAM dan tidak memakai memori kartu grafis sama sekali. Setiap proses model dibatasi pada memori yang bebas, sehingga pembuatan yang tidak muat akan berhenti dengan pesan yang jelas; proses itu tidak bisa membuat komputer kehabisan memori. |
 | **Buku audio** | Buka sebuah buku (EPUB, DOCX, ODT, FB2, PDF berisi teks, TXT dalam pengodean apa pun, Markdown, HTML, RTF, subtitle) dan mode **Buku** membacakannya dengan suara Anda, satu berkas per bab (WAV, MP3, ...; opsional satu M4B dengan penanda bab). Bab ditemukan dari struktur buku dan dapat dicentang, diganti namanya, dipecah, atau digabung. Kalimat utuh, jeda yang mengikuti tanda baca, setiap bab diseimbangkan ke kenyaringan yang sama. Jeda dan lanjutkan kapan saja, bahkan setelah aplikasi ditutup; progres menampilkan bab, sisa waktu, dan kecepatan. Berkas teks pendek langsung terbuka di Bicara. **Satu, dua, atau tiga suara:** model bahasa lokal (Gemma 4, opsional) menemukan siapa yang mengucapkan setiap baris, lalu narator, tokoh pria, dan tokoh wanita membaca dengan suara masing-masing, entah suara Anda atau suara yang dibuat untuk buku itu. |
-| **Aksen bahasa Inggris penutur asli** | Suara yang direkam dalam bahasa Ukraina (atau bahasa lain) akan berbicara bahasa Inggris dengan aksen Anda. **Penutur asli (Amerika)**, pilihan bawaan saat klip referensi bukan bahasa Inggris, meminta seorang penutur asli AS dari korpus publik CMU ARCTIC mengucapkan teksnya, lalu memberinya timbre Anda: tanpa pelatihan sama sekali, dari klip referensi Anda (konversi suara zero-shot Seed-VC, dipasang oleh instalasi), atau, setelah suara dilatih, dengan model suara Anda sendiri pada tinggi nada Anda, yang lebih mirip dengan Anda. Tersedia juga di Terjemahkan & sulih suara dan Ucapkan ulang ke bahasa Inggris pada Sulih Suara. |
-| **Sulih suara video, musik tetap ada** | Seret sebuah video ke aplikasi dan Sulih Suara akan menerjemahkan dan menyulihsuarakannya (atau mengucapkannya ulang, atau mengonversi suaranya) dengan suara Anda, lalu menulis salinan video dengan suara baru: musik dan efek suara asli dipisahkan dari suara lama dan dipertahankan di bawah suara Anda, dengan keseimbangan aslinya, dan gambarnya disalin tanpa encoding ulang. Atau simpan audionya saja. |
+| **Aksen bahasa Inggris penutur asli** | Suara yang direkam dalam bahasa Ukraina (atau bahasa lain) akan berbicara bahasa Inggris dengan aksen Anda. **Penutur asli (Amerika)**, pilihan bawaan saat klip referensi bukan bahasa Inggris, meminta seorang penutur asli AS dari korpus publik CMU ARCTIC mengucapkan teksnya, lalu memberinya timbre Anda: tanpa pelatihan sama sekali, dari klip referensi Anda (konversi suara zero-shot Seed-VC, dipasang oleh instalasi), atau, setelah suara dilatih, dengan model suara Anda sendiri pada tinggi nada Anda, yang lebih mirip dengan Anda. Tersedia juga di Terjemahkan & sulih suara dan Ucapkan ulang ke bahasa Inggris pada Sunting. |
+| **Sulih suara video, musik tetap ada** | Seret sebuah video ke **Sunting** dan aplikasi akan menerjemahkan dan menyulihsuarakannya (atau mengucapkannya ulang, atau mengonversi suaranya) dengan suara Anda, lalu menulis salinan video dengan suara baru: musik dan efek suara asli dipisahkan dari suara lama dan dipertahankan di bawah suara Anda, dengan keseimbangan aslinya, dan gambarnya disalin tanpa encoding ulang. Atau simpan audionya saja. |
 | **Riwayat dan ekspor** | Setiap hasil disimpan sebagai satu berkas dalam format pilihan Anda (WAV secara bawaan, atau MP3, FLAC, OGG, Opus, M4A, AIFF). Putar lagi, atau ekspor ke format lain. |
 | **Beberapa suara** | Simpan lebih dari satu suara (misalnya “Studio” dan “Santai”), ganti nama atau hapus, dan lihat berapa banyak data yang dimiliki masing-masing. |
 | **Impor model RVC** | Sudah punya model RVC atau Applio (`.pth`, opsional `.index`) dari suara Anda sendiri, atau dari seseorang yang telah setuju? **Impor model suara…** mengubahnya, bersama klip pendek yang bersih, menjadi suara terlatih, tanpa pelatihan. |
@@ -191,7 +191,7 @@ Selengkapnya: [docs/architecture.md](../../docs/architecture.md).
 | **GPU AMD** | **Hanya Linux, baru dan kurang teruji.** Kartu Radeon yang didukung oleh build ROCm PyTorch (RDNA2 atau yang lebih baru adalah pilihan aman), dengan VRAM 8 GB atau lebih. Instalasi mendeteksinya dan memasang build ROCm PyTorch; ROCm tidak perlu dipasang terpisah. Pengguna Anda memerlukan akses ke `/dev/kfd` (grup `render` dan `video`). Diuji di RX 9070 XT. Windows dengan GPU AMD menggunakan CPU. |
 | **macOS** | Apple Silicon melalui MPS, divalidasi di MacBook Pro dengan M5 Pro. Mac Intel tidak didukung. |
 | **Hanya prosesor** | Bisa, tetapi lambat: satu kalimat pendek memakan waktu sekitar 1-4 menit. Sekitar 12 GB RAM untuk OmniVoice dan 16 GB untuk VoxCPM2 (sebagai panduan, lihat tabel); dengan 8 GB, Chatterbox bisa berbicara (lihat [Platform dan perangkat keras](#platform-dan-perangkat-keras)). |
-| **Ruang disk** | Sekitar **30 GB** untuk runtime (mesin ucapan ~9,3 GB dengan Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: dua lingkungan Python yang masing-masing memiliki PyTorch sendiri, ditambah Whisper dan model terjemahan untuk Sulih Suara ~4,5 GB, model penghapus musik ~0,3 GB, dan pengonversi suara zero-shot untuk aksen penutur asli pada suara yang belum dilatih ~2 GB, yang dilewati dengan `--no-zero-shot-vc`), ditambah ~0,1 GB per suara. Dengan GPU NVIDIA atau AMD, instalasi juga menambahkan model terjemahan yang lebih baik untuk Sulih Suara (NLLB-200 1.3B, unduhan 5,5 GB yang disimpan sebagai 2,7 GB; `--better-translation no` melewatinya), sehingga totalnya sekitar **33 GB**. Model kloning suara adalah OmniVoice, VoxCPM2 (6 GB), dan Chatterbox (4,3 GB); setidaknya satu dipasang, dua lainnya opsional. Instalasi menanyakan lokasi pemasangan (bawaan: folder data aplikasi lokal), menampilkan ruang kosong, dan menolak jika kurang dari 34 GB (40 GB dengan model terjemahan yang lebih baik, yang butuh ruang untuk unduhan selama dikonversi) kecuali dengan `--force`; `setup --move-to <dir>` memindahkan instalasi yang sudah ada. `runtime/index-tts` dari instalasi lama (IndexTTS, ~19 GB) tidak lagi digunakan: instalasi menawarkan untuk menghapusnya (`--remove-indextts`). |
+| **Ruang disk** | Sekitar **30 GB** untuk runtime (mesin ucapan ~9,3 GB dengan Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: dua lingkungan Python yang masing-masing memiliki PyTorch sendiri, ditambah Whisper dan model terjemahan untuk Sunting ~4,5 GB, model penghapus musik ~0,3 GB, dan pengonversi suara zero-shot untuk aksen penutur asli pada suara yang belum dilatih ~2 GB, yang dilewati dengan `--no-zero-shot-vc`), ditambah ~0,1 GB per suara. Dengan GPU NVIDIA atau AMD, instalasi juga menambahkan model terjemahan yang lebih baik untuk Sunting (NLLB-200 1.3B, unduhan 5,5 GB yang disimpan sebagai 2,7 GB; `--better-translation no` melewatinya), sehingga totalnya sekitar **33 GB**. Model kloning suara adalah OmniVoice, VoxCPM2 (6 GB), dan Chatterbox (4,3 GB); setidaknya satu dipasang, dua lainnya opsional. Instalasi menanyakan lokasi pemasangan (bawaan: folder data aplikasi lokal), menampilkan ruang kosong, dan menolak jika kurang dari 34 GB (40 GB dengan model terjemahan yang lebih baik, yang butuh ruang untuk unduhan selama dikonversi) kecuali dengan `--force`; `setup --move-to <dir>` memindahkan instalasi yang sudah ada. `runtime/index-tts` dari instalasi lama (IndexTTS, ~19 GB) tidak lagi digunakan: instalasi menawarkan untuk menghapusnya (`--remove-indextts`). |
 | **Mikrofon** | Mikrofon apa pun yang layak; headset atau mikrofon meja berjarak 15-20 cm dari mulut sudah cukup. Lihat [panduan merekam](../../docs/recording-guide.md). |
 | **Jaringan** | Dibutuhkan satu kali, saat instalasi, untuk mengunduh toolchain, runtime, dan model (beberapa GB dari Hugging Face). |
 | **Bahasa** | Ucapan dalam bahasa Inggris, Ukraina, dan sekitar 60 bahasa lain (bahasa teks diatur di pengaturan). Anda bisa merekam dalam bahasa Inggris; untuk aksen paling alami dalam bahasa lain, klip referensi singkat dalam bahasa itu akan membantu. |
@@ -207,8 +207,8 @@ Selengkapnya: [docs/architecture.md](../../docs/architecture.md).
    model dengan sendirinya, dengan daftar progres di jendelanya: sekitar 13 GB untuk ucapan dengan satu model kloning
    suara, sekitar 33 GB jika ditambah pelatihan suara, terjemahan, aksen penutur asli, dan penghapusan musik. Komponen
    yang tidak dipasang bisa dipasang nanti dengan satu klik, di layar yang membutuhkannya.
-3. Seret rekaman yang sudah Anda miliki ke **Rekam**, atau pilih preset (atau tempelkan teks Anda sendiri) dan
-   bacakan. Mulailah mengetik; tekan **Latih** untuk mendapatkan salinan suara yang lebih mirip.
+3. Seret rekaman yang sudah Anda miliki ke **Suara** > **Rekam**, atau pilih preset (atau tempelkan teks Anda sendiri)
+   dan bacakan. Mulailah mengetik; **Suara** > **Latih** memberi salinan suara yang lebih mirip.
 
 [Panduan penggunaan](../../docs/usage.md#1-install-and-first-start) membahas detailnya (peringatan saat pertama kali
 menjalankan penginstal yang tidak ditandatangani, lokasi instalasi, pembaruan).
@@ -232,7 +232,7 @@ lagi kapan saja; langkah yang sudah selesai akan dilewati.
 
 [Panduan penggunaan](../../docs/usage.md) membahas seluruh aplikasi langkah demi langkah: instalasi dan folder data,
 merekam (preset, teks Anda sendiri, mikrofon, mengimpor berkas), suara dan klip referensi, pelatihan dengan jeda dan
-lanjut, berbicara dalam bahasa lain, Sulih Suara (menerjemahkan dan menyulihsuarakan video, mengonversi, mengucapkan
+lanjut, berbicara dalam bahasa lain, Sunting (menerjemahkan dan menyulihsuarakan video, mengonversi, mengucapkan
 ulang), kiat untuk kualitas, dan pemecahan masalah.
 
 ## API lokal dan MCP
@@ -241,7 +241,7 @@ Program lain dan asisten AI juga dapat menggunakan Mimvox, di komputer ini atau 
 nonaktif sampai Anda mengaktifkannya, dan semuanya tetap berjalan di komputer Anda.
 
 - **API HTTP lokal:** endpoint ucapan yang kompatibel dengan OpenAI (`POST /v1/audio/speech`), setiap metode mesin
-  melalui `POST /rpc` (suara, ucapan, buku audio, Sulih Suara, pelatihan), progres langsung melalui `GET /events`
+  melalui `POST /rpc` (suara, ucapan, buku audio, Sunting, pelatihan), progres langsung melalui `GET /events`
   (Server-Sent Events), serta unggah dan unduh berkas melalui `/files`.
 - **Server MCP:** `mimvox-mcp` memungkinkan Claude Desktop, Claude Code, dan klien Model Context Protocol lainnya
   menampilkan daftar suara Anda, mengucapkan teks dan mendapatkan audionya kembali, membacakan dokumen sebagai buku
@@ -341,7 +341,7 @@ Tempat data Anda disimpan (suara, dataset, model terlatih, audio yang dihasilkan
 
 <!-- Tangkapan layar dihasilkan dari aplikasi sungguhan oleh build UI; lihat docs/screenshots/. -->
 
-| Rekam | Latih |
+| Suara > Rekam | Suara > Latih |
 | --- | --- |
 | ![Merekam satu bagian dari preset Standar](../../docs/screenshots/record.png) | ![Progres pelatihan](../../docs/screenshots/train.png) |
 
@@ -353,7 +353,7 @@ Tempat data Anda disimpan (suara, dataset, model terlatih, audio yang dihasilkan
 | --- | --- |
 | ![Membacakan buku menjadi buku audio, bab demi bab](../../docs/screenshots/book.png) | ![Satu suara untuk narator, satu untuk tokoh pria, dan satu untuk tokoh wanita, dengan penutur yang ditemukan oleh model lokal](../../docs/screenshots/book-voices.png) |
 
-| Sulih Suara | Video subtitle |
+| Sunting | Video subtitle |
 | --- | --- |
 | ![Video yang disulihsuarakan ke bahasa Inggris dengan suara Anda](../../docs/screenshots/redub.png) | ![Subtitle di atas foto-foto Anda, masing-masing mulai pada waktunya sendiri](../../docs/screenshots/redub-subtitles.png) |
 

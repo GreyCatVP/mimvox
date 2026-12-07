@@ -32,7 +32,7 @@ gravações, seus modelos de voz e a fala gerada nunca são enviados para lugar 
 
 ## Plataformas e hardware
 
-Onde o Mimvox roda e em que ele faz os cálculos. A fala, o treinamento e a Dublagem rodam na GPU quando há uma
+Onde o Mimvox roda e em que ele faz os cálculos. A fala, o treinamento e Editar rodam na GPU quando há uma
 compatível; sem ela, rodam no processador, o que funciona, mas é várias vezes mais lento (treinar uma voz leva muitas
 horas).
 
@@ -63,7 +63,7 @@ não são suportadas pelo PyTorch, então tudo rodaria no processador, e ningué
   | VoxCPM2 | 6,1 GB | 10,9 GB durante o carregamento, mesmo com placa |
   | Chatterbox | 3,2 GB | 5,1 GB |
   | HolosTTS (ucraniano) | 1,2 GB (1,9 GB em uma GTX 1650) | 2,1 GB |
-  | Whisper (Dublagem, verificações de voz) | 2,4 GB (4,8 GB com tradução) | 2,2 GB; 5,1 GB no processador |
+  | Whisper (Editar, verificações de voz) | 2,4 GB (4,8 GB com tradução) | 2,2 GB; 5,1 GB no processador |
   | Remoção de música | 1,2 GB | 1,4 GB |
   | Treinamento de voz | 5,8 GB (lotes menores quando a placa tem menos) | 2,6 GB |
   | Ajuste de voz (RVC) | 1,9 GB | 2,1 GB |
@@ -89,7 +89,7 @@ não são suportadas pelo PyTorch, então tudo rodaria no processador, e ningué
   vive. Se publicar fala gerada, informe que ela é sintética quando a lei ou o bom senso exigirem.
 - **Somente uso não comercial.** Os pesos do modelo OmniVoice com que o aplicativo fala são licenciados sob
   [CC BY-NC 4.0](../../THIRD_PARTY_NOTICES.md#omnivoice-code-apache-20-model-weights-cc-by-nc-40) (por causa dos dados
-  de treinamento), assim como os modelos de tradução NLLB-200 usados pela Dublagem. Por isso este projeto é para uso
+  de treinamento), assim como os modelos de tradução NLLB-200 usados por Editar. Por isso este projeto é para uso
   pessoal e não comercial.
 - **Siga a lei do seu país.** As regras sobre dados biométricos, direitos sobre a voz, deepfakes e mídia sintética
   variam de país para país e de estado para estado. Só você decide como usa o aplicativo e é responsável por
@@ -121,16 +121,16 @@ modificado (cinco gravações unidas com pausas curtas).
 
 | Recurso | Descrição |
 | --- | --- |
-| **Uma voz a partir de gravações que você já tem** | Arraste para **Gravar** áudio ou vídeo de uma única pessoa (uma mensagem de voz, um podcast, um vídeo): sem leitura e sem predefinição. O aplicativo pergunta de quem é a voz (uma voz nova ou mais gravações da voz selecionada), limpa e une os arquivos, e a voz já fala na hora; com três minutos ou mais, ela também pode ser treinada. |
+| **Uma voz a partir de gravações que você já tem** | Arraste para **Voz** > **Gravar** áudio ou vídeo de uma única pessoa (uma mensagem de voz, um podcast, um vídeo): sem leitura e sem predefinição. O aplicativo pergunta de quem é a voz (uma voz nova ou mais gravações da voz selecionada), limpa e une os arquivos, e a voz já fala na hora; com três minutos ou mais, ela também pode ser treinada. |
 | **Predefinições de gravação guiada** | Ou leia o texto na tela: **Rápido** (cerca de 1 minuto, pode ser usado na hora, sem treinamento), **Padrão** (cerca de 6-7 minutos, treina um modelo de timbre, a configuração validada) ou **Pro** (cerca de 15-20 minutos, a maior semelhança), com textos de leitura escritos para cada um dos 67 idiomas que os modelos de fala falam. Uma parte por vez, com letras grandes, uma única tecla para começar e parar, salvamento automático e avanço automático. |
 | **Seu próprio texto** | Prefere ler outra coisa? Cole o seu texto e o aplicativo o analisa: contagem de palavras, tempo estimado de leitura, **cobertura de fonemas** (quais sons do idioma o seu texto cobre e quais faltam) e um veredito (curto demais, zero-shot, treinável, ótimo). Depois, ele divide o texto em partes de cerca de 60-90 segundos. |
 | **Verificação da qualidade da gravação** | Cada take é verificado na hora: duração, nível de pico, clipping, volume percebido, ruído de fundo, relação sinal-ruído e silêncio. Você recebe um veredito simples (ok, atenção, ruim) com dicas como “Baixo demais: fale mais perto do microfone”, para regravar antes do treinamento, e não depois. |
-| **Treinamento com um clique** | Clique em **Treinar**. O aplicativo prepara o conjunto de dados, extrai as características, treina o modelo de timbre, constrói o índice dele, mostra o progresso e um tempo estimado, e pode ser cancelado. O número de épocas é escolhido de acordo com a duração da sua gravação. |
+| **Treinamento com um clique** | Clique em **Iniciar treinamento** em **Voz** > **Treinar**. O aplicativo prepara o conjunto de dados, extrai as características, treina o modelo de timbre, constrói o índice dele, mostra o progresso e um tempo estimado, e pode ser cancelado. O número de épocas é escolhido de acordo com a duração da sua gravação. |
 | **Geração rápida em streaming** | Digite um texto em inglês, ucraniano ou outro idioma suportado e clique em **Falar**. Textos longos são divididos em segmentos, e cada segmento toca assim que fica pronto, enquanto o restante ainda está sendo gerado. Os modelos ficam carregados enquanto você trabalha, então a segunda frase sai muito mais rápido que a primeira. |
 | **Leve quando ocioso, seguro quando a memória acaba** | Os modelos são carregados quando necessário e liberam a memória após 10 minutos ociosos: o Mimvox ocioso ocupa cerca de 0,3 GB de RAM e nada na placa de vídeo. Cada processo de modelo fica limitado à memória livre, então uma geração que não cabe para com uma mensagem simples; ela não consegue esgotar a memória do computador. |
 | **Audiolivros** | Abra um livro (EPUB, DOCX, ODT, FB2, PDF com texto, TXT em qualquer codificação, Markdown, HTML, RTF, legendas) e o modo **Livro** o lê na sua voz, um arquivo por capítulo (WAV, MP3, ...; opcionalmente um único M4B com marcadores de capítulo). Os capítulos são identificados pela estrutura do livro e podem ser marcados, renomeados, divididos ou unidos. Frases inteiras, pausas que seguem a pontuação e todos os capítulos nivelados no mesmo volume. Pause e retome quando quiser, mesmo depois de fechar o aplicativo; o progresso mostra o capítulo, o tempo restante e a velocidade. Arquivos de texto curtos abrem direto em Falar. **Uma, duas ou três vozes:** um modelo de linguagem local (Gemma 4, opcional) descobre quem diz cada fala, e o narrador, os homens e as mulheres leem com as próprias vozes, a sua ou vozes geradas para o livro. |
-| **Sotaque nativo em inglês** | Uma voz gravada em ucraniano (ou em qualquer outro idioma) falaria inglês com o seu sotaque. **Nativo (americano)**, o padrão quando o clipe de referência não está em inglês, faz um falante nativo dos EUA do corpus público CMU ARCTIC dizer o texto e depois aplica o seu timbre: sem nenhum treinamento, a partir do seu clipe de referência (conversão de voz zero-shot do Seed-VC, que a instalação adiciona), ou, depois que a voz for treinada, com o seu próprio modelo de voz no seu tom, o que fica mais parecido com você. Também em Traduzir e dublar e em Falar de novo em inglês, na Dublagem. |
-| **Dublagem de vídeo com a música preservada** | Arraste um vídeo e a Dublagem o traduz e dubla (ou fala de novo, ou converte a voz) na sua voz e depois grava uma cópia do vídeo com a nova voz: a música e os efeitos sonoros originais são separados da voz antiga e mantidos por baixo da sua, no equilíbrio original, e a imagem é copiada sem recodificação. Ou salve só o áudio. |
+| **Sotaque nativo em inglês** | Uma voz gravada em ucraniano (ou em qualquer outro idioma) falaria inglês com o seu sotaque. **Nativo (americano)**, o padrão quando o clipe de referência não está em inglês, faz um falante nativo dos EUA do corpus público CMU ARCTIC dizer o texto e depois aplica o seu timbre: sem nenhum treinamento, a partir do seu clipe de referência (conversão de voz zero-shot do Seed-VC, que a instalação adiciona), ou, depois que a voz for treinada, com o seu próprio modelo de voz no seu tom, o que fica mais parecido com você. Também em Traduzir e dublar e em Falar de novo em inglês, em Editar. |
+| **Dublagem de vídeo com a música preservada** | Arraste um vídeo para **Editar** e o aplicativo o traduz e dubla (ou fala de novo, ou converte a voz) na sua voz e depois grava uma cópia do vídeo com a nova voz: a música e os efeitos sonoros originais são separados da voz antiga e mantidos por baixo da sua, no equilíbrio original, e a imagem é copiada sem recodificação. Ou salve só o áudio. |
 | **Histórico e exportação** | Cada resultado é salvo como um arquivo no formato que você escolher (WAV por padrão, ou MP3, FLAC, OGG, Opus, M4A, AIFF). Ouça de novo ou exporte para outro formato. |
 | **Várias vozes** | Tenha mais de uma voz (por exemplo, “Estúdio” e “Casual”), renomeie ou exclua vozes e veja quantos dados cada uma tem. |
 | **Importe um modelo RVC** | Já tem um modelo RVC ou do Applio (`.pth`, `.index` opcional) da sua própria voz, ou de alguém que concordou? **Importar modelo de voz…** transforma esse modelo e um clipe curto e limpo em uma voz treinada, sem treinamento. |
@@ -189,7 +189,7 @@ Mais: [docs/architecture.md](../../docs/architecture.md).
 | **GPU AMD** | **Somente Linux, novo e menos testado.** Uma placa Radeon suportada pelos builds ROCm do PyTorch (RDNA2 ou mais recente é a escolha segura), com 8 GB de VRAM ou mais. A instalação detecta a placa e instala os builds ROCm do PyTorch; não é preciso instalar o ROCm separadamente. O seu usuário precisa de acesso a `/dev/kfd` (os grupos `render` e `video`). Testado em uma RX 9070 XT. No Windows, com uma GPU AMD, é usada a CPU. |
 | **macOS** | Apple Silicon via MPS, validado em um MacBook Pro com M5 Pro. Macs com Intel não são suportados. |
 | **Só processador** | Funciona, mas devagar: uma frase curta leva cerca de 1-4 minutos. Cerca de 12 GB de RAM para o OmniVoice e 16 GB para o VoxCPM2 (como referência, veja a tabela); com 8 GB, o Chatterbox fala (veja [Plataformas e hardware](#plataformas-e-hardware)). |
-| **Espaço em disco** | Cerca de **30 GB** para o ambiente de execução (motor de fala ~9,3 GB com Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: dois ambientes Python com o próprio PyTorch, mais o Whisper e o modelo de tradução para a Dublagem ~4,5 GB, o modelo de remoção de música ~0,3 GB e o conversor de voz zero-shot para o sotaque nativo de vozes não treinadas ~2 GB, que `--no-zero-shot-vc` deixa de fora), mais ~0,1 GB por voz. Com uma GPU NVIDIA ou AMD, a instalação também acrescenta o modelo de tradução melhor para a Dublagem (NLLB-200 1.3B, um download de 5,5 GB que fica com 2,7 GB; `--better-translation no` deixa de fora), cerca de **33 GB** no total. Os modelos de clonagem de voz são OmniVoice, VoxCPM2 (6 GB) e Chatterbox (4,3 GB); pelo menos um é instalado, os outros dois são opcionais. A instalação pergunta onde instalar (padrão: a pasta local de dados de aplicativos), mostra o espaço livre e se recusa a continuar abaixo de 34 GB (40 GB com o modelo de tradução melhor, que precisa de espaço para o download enquanto é convertido), a menos que se use `--force`; `setup --move-to <dir>` move uma instalação existente. O `runtime/index-tts` de uma instalação antiga (IndexTTS, ~19 GB) não é mais usado: a instalação oferece excluí-lo (`--remove-indextts`). |
+| **Espaço em disco** | Cerca de **30 GB** para o ambiente de execução (motor de fala ~9,3 GB com Whisper, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: dois ambientes Python com o próprio PyTorch, mais o Whisper e o modelo de tradução para Editar ~4,5 GB, o modelo de remoção de música ~0,3 GB e o conversor de voz zero-shot para o sotaque nativo de vozes não treinadas ~2 GB, que `--no-zero-shot-vc` deixa de fora), mais ~0,1 GB por voz. Com uma GPU NVIDIA ou AMD, a instalação também acrescenta o modelo de tradução melhor para Editar (NLLB-200 1.3B, um download de 5,5 GB que fica com 2,7 GB; `--better-translation no` deixa de fora), cerca de **33 GB** no total. Os modelos de clonagem de voz são OmniVoice, VoxCPM2 (6 GB) e Chatterbox (4,3 GB); pelo menos um é instalado, os outros dois são opcionais. A instalação pergunta onde instalar (padrão: a pasta local de dados de aplicativos), mostra o espaço livre e se recusa a continuar abaixo de 34 GB (40 GB com o modelo de tradução melhor, que precisa de espaço para o download enquanto é convertido), a menos que se use `--force`; `setup --move-to <dir>` move uma instalação existente. O `runtime/index-tts` de uma instalação antiga (IndexTTS, ~19 GB) não é mais usado: a instalação oferece excluí-lo (`--remove-indextts`). |
 | **Microfone** | Qualquer microfone razoável; um headset ou um microfone de mesa a 15-20 cm da boca funciona. Veja o [guia de gravação](../../docs/recording-guide.md). |
 | **Rede** | Necessária uma vez, durante a instalação, para baixar as ferramentas de compilação, o ambiente de execução e os modelos (vários GB do Hugging Face). |
 | **Idioma** | Fala em inglês, ucraniano e cerca de 60 outros idiomas (o idioma do texto é uma configuração). Você pode gravar em inglês; para o sotaque mais natural em outro idioma, ajuda ter um clipe de referência curto nesse idioma. |
@@ -205,8 +205,8 @@ Mais: [docs/architecture.md](../../docs/architecture.md).
    fala e os modelos, com uma lista de progresso na própria janela: cerca de 13 GB para a fala com um modelo de
    clonagem de voz, cerca de 33 GB incluindo também o treinamento de voz, a tradução, o sotaque nativo e a remoção de
    música. Um componente deixado de fora pode ser instalado depois com um clique, na tela que precisa dele.
-3. Arraste para **Gravar** gravações que você já tem, ou escolha uma predefinição (ou cole o seu próprio texto) e
-   leia. Comece a digitar; clique em **Treinar** para uma cópia mais fiel da voz.
+3. Arraste para **Voz** > **Gravar** gravações que você já tem, ou escolha uma predefinição (ou cole o seu próprio
+   texto) e leia. Comece a digitar; **Voz** > **Treinar** dá uma cópia mais fiel da voz.
 
 O [guia de uso](../../docs/usage.md#1-install-and-first-start) traz os detalhes (os avisos na primeira execução de
 instaladores não assinados, o local de instalação, as atualizações).
@@ -230,7 +230,7 @@ executado de novo a qualquer momento; o que já foi feito é pulado.
 
 O [guia de uso](../../docs/usage.md) percorre o aplicativo inteiro passo a passo: a instalação e a pasta de dados, a
 gravação (predefinições, seu próprio texto, microfone, importação de arquivos), vozes e clipes de referência, o
-treinamento com pausa e retomada, a fala em outros idiomas, a Dublagem (traduzir e dublar um vídeo, converter, falar
+treinamento com pausa e retomada, a fala em outros idiomas, Editar (traduzir e dublar um vídeo, converter, falar
 de novo), dicas de qualidade e solução de problemas.
 
 ## API local e MCP
@@ -239,7 +239,7 @@ Outros programas e assistentes de IA também podem usar o Mimvox, neste computad
 desativados até você ativá-los, e tudo continua rodando no seu computador.
 
 - **API HTTP local:** um endpoint de fala compatível com a OpenAI (`POST /v1/audio/speech`), todos os métodos do motor
-  via `POST /rpc` (vozes, fala, audiolivros, Dublagem, treinamento), progresso ao vivo via `GET /events`
+  via `POST /rpc` (vozes, fala, audiolivros, Editar, treinamento), progresso ao vivo via `GET /events`
   (Server-Sent Events) e upload e download de arquivos via `/files`.
 - **Servidor MCP:** o `mimvox-mcp` permite que o Claude Desktop, o Claude Code e outros clientes do Model Context
   Protocol listem as suas vozes, falem um texto e devolvam o áudio, leiam um documento como audiolivro, pausem e
@@ -338,7 +338,7 @@ Onde ficam os seus dados (vozes, conjuntos de dados, modelos treinados, áudio g
 
 <!-- As capturas de tela são geradas a partir do aplicativo real pelo build da interface; veja docs/screenshots/. -->
 
-| Gravar | Treinar |
+| Voz > Gravar | Voz > Treinar |
 | --- | --- |
 | ![Gravando uma parte da predefinição Padrão](../../docs/screenshots/record.png) | ![Progresso do treinamento](../../docs/screenshots/train.png) |
 
@@ -350,7 +350,7 @@ Onde ficam os seus dados (vozes, conjuntos de dados, modelos treinados, áudio g
 | --- | --- |
 | ![Transformando um livro em audiolivro, capítulo por capítulo](../../docs/screenshots/book.png) | ![Uma voz para o narrador, outra para os homens e outra para as mulheres; os falantes identificados por um modelo local](../../docs/screenshots/book-voices.png) |
 
-| Dublagem | Vídeo com legendas |
+| Editar | Vídeo com legendas |
 | --- | --- |
 | ![Um vídeo dublado em inglês na sua voz](../../docs/screenshots/redub.png) | ![Legendas sobre as suas fotos, cada uma começando no seu próprio tempo](../../docs/screenshots/redub-subtitles.png) |
 
