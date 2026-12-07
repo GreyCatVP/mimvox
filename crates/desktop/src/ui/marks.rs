@@ -1,7 +1,7 @@
 //! Speech marks in the Speak text: `[laugh]` makes a sound there, `[whisper]` and `[slow]` act to the end of the
 //! sentence. The engine's `marks.py` reads them; a model drops the marks it does not use.
 
-use super::components::{icon_button_if, icons, popover};
+use super::components::{dropdown_chip, icon_el, icons, popover};
 use super::speak;
 use super::theme::{Palette, motion, radius, ty};
 use crate::i18n::{t, tf};
@@ -99,10 +99,42 @@ pub fn spans(s: &AppState, p: Palette) -> Vec<Span> {
         .collect()
 }
 
-/// An icon like Undo and Redo beside it: a label did not fit the head row in longer languages.
 pub fn button(p: Palette) -> El {
-    icon_button_if(p, "speak-marks", &icons::BRACKETS, &t("speak.marks_help"), true, |s: &mut AppState| {
-        s.speak.marks_menu = !s.speak.marks_menu
+    dropdown_chip(
+        p,
+        "speak-marks",
+        &icons::BRACKETS,
+        &t("speak.marks"),
+        t("speak.marks_help"),
+        true,
+        |s: &mut AppState| s.speak.marks_menu = !s.speak.marks_menu,
+    )
+}
+
+/// A yellow line with the alert icon, as other warnings in the app.
+pub fn warning(p: Palette, key: &str, line: String) -> El {
+    row()
+        .key(key.to_owned())
+        .w_full()
+        .gap(6.0)
+        .label(line.clone())
+        .child(icon_el(&icons::ALERT, 13.0, p.warn).mt(1.0))
+        .child(text(line).font(ty::CAPTION).color(p.warn).wrap().grow(1.0).min_w(0.0).a11y_hidden())
+}
+
+/// The line under a group's header when the model does not use its marks, naming a model that does.
+fn group_warning(s: &AppState, marks: &[&str]) -> Option<String> {
+    let (name, used) = reader(s)?;
+    if marks.iter().any(|m| used.iter().any(|u| u == m)) {
+        return None;
+    }
+    let lang = speak::style_language(s);
+    let other = s.shell.speech_models.iter().find(|m| {
+        m.name != name && m.languages.contains(&lang) && marks.iter().all(|x| m.marks.iter().any(|u| u == x))
+    });
+    Some(match other {
+        Some(o) => tf("speak.marks_group_unused_other", &[("model", &name), ("other", &o.name)]),
+        None => tf("speak.marks_group_unused", &[("model", &name)]),
     })
 }
 
@@ -119,52 +151,68 @@ pub fn overlay(s: &AppState, p: Palette) -> Option<El> {
     if !s.speak.marks_menu || s.screen != Screen::Speak {
         return None;
     }
-    let group = |title: String, caption: String, marks: &[&'static str]| {
+    let group = |key: &str, title: String, caption: String, marks: &[&'static str]| {
+        let warn = group_warning(s, marks);
+        let on = warn.is_none();
         let mut c = col()
             .w_full()
             .gap(2.0)
             .child(text(title).font(ty::LABEL).color(p.text))
+            .children(warn.map(|w| warning(p, &format!("speak-marks-{key}-unused"), w).py(2.0)))
             .child(text(caption).font(ty::CAPTION).color(p.text_faint).wrap());
         for &m in marks {
-            let on = uses(s, m);
-            c = c.child(
-                row()
-                    .key(format!("speak-mark-{m}"))
-                    .role("button")
-                    .label(label(m))
-                    .w_full()
-                    .min_h(32.0)
-                    .px(10.0)
-                    .gap(10.0)
-                    .center_y()
-                    .justify_between()
-                    .radius(12.0)
-                    .fill(Color::TRANSPARENT)
-                    .hover(p.glass_hover)
-                    .focusable(true)
-                    .motion(motion::UI)
-                    .opacity(if on { 1.0 } else { 0.5 })
-                    .on_press(move |s: &mut AppState| insert(s, m))
-                    .child(text(label(m)).font(ty::BODY).color(p.text).a11y_hidden())
-                    .child(text(format!("[{m}]")).font(ty::CAPTION).color(p.accent).a11y_hidden()),
-            );
+            let item = row()
+                .key(format!("speak-mark-{m}"))
+                .role("button")
+                .label(label(m))
+                .w_full()
+                .min_h(32.0)
+                .px(10.0)
+                .gap(10.0)
+                .center_y()
+                .justify_between()
+                .radius(12.0)
+                .fill(Color::TRANSPARENT)
+                .motion(motion::UI)
+                .child(text(label(m)).font(ty::BODY).color(p.text).a11y_hidden())
+                .child(text(format!("[{m}]")).font(ty::CAPTION).color(p.accent).a11y_hidden());
+            c = c.child(if on {
+                item.hover(p.glass_hover).focusable(true).on_press(move |s: &mut AppState| insert(s, m))
+            } else {
+                item.disabled(true).opacity(0.45)
+            });
         }
         c
     };
+    let how = row()
+        .key("speak-marks-guide")
+        .role("button")
+        .label(t("speak.marks_guide"))
+        .w_full()
+        .min_h(32.0)
+        .px(10.0)
+        .gap(8.0)
+        .center_y()
+        .radius(12.0)
+        .fill(Color::TRANSPARENT)
+        .hover(p.glass_hover)
+        .focusable(true)
+        .motion(motion::UI)
+        .on_press(|s: &mut AppState| {
+            s.speak.marks_menu = false;
+            s.speak.guide = true;
+        })
+        .child(icon_el(&icons::HELP, 14.0, p.accent))
+        .child(text(t("speak.marks_guide")).font(ty::BODY).color(p.accent).a11y_hidden());
     let content = col()
         .w_full()
         .gap(12.0)
         .child(text(t("speak.marks")).font(ty::TITLE).color(p.text))
-        .child(group(t("speak.marks_sounds"), t("speak.marks_sounds_help"), &SOUNDS))
-        .child(group(t("speak.marks_styles"), t("speak.marks_sentence_help"), &STYLES))
-        .child(group(t("speak.marks_speeds"), t("speak.marks_sentence_help"), &SPEEDS));
+        .child(how)
+        .child(group("sounds", t("speak.marks_sounds"), t("speak.marks_sounds_help"), &SOUNDS))
+        .child(group("styles", t("speak.marks_styles"), t("speak.marks_sentence_help"), &STYLES))
+        .child(group("speeds", t("speak.marks_speeds"), t("speak.marks_sentence_help"), &SPEEDS));
     Some(popover(p, "speak-marks-menu", "speak-marks", 260.0, Align::End, |s| s.speak.marks_menu = false, content))
-}
-
-pub fn guide_button(p: Palette) -> El {
-    icon_button_if(p, "speak-guide", &icons::HELP, &t("speak.guide_help"), true, |s: &mut AppState| {
-        s.speak.guide = !s.speak.guide
-    })
 }
 
 pub fn guide(s: &AppState, p: Palette) -> Option<El> {
@@ -213,7 +261,7 @@ pub fn guide(s: &AppState, p: Palette) -> Option<El> {
             t("speak.guide_phonemes"),
             vec![line(t("speak.guide_phonemes_text")), example("[B EY1 S]".to_owned())],
         ));
-    Some(popover(p, "speak-guide-menu", "speak-guide", 340.0, Align::End, |s| s.speak.guide = false, content))
+    Some(popover(p, "speak-guide-menu", "speak-marks", 340.0, Align::End, |s| s.speak.guide = false, content))
 }
 
 #[cfg(test)]

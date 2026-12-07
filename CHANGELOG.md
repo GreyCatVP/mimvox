@@ -4,10 +4,10 @@
 
 * **Speech marks for every model:** write `[laugh]`, `[sigh]`, `[oh]`, `[ah]` or `[hmm]` for a sound, `[whisper]`,
   `[shout]`, `[sad]`, `[happy]` or `[angry]` to read the rest of the sentence in that style, and `[slow]` or `[fast]`
-  for its speed. A brackets button on Speak inserts them, they are highlighted in the text, and a line says which marks the
-  chosen model does not use. The same marks work in Book, Redub, the API and MCP
+  for its speed. The **Marks** button on Speak inserts them and says which groups the chosen model does not use and
+  which model does; they are highlighted in the text, and a line under it lists the marks the model leaves out. The same marks work in Book, Redub, the API and MCP
   ([#213](https://github.com/tarpetos/mimvox/issues/213)).
-* **A guide on Speak:** the **?** button at the top of the text box explains speech marks, word stress (`+` before
+* **A guide on Speak:** **How marks work** in the Marks list explains speech marks, word stress (`+` before
   the stressed vowel) and OmniVoice phonemes, with an example of each. The word count and speech length moved to the
   line under the text box and **Open text file** became an icon, so the row above the text fits in every language.
 * **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,

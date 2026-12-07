@@ -801,9 +801,9 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .child(undo)
         .child(redo)
         .child(clear)
-        .child(super::marks::button(p))
-        .child(super::marks::guide_button(p))
         .child(open)
+        // Apart from the edit buttons: it inserts into the text, it does not edit it.
+        .child(super::marks::button(p).ml(14.0))
         .child(super::book::mode_switch(s, p));
     // The head is pinned over the panel's top edge: in a narrow window it stops short of the title.
     let panel_w = cx.layout_with("text-panel", |r| r[2]);
@@ -817,8 +817,7 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
         .on_submit(generate)
         .spans(super::marks::spans(s, p))
         .build(p);
-    let note =
-        super::marks::note(s).map(|n| text(n).key("speak-marks-note").font(ty::CAPTION).color(p.text_dim).wrap());
+    let note = super::marks::note(s).map(|n| super::marks::warning(p, "speak-marks-note", n));
     glass_panel(p)
         .padding(22.0)
         .key("text-panel")
@@ -1712,6 +1711,16 @@ pub fn scene_marks_menu(s: &mut AppState) {
     scene_marks(s);
     s.speak.model = "omnivoice".into();
     s.speak.marks_menu = true;
+}
+
+pub fn scene_marks_menu_voxcpm(s: &mut AppState) {
+    scene_marks_menu(s);
+    s.speak.model = "voxcpm".into();
+}
+
+pub fn scene_marks_menu_chatterbox(s: &mut AppState) {
+    scene_marks_menu(s);
+    s.speak.model = "chatterbox".into();
 }
 
 pub fn scene_guide(s: &mut AppState) {
