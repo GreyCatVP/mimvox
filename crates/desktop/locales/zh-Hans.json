@@ -436,6 +436,7 @@
   "speak.mark_slow": "更慢",
   "speak.mark_fast": "更快",
   "speak.guide": "如何书写文本",
+  "speak.guide_back": "返回",
   "speak.guide_marks": "标记",
   "speak.guide_marks_text": "方括号中的英文单词会改变文本的朗读方式。“标记”按钮可插入标记。",
   "speak.guide_sounds": "声音在所在位置播放。OmniVoice 使用它们。",

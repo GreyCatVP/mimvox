@@ -443,6 +443,7 @@
   "speak.mark_slow": "Più lento",
   "speak.mark_fast": "Più veloce",
   "speak.guide": "Come scrivere il testo",
+  "speak.guide_back": "Indietro",
   "speak.guide_marks": "Segni",
   "speak.guide_marks_text": "Una parola inglese tra parentesi quadre cambia il modo in cui viene letto il testo. Il pulsante Segni ne inserisce una.",
   "speak.guide_sounds": "I suoni vengono riprodotti al loro posto. OmniVoice li usa.",

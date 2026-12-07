@@ -1,7 +1,7 @@
 //! Speech marks in the Speak text: `[laugh]` makes a sound there, `[whisper]` and `[slow]` act to the end of the
 //! sentence. The engine's `marks.py` reads them; a model drops the marks it does not use.
 
-use super::components::{dropdown_chip, icon_el, icons, popover};
+use super::components::{dropdown_chip, icon_button, icon_el, icons, popover};
 use super::speak;
 use super::theme::{Palette, motion, radius, ty};
 use crate::i18n::{t, tf};
@@ -235,7 +235,17 @@ pub fn guide(s: &AppState, p: Palette) -> Option<El> {
     let content = col()
         .w_full()
         .gap(16.0)
-        .child(text(t("speak.guide")).font(ty::TITLE).color(p.text))
+        .child(
+            row()
+                .w_full()
+                .gap(8.0)
+                .center_y()
+                .child(icon_button(p, "speak-guide-back", &icons::ARROW_LEFT, &t("speak.guide_back"), |s| {
+                    s.speak.guide = false;
+                    s.speak.marks_menu = true;
+                }))
+                .child(text(t("speak.guide")).font(ty::TITLE).color(p.text)),
+        )
         .child(section(
             t("speak.guide_marks"),
             vec![

@@ -443,6 +443,7 @@
   "speak.mark_slow": "Daha yavaş",
   "speak.mark_fast": "Daha hızlı",
   "speak.guide": "Metin nasıl yazılır",
+  "speak.guide_back": "Geri",
   "speak.guide_marks": "İşaretler",
   "speak.guide_marks_text": "Köşeli parantez içindeki İngilizce bir kelime, metnin nasıl okunacağını değiştirir. İşaretler düğmesi bir tane ekler.",
   "speak.guide_sounds": "Sesler yerinde çalınır. OmniVoice bunları kullanır.",

@@ -443,6 +443,7 @@
   "speak.mark_slow": "Slower",
   "speak.mark_fast": "Faster",
   "speak.guide": "How to write the text",
+  "speak.guide_back": "Back",
   "speak.guide_marks": "Speech marks",
   "speak.guide_marks_text": "An English word in square brackets changes how the text is read. The Marks button inserts one.",
   "speak.guide_sounds": "Sounds play at their place. OmniVoice uses them.",

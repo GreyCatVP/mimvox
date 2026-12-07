@@ -443,6 +443,7 @@
   "speak.mark_slow": "Langsamer",
   "speak.mark_fast": "Schneller",
   "speak.guide": "So schreiben Sie den Text",
+  "speak.guide_back": "Zurück",
   "speak.guide_marks": "Marken",
   "speak.guide_marks_text": "Ein englisches Wort in eckigen Klammern ändert, wie der Text gelesen wird. Die Schaltfläche „Marken“ fügt eine ein.",
   "speak.guide_sounds": "Geräusche werden an ihrer Stelle abgespielt. OmniVoice nutzt sie.",

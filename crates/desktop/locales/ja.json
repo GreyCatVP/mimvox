@@ -436,6 +436,7 @@
   "speak.mark_slow": "ゆっくり",
   "speak.mark_fast": "はやく",
   "speak.guide": "テキストの書き方",
+  "speak.guide_back": "戻る",
   "speak.guide_marks": "マーク",
   "speak.guide_marks_text": "角かっこで囲んだ英単語は、テキストの読み方を変えます。「マーク」ボタンでマークを挿入できます。",
   "speak.guide_sounds": "効果音はその位置で鳴ります。OmniVoiceで使えます。",
