@@ -34,6 +34,7 @@
 * **Setup in 15 languages:** the start screen, setup and the module list in Settings follow the language picked in the top bar.
 * **Book in 15 languages:** the Book screen follows the language picked in the top bar.
 * **The rest of the app in 15 languages:** the player, updates, error messages, language names, export formats and the bin follow the language picked in the top bar.
+* **Release notes in your language:** the Updates window shows each version's notes in the app's language once they are translated.
 
 ## 0.9.4
 
