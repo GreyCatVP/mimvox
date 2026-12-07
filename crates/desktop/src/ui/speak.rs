@@ -1138,10 +1138,11 @@ fn model_row(s: &AppState, p: Palette) -> Option<El> {
         .gap(10.0)
         .child(
             col()
+                .grow(1.0)
                 .gap(1.0)
                 .min_w(0.0)
                 .child(text(t("speak.model")).font(ty::LABEL).color(p.text))
-                .child(text(t("speak.model_caption")).font(ty::CAPTION).color(p.text_faint)),
+                .child(text(t("speak.model_caption")).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(dropdown_chip(
             p,
@@ -1278,10 +1279,11 @@ fn language_row(s: &AppState, p: Palette) -> El {
         .gap(10.0)
         .child(
             col()
+                .grow(1.0)
                 .gap(1.0)
                 .min_w(0.0)
                 .child(text(t("speak.language")).font(ty::LABEL).color(p.text))
-                .child(text(t("speak.language_caption")).font(ty::CAPTION).color(p.text_faint)),
+                .child(text(t("speak.language_caption")).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(lang::chip(&p, "speak-lang-chip", &lang::label(&code), lang::Target::Speak, voice.is_some()));
     let mut c = col().w_full().gap(8.0).child(head);
