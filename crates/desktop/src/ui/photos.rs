@@ -1,6 +1,7 @@
 use super::components::{Button, icon_button, icon_el, icons, segmented, switch};
 use super::theme::{Palette, motion, radius, ty};
 use crate::engine::protocol::VideoImage;
+use crate::i18n::{t, tf};
 use crate::state::AppState;
 use rune::{Cursor, Drag, El, Phase, ScrollSpec, TextEdit, col, edit_access, el, row, text, text_input};
 use std::path::{Path, PathBuf};
@@ -197,15 +198,14 @@ impl Photos {
             let start = if i == 0 {
                 0.0
             } else {
-                let t = parse_start(&p.start.text)
-                    .ok_or_else(|| format!("{name}: write when it starts as seconds or m:ss, like 1:30."))?;
-                if out.last().and_then(|v| v.start).is_some_and(|prev| t <= prev) {
-                    return Err(format!("{name} has to start after the photo above it."));
+                let at = parse_start(&p.start.text).ok_or_else(|| tf("photos.bad_start", &[("photo", &name)]))?;
+                if out.last().and_then(|v| v.start).is_some_and(|prev| at <= prev) {
+                    return Err(tf("photos.not_after_previous", &[("photo", &name)]));
                 }
-                if duration > 0.0 && t >= f64::from(duration) {
-                    return Err(format!("{name} starts after the end ({}).", fmt_start(duration.into())));
+                if duration > 0.0 && at >= f64::from(duration) {
+                    return Err(tf("photos.after_end", &[("photo", &name), ("end", &fmt_start(duration.into()))]));
                 }
-                t
+                at
             };
             out.push(VideoImage { path: p.path.clone(), start: Some(start) });
         }
@@ -359,7 +359,7 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
             .fill(p.well)
             .border(1.0, p.well_rim)
             .opacity(0.6)
-            .help("The first photo shows from the start")
+            .help(t("photos.first_help"))
             .child(text("0:00").font(ty::NUM).color(p.text))
     } else {
         let empty_ok = duration <= 0.0 && ph.start.text.trim().is_empty();
@@ -371,7 +371,7 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
         } else {
             p.well_rim
         };
-        let hint = if duration > 0.0 { "m:ss" } else { "auto" };
+        let hint = if duration > 0.0 { t("photos.hint_time") } else { t("photos.hint_auto") };
         row()
             .key(format!("{key}-photo-at-{id}"))
             .w(64.0)
@@ -381,15 +381,15 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
             .radius(radius::CONTROL)
             .fill(p.well)
             .border(1.0, rim)
-            .help("When this photo appears: seconds or m:ss")
+            .help(t("photos.start_help"))
             .child(
                 text_input(&ph.start, ty::NUM)
                     .key(format!("{key}-photo-in-{id}"))
-                    .label(format!("Start of {name}"))
+                    .label(tf("photos.start_label", &[("photo", &name)]))
                     .single_line()
                     .w_full()
                     .color(p.text)
-                    .placeholder(hint.to_owned(), p.text_faint)
+                    .placeholder(hint, p.text_faint)
                     .caret(p.accent, p.accent.alpha(0.35))
                     .on_edit(edit_access(move |s: &mut AppState| (o.photos)(s).start_mut(id))),
             )
@@ -399,7 +399,7 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
         .size(22.0, 30.0)
         .center()
         .cursor(if dragging { Cursor::Grabbing } else { Cursor::Grab })
-        .help("Drag to move this photo; the start times stay in place")
+        .help(t("photos.drag_help"))
         .child(icon_el(&icons::GRIP, 16.0, if dragging { p.accent } else { p.text_dim }))
         .on_drag(move |s: &mut AppState, d: &mut Drag, tx| {
             if matches!(d.phase, Phase::Move) {
@@ -408,7 +408,7 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
             drag_photo(s, o, id, d);
         });
     let replace =
-        icon_button(p, &format!("{key}-photo-replace-{id}"), &icons::FOLDER, "Replace with another photo", move |s| {
+        icon_button(p, &format!("{key}-photo-replace-{id}"), &icons::FOLDER, &t("photos.replace"), move |s| {
             pick_replacement(s, o, id)
         });
     let mut line = row()
@@ -437,7 +437,7 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
         .child(text(name).font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0))
         .child(replace)
         .child(at)
-        .child(icon_button(p, &format!("{key}-photo-rm-{id}"), &icons::CLOSE, "Remove this photo", move |s| {
+        .child(icon_button(p, &format!("{key}-photo-rm-{id}"), &icons::CLOSE, &t("photos.remove"), move |s| {
             let duration = (o.duration)(s);
             (o.photos)(s).remove(id, duration);
         }))
@@ -447,11 +447,11 @@ fn photo_row(p: Palette, o: Owner, i: usize, ph: &Photo, duration: f32, shift: f
 pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Vec<El> {
     let pick_one = if video {
         let at = if f.on { 2 } else { usize::from(f.black) };
-        segmented(p, &format!("{}-picture", o.key), &["Video", "Black", "Photos"], at, move |s, i| {
-            pick_picture(s, o, i == 2, i == 1)
-        })
+        let options: [&str; 3] = [&t("photos.video"), &t("photos.black"), &t("photos.photos")];
+        segmented(p, &format!("{}-picture", o.key), &options, at, move |s, i| pick_picture(s, o, i == 2, i == 1))
     } else {
-        segmented(p, &format!("{}-picture", o.key), &["Black", "Photos"], usize::from(f.on), move |s, i| {
+        let options: [&str; 2] = [&t("photos.black"), &t("photos.photos")];
+        segmented(p, &format!("{}-picture", o.key), &options, usize::from(f.on), move |s, i| {
             pick_picture(s, o, i == 1, false)
         })
     };
@@ -460,7 +460,7 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Ve
             .w_full()
             .center_y()
             .justify_between()
-            .child(text("Pictures").font(ty::LABEL).color(p.text))
+            .child(text(t("photos.pictures")).font(ty::LABEL).color(p.text))
             .child(pick_one),
     ];
     if !f.on {
@@ -500,8 +500,8 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Ve
                 .child(list),
         );
     }
-    let note = if f.list.is_empty() { "Shown in turn, evenly spaced." } else { "Starts in seconds or m:ss." };
-    let add = Button::new("Add photos…")
+    let note = if f.list.is_empty() { t("photos.note_even") } else { t("photos.note_starts") };
+    let add = Button::new(t("photos.add"))
         .small()
         .icon(&icons::PLUS)
         .key(format!("{}-photos-add", o.key))
@@ -511,7 +511,7 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Ve
     let mut controls = row().w_full().gap(10.0).center_y().child(add);
     if f.list.len() > 1 && !f.evenly_timed(duration) && duration > 0.0 {
         controls = controls.child(
-            Button::new("Even starts")
+            Button::new(t("photos.even_starts"))
                 .small()
                 .icon(&icons::REFRESH)
                 .key(format!("{}-photos-even", o.key))
@@ -522,13 +522,13 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Ve
                 .build(p),
         );
     }
-    let fade = switch(p, &format!("{}-photos-fade", o.key), "Fade in and between photos", f.fade, true, move |s| {
+    let fade = switch(p, &format!("{}-photos-fade", o.key), &t("photos.fade_help"), f.fade, true, move |s| {
         let f = (o.photos)(s);
         f.fade = !f.fade;
     });
     controls = controls
         .child(text(note).font(ty::CAPTION).color(p.text_faint).truncate().grow(1.0).min_w(0.0))
-        .child(text("Fade in and between").font(ty::LABEL).color(p.text))
+        .child(text(t("photos.fade")).font(ty::LABEL).color(p.text))
         .child(fade);
     section = section.child(controls);
     out.push(section);

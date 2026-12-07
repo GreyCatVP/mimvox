@@ -8,6 +8,7 @@ use crate::engine::protocol::{
     self, EngineError, EngineEvent, JobStarted, RedubSegmentIn, SubtitlePosition, VideoDone, VideoExportParams,
     VideoImage,
 };
+use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use rune::{Align, Color, El, Icon, ScrollSpec, Side, col, el, row, text};
 use serde_json::{Value, json};
@@ -221,23 +222,23 @@ fn position(f: &FormatsState) -> SubtitlePosition {
     if f.subtitles_top { SubtitlePosition::Top } else { SubtitlePosition::Bottom }
 }
 
-fn blurb(ext: &str) -> &'static str {
+fn blurb(ext: &str) -> String {
     match ext {
-        "wav" => "Uncompressed. Best for editing.",
-        "mp3" => "Small files that play everywhere.",
-        "flac" => "Lossless, about half the size of WAV.",
-        "ogg" => "Open lossy format, small and clean.",
-        "opus" => "The best sound for its small size.",
-        "m4a" => "AAC, for Apple devices and video tools.",
-        "aiff" => "Uncompressed, for Apple audio tools.",
-        "mp4" => "Plays on phones, in browsers and in editors.",
-        "mkv" => "An open container, for players like VLC.",
-        "webm" => "An open format for the web.",
-        "mov" => "For Apple devices and video editors.",
-        "srt" => "Subtitles for YouTube, players and video editors.",
-        "vtt" => "Subtitles for YouTube and web players.",
-        "sbv" => "YouTube's own subtitle format.",
-        _ => "",
+        "wav" => t("formats.blurb_wav"),
+        "mp3" => t("formats.blurb_mp3"),
+        "flac" => t("formats.blurb_flac"),
+        "ogg" => t("formats.blurb_ogg"),
+        "opus" => t("formats.blurb_opus"),
+        "m4a" => t("formats.blurb_m4a"),
+        "aiff" => t("formats.blurb_aiff"),
+        "mp4" => t("formats.blurb_mp4"),
+        "mkv" => t("formats.blurb_mkv"),
+        "webm" => t("formats.blurb_webm"),
+        "mov" => t("formats.blurb_mov"),
+        "srt" => t("formats.blurb_srt"),
+        "vtt" => t("formats.blurb_vtt"),
+        "sbv" => t("formats.blurb_sbv"),
+        _ => String::new(),
     }
 }
 
@@ -258,7 +259,7 @@ pub fn import_hint(s: &AppState) -> String {
     if shown.is_empty() {
         shown = s.formats.import.iter().take(6).map(|e| e.to_uppercase()).collect();
     }
-    format!("{} and more", shown.join(", "))
+    tf("formats.import_hint", &[("formats", &shown.join(&t("common.list_separator")))])
 }
 
 fn settings_path() -> PathBuf {
@@ -360,7 +361,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
             if matches!(s.formats.phase, Phase::Exporting { .. } | Phase::Video(_)) {
                 end_video(s);
                 s.formats.phase = Phase::Idle;
-                shell::toast(s, Tone::Danger, "Export failed: the voice engine stopped. Try again.");
+                shell::toast(s, Tone::Danger, t("formats.engine_stopped"));
             }
         }
         _ => {}
@@ -371,22 +372,20 @@ fn audio_exported(s: &mut AppState, result: &Result<Value, EngineError>) {
     let Phase::Exporting { dest, .. } = std::mem::take(&mut s.formats.phase) else { return };
     match result {
         Ok(v) => {
-            let size = v
-                .get("size_bytes")
-                .and_then(Value::as_u64)
-                .map(size_text)
-                .map(|t| format!(" ({t})"))
-                .unwrap_or_default();
-            shell::toast(s, Tone::Success, format!("Exported {}{size}", file_name(&dest)));
+            let size = v.get("size_bytes").and_then(Value::as_u64);
+            shell::toast(s, Tone::Success, exported(&dest, size));
         }
-        Err(e) => shell::toast(s, Tone::Danger, format!("Export failed. {}", super::errors::say_or(e, "Try again."))),
+        Err(e) => {
+            let why = super::errors::say_or(e, &t("formats.try_again"));
+            shell::toast(s, Tone::Danger, tf("formats.export_failed", &[("why", &why)]));
+        }
     }
 }
 
 fn video_error_text(e: &EngineError) -> String {
     match e.code.as_str() {
-        "not_found" => "A photo or the result file is not there any more.".into(),
-        _ => super::errors::say_or(e, "Try again."),
+        "not_found" => t("formats.video_missing"),
+        _ => super::errors::say_or(e, &t("formats.try_again")),
     }
 }
 
@@ -409,7 +408,7 @@ fn video_started(s: &mut AppState, result: &Result<Value, EngineError>) {
         }
         Err(e) => {
             end_video(s);
-            shell::toast(s, Tone::Danger, format!("Export failed. {}", video_error_text(&e)));
+            shell::toast(s, Tone::Danger, tf("formats.export_failed", &[("why", &video_error_text(&e))]));
         }
     }
 }
@@ -433,7 +432,7 @@ fn on_video_event(s: &mut AppState, ev: &protocol::Event) {
         EngineEvent::VideoError { error, .. } => {
             end_video(s);
             if error.code != "cancelled" {
-                shell::toast(s, Tone::Danger, format!("Export failed. {}", video_error_text(&error)));
+                shell::toast(s, Tone::Danger, tf("formats.export_failed", &[("why", &video_error_text(&error))]));
             }
         }
         _ => {}
@@ -441,8 +440,8 @@ fn on_video_event(s: &mut AppState, ev: &protocol::Event) {
 }
 
 fn video_done(s: &mut AppState, done: VideoDone) {
-    let size = std::fs::metadata(&done.dest).map(|m| format!(" ({})", size_text(m.len()))).unwrap_or_default();
-    shell::toast(s, Tone::Success, format!("Exported {}{size}", file_name(&done.dest)));
+    let size = std::fs::metadata(&done.dest).ok().map(|m| m.len());
+    shell::toast(s, Tone::Success, exported(&done.dest, size));
     if let Some(note) = done.subtitle_note.filter(|n| !n.trim().is_empty()) {
         shell::toast(s, Tone::Warning, note);
     }
@@ -485,13 +484,21 @@ fn file_name(p: &Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+fn exported(dest: &Path, size: Option<u64>) -> String {
+    let file = file_name(dest);
+    match size {
+        Some(n) => tf("formats.exported_size", &[("file", &file), ("size", &size_text(n))]),
+        None => tf("formats.exported", &[("file", &file)]),
+    }
+}
+
 pub fn size_text(bytes: u64) -> String {
     let b = bytes as f64;
     if b >= 1e6 { format!("{:.1} MB", b / 1e6) } else { format!("{:.0} KB", (b / 1e3).max(1.0)) }
 }
 
 pub fn export_button(p: Palette, menu: Menu, grow: bool) -> El {
-    let mut b = Button::new("Export as…")
+    let mut b = Button::new(t("formats.export_as_button"))
         .small()
         .icon(&DOWNLOAD)
         .key(menu.anchor.clone())
@@ -563,7 +570,7 @@ fn video_request(v: &VideoJob, dest: &Path, format: &str) -> protocol::Request {
 fn start_export(s: &mut AppState) {
     let Some(menu) = s.formats.menu.take() else { return };
     if s.formats.busy() {
-        shell::toast(s, Tone::Warning, "An export is already running.");
+        shell::toast(s, Tone::Warning, t("formats.already_running"));
         return;
     }
     if s.shell.scripted() {
@@ -619,7 +626,7 @@ fn finish_pick(s: &mut AppState, job: Job, mut dest: PathBuf) {
         let params = subtitles_params(&job.menu, &job.format, &dest);
         match shell::request(s, "subtitles.export", params) {
             Some(req) => s.formats.phase = Phase::Exporting { req, dest },
-            None => shell::toast(s, Tone::Danger, "The engine is not running, so the subtitles cannot be saved yet."),
+            None => shell::toast(s, Tone::Danger, t("formats.no_engine_subtitles")),
         }
         return;
     }
@@ -628,23 +635,19 @@ fn finish_pick(s: &mut AppState, job: Job, mut dest: PathBuf) {
     let audio_is_wav = audio.extension().is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("wav"));
     if job.format == "wav" && audio_is_wav {
         if same_file(&audio, &dest) {
-            shell::toast(s, Tone::Success, format!("{} is already saved there", file_name(&dest)));
+            shell::toast(s, Tone::Success, tf("formats.already_there", &[("file", &file_name(&dest))]));
             return;
         }
         match std::fs::copy(&audio, &dest) {
-            Ok(n) => shell::toast(s, Tone::Success, format!("Exported {} ({})", file_name(&dest), size_text(n))),
-            Err(e) => shell::toast(
-                s,
-                Tone::Danger,
-                super::errors::logged("The file could not be saved there. Check that the folder has free space.", e),
-            ),
+            Ok(n) => shell::toast(s, Tone::Success, exported(&dest, Some(n))),
+            Err(e) => shell::toast(s, Tone::Danger, super::errors::logged(&t("formats.not_saved"), e)),
         }
         return;
     }
     let params = json!({ "path": audio, "format": job.format, "dest": dest, "quality": job.quality.as_str() });
     match shell::request(s, "audio.export", params) {
         Some(req) => s.formats.phase = Phase::Exporting { req, dest },
-        None => shell::toast(s, Tone::Danger, "The engine is not running, so this format cannot be made yet."),
+        None => shell::toast(s, Tone::Danger, t("formats.no_engine_audio")),
     }
 }
 
@@ -665,9 +668,9 @@ fn subtitles_params(m: &Menu, format: &str, dest: &Path) -> Value {
 fn start_video(s: &mut AppState, menu: Menu, format: &str, v: &VideoJob, dest: PathBuf) {
     if same_file(&v.path, &dest) {
         if v.subtitles.is_some() {
-            shell::toast(s, Tone::Warning, "Choose another name: a video cannot be written over itself.");
+            shell::toast(s, Tone::Warning, t("formats.over_itself"));
         } else {
-            shell::toast(s, Tone::Success, format!("{} is already saved there", file_name(&dest)));
+            shell::toast(s, Tone::Success, tf("formats.already_there", &[("file", &file_name(&dest))]));
         }
         return;
     }
@@ -678,7 +681,7 @@ fn start_video(s: &mut AppState, menu: Menu, format: &str, v: &VideoJob, dest: P
             s.formats.phase = Phase::Video(run);
             s.formats.menu = Some(menu);
         }
-        None => shell::toast(s, Tone::Danger, "The engine is not running, so the video cannot be made yet."),
+        None => shell::toast(s, Tone::Danger, t("formats.no_engine_video")),
     }
 }
 
@@ -732,31 +735,39 @@ fn format_chips(s: &AppState, p: Palette, m: &Menu) -> El {
     }
     let audio = writable(s);
     let video: Vec<_> = EXPORT_VIDEO.iter().filter(|(e, _)| s.formats.export_video.iter().any(|x| x == e)).collect();
-    let group = |label: &str| text(label.to_owned()).font(ty::CAPTION).color(p.text_faint);
-    let mut c = col().w_full().gap(6.0).child(group("Audio")).child(chip_grid(p, cur, &audio));
+    let group = |label: String| text(label).font(ty::CAPTION).color(p.text_faint);
+    let mut c = col().w_full().gap(6.0).child(group(t("formats.group_audio"))).child(chip_grid(p, cur, &audio));
     if !video.is_empty() {
-        c = c.child(group("Video").mt(4.0)).child(chip_grid(p, cur, &video));
+        c = c.child(group(t("formats.group_video")).mt(4.0)).child(chip_grid(p, cur, &video));
     }
-    c.child(group("Subtitles").mt(4.0)).child(chip_grid(p, cur, &subtitles))
+    c.child(group(t("formats.group_subtitles")).mt(4.0)).child(chip_grid(p, cur, &subtitles))
 }
 
 fn quality_block(s: &AppState, p: Palette) -> El {
-    let quality = segmented(p, "export-quality", &["High", "Standard", "Small"], s.formats.quality.index(), |s, i| {
+    let options: [&str; 3] = [&t("formats.quality_high"), &t("formats.quality_standard"), &t("formats.quality_small")];
+    let quality = segmented(p, "export-quality", &options, s.formats.quality.index(), |s, i| {
         pick_quality(s, ExportQuality::from_index(i))
     });
-    row().w_full().center_y().justify_between().child(text("Quality").font(ty::LABEL).color(p.text)).child(quality)
+    let label = text(t("formats.quality")).font(ty::LABEL).color(p.text);
+    row().w_full().center_y().justify_between().child(label).child(quality)
 }
 
 fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
     let f = &s.formats;
-    let check = kit::checkbox(&p, f.subtitles, "Subtitles", |s| {
+    let check = kit::checkbox(&p, f.subtitles, &t("formats.subtitles"), |s| {
         s.formats.subtitles = !s.formats.subtitles;
         write_settings(&s.formats);
     });
-    let place = segmented(p, "export-sub-at", &["Bottom", "Top"], usize::from(f.subtitles_top), |s, i| {
-        s.formats.subtitles_top = i == 1;
-        write_settings(&s.formats);
-    });
+    let place = segmented(
+        p,
+        "export-sub-at",
+        &[&t("formats.subtitles_bottom"), &t("formats.subtitles_top")],
+        usize::from(f.subtitles_top),
+        |s, i| {
+            s.formats.subtitles_top = i == 1;
+            write_settings(&s.formats);
+        },
+    );
     let subtitles = col()
         .w_full()
         .gap(3.0)
@@ -770,7 +781,7 @@ fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
         )
         .children(
             f.subtitles
-                .then(|| text("Timed from the result's text.").font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0)),
+                .then(|| text(t("formats.subtitles_timed")).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0)),
         );
     let block = col().w_full().shrink().min_h(0.0).gap(10.0).child(subtitles);
     if m.video.is_some() {
@@ -781,14 +792,15 @@ fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
 
 fn progress_body(p: Palette, run: &VideoRun) -> Vec<El> {
     let status = if run.cancel {
-        "Cancelling…".to_owned()
+        t("formats.cancelling")
     } else if run.stage == "encode" {
-        format!("Encoding… {:.0} %", run.pct)
+        tf("formats.encoding", &[("pct", &format!("{:.0}", run.pct))])
     } else {
-        "Preparing…".to_owned()
+        t("formats.preparing")
     };
-    let hide = Button::new("Hide").ghost().small().key("export-hide").on_press(|s| s.formats.menu = None).build(p);
-    let stop = Button::new("Cancel export")
+    let hide =
+        Button::new(t("formats.hide")).ghost().small().key("export-hide").on_press(|s| s.formats.menu = None).build(p);
+    let stop = Button::new(t("formats.cancel_export"))
         .danger()
         .small()
         .key("export-stop")
@@ -799,39 +811,39 @@ fn progress_body(p: Palette, run: &VideoRun) -> Vec<El> {
         col()
             .w_full()
             .gap(1.0)
-            .child(text("Exporting video").font(ty::TITLE).color(p.text))
+            .child(text(t("formats.exporting_video")).font(ty::TITLE).color(p.text))
             .child(text(file_name(&run.dest)).font(ty::CAPTION).color(p.text_faint).truncate()),
         progress_bar(p, (run.pct > 0.0).then_some(run.pct / 100.0)),
         col()
             .w_full()
             .gap(2.0)
             .child(text(status).font(ty::LABEL).color(p.text_dim))
-            .child(text("It goes on when this is hidden.").font(ty::CAPTION).color(p.text_faint).wrap()),
+            .child(text(t("formats.goes_on_hidden")).font(ty::CAPTION).color(p.text_faint).wrap()),
         row().w_full().justify_between().center_y().child(hide).child(stop),
     ]
 }
 
 fn menu_body(s: &AppState, p: Palette, m: &Menu) -> Vec<El> {
     let format = chosen(&s.formats, m);
-    let blurb_text = if lossless(format) {
-        "Lossless: every detail is kept, so quality does not apply.".to_owned()
-    } else {
-        blurb(format).to_owned()
-    };
+    let blurb_text = if lossless(format) { t("formats.lossless") } else { blurb(format) };
     let options = if is_video(format) {
         Some(video_block(s, p, m))
     } else {
         (!lossless(format) && !is_subtitles(format)).then(|| quality_block(s, p))
     };
-    let go = Button::new(if m.lines.is_some() { "Save…" } else { "Export…" })
+    let go = Button::new(if m.lines.is_some() { t("formats.save_button") } else { t("formats.export_button") })
         .primary()
         .small()
         .icon(&DOWNLOAD)
         .key("export-go")
         .on_press(start_export)
         .build(p);
-    let cancel =
-        Button::new("Cancel").ghost().small().key("export-cancel").on_press(|s| s.formats.menu = None).build(p);
+    let cancel = Button::new(t("formats.cancel"))
+        .ghost()
+        .small()
+        .key("export-cancel")
+        .on_press(|s| s.formats.menu = None)
+        .build(p);
     let choices = col()
         .key("export-choices")
         .w_full()
@@ -847,7 +859,11 @@ fn menu_body(s: &AppState, p: Palette, m: &Menu) -> Vec<El> {
         col()
             .w_full()
             .gap(1.0)
-            .child(text(if m.lines.is_some() { "Save subtitles" } else { "Export as" }).font(ty::TITLE).color(p.text))
+            .child(
+                text(if m.lines.is_some() { t("formats.save_subtitles") } else { t("formats.export_as") })
+                    .font(ty::TITLE)
+                    .color(p.text),
+            )
             .child(text(file_name(&m.src)).font(ty::CAPTION).color(p.text_faint).truncate()),
         choices,
         row().w_full().justify_between().center_y().child(cancel).child(go),
@@ -903,7 +919,7 @@ pub fn window_drops(root: El, s: &AppState) -> El {
     root.on_drop_files(|s: &mut AppState, files, _| on_window_drop(s, files))
         .accepts_files(move |p| has_ext(p, &exts) || super::book::is_text_path(p))
         .on_drop_hover(|s: &mut AppState, over, _| s.formats.over = over)
-        .on_drop_rejected(|s: &mut AppState, _, _| shell::toast(s, Tone::Warning, "That kind of file is not supported. Try WAV, MP3, FLAC, M4A, MP4 or MKV, or a book: EPUB, DOCX, PDF, TXT."))
+        .on_drop_rejected(|s: &mut AppState, _, _| shell::toast(s, Tone::Warning, t("formats.drop_unsupported")))
 }
 
 fn on_window_drop(s: &mut AppState, files: &[PathBuf]) {
@@ -953,14 +969,14 @@ fn pick_output(s: &mut AppState, ext: &str) {
 }
 
 pub fn output_chip(s: &AppState, p: Palette, key: &str) -> El {
-    let label = format!("Save as {}", label_of(&output_format(s)));
+    let label = tf("formats.save_as", &[("format", &label_of(&output_format(s)))]);
     let k = key.to_owned();
     dropdown_chip(
         p,
         key,
         &icons::FILE,
         &label,
-        format!("Results are saved as {}", label_of(&output_format(s))),
+        tf("formats.saved_as", &[("format", &label_of(&output_format(s)))]),
         true,
         move |s: &mut AppState| {
             if s.formats.output_menu.as_deref() == Some(k.as_str()) {
@@ -971,7 +987,7 @@ pub fn output_chip(s: &AppState, p: Palette, key: &str) -> El {
             }
         },
     )
-    .help("The format new results are saved in")
+    .help(t("formats.output_help"))
 }
 
 pub fn output_overlay(s: &AppState, p: Palette) -> Option<El> {
@@ -1029,12 +1045,12 @@ pub fn output_overlay(s: &AppState, p: Palette) -> Option<El> {
         .anchored_fit(anchor, Side::Bottom, Align::End, 8.0)
         .transition(rune::Transition::scale(0.98))
         .child(
-            col().w_full().gap(1.0).px(4.0).child(text("Save results as").font(ty::TITLE).color(p.text)).child(
-                text("Speak and Redub save each new result as one file in this format.")
-                    .font(ty::CAPTION)
-                    .color(p.text_faint)
-                    .wrap(),
-            ),
+            col()
+                .w_full()
+                .gap(1.0)
+                .px(4.0)
+                .child(text(t("formats.output_title")).font(ty::TITLE).color(p.text))
+                .child(text(t("formats.output_detail")).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(
             col()

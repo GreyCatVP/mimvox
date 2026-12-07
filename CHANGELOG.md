@@ -4,9 +4,12 @@
 
 * **Speech marks for every model:** write `[laugh]`, `[sigh]`, `[oh]`, `[ah]` or `[hmm]` for a sound, `[whisper]`,
   `[shout]`, `[sad]`, `[happy]` or `[angry]` to read the rest of the sentence in that style, and `[slow]` or `[fast]`
-  for its speed. **Marks** on Speak inserts them, they are highlighted in the text, and a line says which marks the
+  for its speed. A brackets button on Speak inserts them, they are highlighted in the text, and a line says which marks the
   chosen model does not use. The same marks work in Book, Redub, the API and MCP
   ([#213](https://github.com/tarpetos/mimvox/issues/213)).
+* **A guide on Speak:** the **?** button at the top of the text box explains speech marks, word stress (`+` before
+  the stressed vowel) and OmniVoice phonemes, with an example of each. The word count and speech length moved to the
+  line under the text box and **Open text file** became an icon, so the row above the text fits in every language.
 * **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,
   Russian, German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi,
   Turkish, Polish and Indonesian. The first start picks the system's language. Settings and the window frame are
@@ -28,6 +31,9 @@
   instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile
   their dependencies optimised, which makes them about three times as fast.
 * **Design in 15 languages:** the Design screen follows the language picked in the top bar; descriptions for VoxCPM2 stay in English, as the model reads them.
+* **Setup in 15 languages:** the start screen, setup and the module list in Settings follow the language picked in the top bar.
+* **Book in 15 languages:** the Book screen follows the language picked in the top bar.
+* **The rest of the app in 15 languages:** the player, updates, error messages, language names, export formats and the bin follow the language picked in the top bar.
 * **File dialogs in 15 languages:** the titles and file types of the app's open and save dialogs follow the language picked in the top bar.
 
 ## 0.9.4

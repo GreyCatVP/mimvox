@@ -584,7 +584,7 @@ impl RecordState {
                     clipped: false,
                 });
             }
-            Err(e) => self.notice = Some((errors::logged(errors::NO_MIC, e), widgets::Tone::Danger)),
+            Err(e) => self.notice = Some((errors::logged(&errors::no_mic(), e), widgets::Tone::Danger)),
         }
     }
 
@@ -614,7 +614,7 @@ impl RecordState {
                     self.set_take_failed(part, &t("record.engine_not_running"));
                 }
             }
-            Err(e) => self.set_take_failed(part, &errors::logged(errors::NOT_SAVED, e)),
+            Err(e) => self.set_take_failed(part, &errors::logged(&errors::not_saved(), e)),
         }
     }
 
@@ -852,7 +852,7 @@ impl RecordState {
                 }
             }
             (Pending::FilesAdd { .. }, Err(e)) => {
-                self.files.stage = FilesStage::Failed { message: errors::say_or(e, errors::NOT_SAVED) };
+                self.files.stage = FilesStage::Failed { message: errors::say_or(e, &errors::not_saved()) };
             }
             (Pending::Analyze, Ok(v)) => {
                 self.analyzing = false;
@@ -893,7 +893,7 @@ impl RecordState {
                 self.set_take_failed(part, &errors::say_or(e, &t("record.take_not_checked")))
             }
             (Pending::Add { part, dest }, Ok(v)) => self.on_added(part, dest, v),
-            (Pending::Add { part, .. }, Err(e)) => self.set_take_failed(part, &errors::say_or(e, errors::NOT_SAVED)),
+            (Pending::Add { part, .. }, Err(e)) => self.set_take_failed(part, &errors::say_or(e, &errors::not_saved())),
             (Pending::Combine { part }, r) => {
                 self.importing = false;
                 match r {

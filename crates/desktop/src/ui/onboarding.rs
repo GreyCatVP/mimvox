@@ -5,6 +5,7 @@ use rune::{Cx, El, TextEdit, col, el, row, text};
 use serde_json::{Value, json};
 
 use crate::engine::EngineMsg;
+use crate::i18n::{t, tf};
 use crate::state::{AppState, Screen};
 use crate::ui::components::Tone;
 use crate::ui::events;
@@ -218,7 +219,7 @@ pub fn recheck(s: &mut AppState) -> bool {
     if was_outdated && !s.onboarding.runtime_outdated {
         // Setup brought the runtime up to date: the running engine still has the old packages loaded.
         super::shell::restart_engine(s);
-        super::shell::toast(s, Tone::Success, "Setup finished: the engine restarted with the updated runtime.");
+        super::shell::toast(s, Tone::Success, t("onboarding.runtime_updated"));
         return true;
     }
     let was = s.onboarding.runtime_present;
@@ -254,8 +255,6 @@ fn runtime_outdated() -> bool {
     runtime_toml_path().is_file() && required_runtime().is_some_and(|need| installed_runtime() < need)
 }
 
-const MISSING: &str = "Setup finished: the app works without the parts below. Retry installs one of them again.";
-
 /// The parts whose own install card this screen shows: the banner leaves their lines to the card.
 fn own_cards(s: &AppState) -> &'static [&'static str] {
     match s.screen {
@@ -279,28 +278,22 @@ pub fn runtime_banner(s: &AppState, p: Palette) -> Option<El> {
         return None;
     }
     let (title, detail) = if running {
-        let step = setuprun::current(s).map(|st| st.label.clone()).unwrap_or_else(|| "Starting…".into());
-        (format!("Updating the runtime: {step}"), setuprun::status_line(s))
+        let step = setuprun::current(s).map(|st| st.label.clone()).unwrap_or_else(|| t("setup.starting"));
+        (tf("onboarding.updating", &[("step", &step)]), setuprun::status_line(s))
     } else if missing.is_some() {
-        ("Some parts did not install".to_owned(), MISSING.to_owned())
+        (t("onboarding.missing_title"), t("onboarding.missing_parts"))
     } else if let setuprun::Phase::Error(e) = &s.setup.phase {
-        ("The setup update stopped".to_owned(), e.clone())
+        (t("onboarding.update_stopped"), e.clone())
     } else if s.setup.phase == setuprun::Phase::Stopped {
-        ("The setup update stopped".to_owned(), setuprun::STOPPED.to_owned())
+        (t("onboarding.update_stopped"), t("setup.stopped"))
     } else if let setuprun::Phase::Finished(false) = &s.setup.phase {
-        ("The setup update did not finish".to_owned(), "Some steps failed; run it again to retry them.".to_owned())
+        (t("onboarding.update_unfinished"), t("onboarding.update_failed_steps"))
     } else {
-        (
-            "This version needs a setup update".to_owned(),
-            format!(
-                "Mimvox {} uses newer engine packages or models. Setup installs only what changed; your voices and results stay as they are.",
-                env!("CARGO_PKG_VERSION")
-            ),
-        )
+        (t("onboarding.update_needed"), tf("onboarding.update_needed_text", &[("version", &env!("CARGO_PKG_VERSION"))]))
     };
     let title = text(title).font(ty::LABEL).color(p.text);
     if let Some(list) = missing {
-        let hide = Button::new("Hide")
+        let hide = Button::new(t("onboarding.hide"))
             .ghost()
             .small()
             .key("runtime-missing-hide")
@@ -333,9 +326,9 @@ pub fn runtime_banner(s: &AppState, p: Palette) -> Option<El> {
         info = info.child(el().w_full().pt(4.0).child(progress_bar(p, Some(setuprun::progress(s)))));
     }
     let button = if running {
-        Button::new("Cancel").ghost().small().key("runtime-cancel").on_press(setuprun::cancel).build(p)
+        Button::new(t("onboarding.cancel")).ghost().small().key("runtime-cancel").on_press(setuprun::cancel).build(p)
     } else {
-        Button::new("Run setup")
+        Button::new(t("onboarding.run_setup"))
             .primary()
             .small()
             .icon(&icons::REFRESH)
@@ -444,32 +437,24 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     let hero = row().w_full().gap(16.0).center_y().child(crate::ui::shell::brand_mark(s, 56.0)).child(
         col()
             .gap(4.0)
-            .child(text("Welcome").font(ty::DISPLAY).color(p.text))
+            .child(text(t("onboarding.welcome")).font(ty::DISPLAY).color(p.text))
             .child(text("Mimvox").font(ty::TITLE).color(p.text_dim)),
     );
 
-    let intro = text(
-        "Clone your own voice on this computer, then type any text and hear it spoken the way you would say it. \
-         Drop in recordings you already have, or read a short guided text for about 6 minutes: the voice speaks at \
-         once, and about an hour of training on an RTX-class GPU makes it closer to you. It speaks English, Ukrainian \
-         and many other languages, about 60 with OmniVoice. Everything stays on your machine.",
-    )
-    .font(ty::BODY)
-    .color(p.text_dim)
-    .wrap();
+    let intro = text(t("onboarding.intro")).font(ty::BODY).color(p.text_dim).wrap();
 
     let steps = row()
         .w_full()
         .gap(12.0)
-        .child(step(&p, 1, "Record", "Your recordings, or 6 minutes of guided reading"))
-        .child(step(&p, 2, "Train", "Optional: about 1 hour on an RTX-class GPU"))
-        .child(step(&p, 3, "Speak", "Any text in many languages, in your voice"));
+        .child(step(&p, 1, &t("onboarding.step_record"), &t("onboarding.step_record_sub")))
+        .child(step(&p, 2, &t("onboarding.step_train"), &t("onboarding.step_train_sub")))
+        .child(step(&p, 3, &t("onboarding.step_speak"), &t("onboarding.step_speak_sub")));
 
     let mut page = col().w_full().gap(18.0).child(kit::panel(&p).gap(18.0).child(hero).child(intro).child(steps));
     page = page.child(engine_card(&p, s));
 
     let ready = o.runtime_present;
-    let hint = if !o.runtime_present { "Run setup first, then you can continue." } else { "You are all set." };
+    let hint = if !o.runtime_present { t("onboarding.hint_setup_first") } else { t("onboarding.hint_ready") };
     page = page.child(
         row()
             .w_full()
@@ -477,7 +462,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
             .center_y()
             .justify_end()
             .child(text(hint).font(ty::CAPTION).color(p.text_dim))
-            .child(kit::big_button(&p, "Get started", ready, finish)),
+            .child(kit::big_button(&p, &t("onboarding.get_started"), ready, finish)),
     );
     kit::page(page)
 }
@@ -507,53 +492,54 @@ fn location_block(p: &Palette, o: &OnboardingState, needed_gb: f32) -> El {
     let (line, tone_ok) = match free {
         Some((path, Some(b))) if path == o.location.text.trim() => {
             let ok = b as f64 / 1e9 >= f64::from(needed_gb);
-            let short = if ok { String::new() } else { format!(" (about {needed_gb:.0} GB needed)") };
-            (format!("{:.1} GB free on this drive{short}", b as f64 / 1e9), ok)
+            let free = format!("{:.1}", b as f64 / 1e9);
+            let line = if ok {
+                tf("onboarding.free", &[("free", &free)])
+            } else {
+                tf("onboarding.free_short", &[("free", &free), ("needed", &format!("{needed_gb:.0}"))])
+            };
+            (line, ok)
         }
-        Some((path, None)) if path == o.location.text.trim() => {
-            ("Free space could not be read for this folder.".to_owned(), true)
-        }
-        _ => ("Checking free space…".to_owned(), true),
+        Some((path, None)) if path == o.location.text.trim() => (t("onboarding.free_unknown"), true),
+        _ => (t("onboarding.free_checking"), true),
     };
     col()
         .key("location")
         .w_full()
         .gap(8.0)
-        .child(text("Install location").font(ty::LABEL).color(p.text))
+        .child(text(t("onboarding.location")).font(ty::LABEL).color(p.text))
         .child(
             row()
                 .w_full()
                 .gap(10.0)
                 .center_y()
-                .child(kit::field(
-                    p,
-                    &o.location,
-                    "Folder for the speech models and your voices",
-                    |s: &mut AppState| &mut s.onboarding.location,
-                ))
-                .child(kit::button(p, "Change location…", BtnKind::Glass, !o.picking, pick_location)),
+                .child(kit::field(p, &o.location, &t("onboarding.location_placeholder"), |s: &mut AppState| {
+                    &mut s.onboarding.location
+                }))
+                .child(kit::button(p, &t("onboarding.change_location"), BtnKind::Glass, !o.picking, pick_location)),
         )
         .child(
-            text(format!("{line}. Pick a folder, or edit the path, to change where everything is installed."))
+            text(tf("onboarding.location_hint", &[("free", &line)]))
                 .font(ty::CAPTION)
                 .color(if tone_ok { p.text_faint } else { p.warn })
                 .wrap(),
         )
-        .children((!o.location.text.trim().is_empty() && !std::path::Path::new(o.location.text.trim()).is_dir()).then(
-            || text("This folder does not exist yet: setup creates it.").font(ty::CAPTION).color(p.text_dim).wrap(),
-        ))
+        .children(
+            (!o.location.text.trim().is_empty() && !std::path::Path::new(o.location.text.trim()).is_dir())
+                .then(|| text(t("onboarding.folder_new")).font(ty::CAPTION).color(p.text_dim).wrap()),
+        )
 }
 
 fn engine_card(p: &Palette, s: &AppState) -> El {
     let o = &s.onboarding;
-    let mut card = kit::card(p).gap(14.0).child(text("Engine and device").font(ty::TITLE).color(p.text));
+    let mut card = kit::card(p).gap(14.0).child(text(t("onboarding.engine_title")).font(ty::TITLE).color(p.text));
 
     let (badge, line) = if super::setuprun::running(s) {
-        (kit::badge(p, "Setting up", Tone::Accent), "Installing the speech engine and its models.")
+        (kit::badge(p, &t("onboarding.badge_setting_up"), Tone::Accent), t("onboarding.engine_installing"))
     } else if o.runtime_present {
-        (kit::badge(p, "Runtime found", Tone::Success), "The speech engine is installed.")
+        (kit::badge(p, &t("onboarding.badge_found"), Tone::Success), t("onboarding.engine_installed"))
     } else {
-        (kit::badge(p, "Runtime missing", Tone::Warning), "The speech engine is not installed yet.")
+        (kit::badge(p, &t("onboarding.badge_missing"), Tone::Warning), t("onboarding.engine_missing"))
     };
     card =
         card.child(row().w_full().gap(10.0).center_y().child(badge).child(text(line).font(ty::BODY).color(p.text_dim)));
@@ -563,53 +549,40 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
     if !o.runtime_present || running || run.phase != super::setuprun::Phase::Idle {
         if !o.runtime_present && run.phase == super::setuprun::Phase::Idle {
             card = card
-                .child(
-                    text("Setup downloads the speech engine and its models into the folder below. It runs here, in this window; \
-                          you can leave it running and come back. If it stops, it continues where it stopped.")
-                        .font(ty::CAPTION)
-                        .color(p.text_dim)
-                        .wrap(),
-                )
+                .child(text(t("onboarding.setup_intro")).font(ty::CAPTION).color(p.text_dim).wrap())
                 .child(super::setuprun::chooser(s, *p))
                 .child(location_block(p, o, super::setuprun::chosen_gb(s) + 4.0));
         } else {
             if run.phase == super::setuprun::Phase::Finished(true) && !run.missing.is_empty() {
-                card = card.child(kit::notice(p, Tone::Warning, MISSING)).children(super::setuprun::missing_list(
-                    s,
-                    *p,
-                    &[],
-                ));
+                card = card
+                    .child(kit::notice(p, Tone::Warning, &t("onboarding.missing_parts")))
+                    .children(super::setuprun::missing_list(s, *p, &[]));
             }
             card = card.child(super::setuprun::panel(s, *p));
         }
         match &run.phase {
             super::setuprun::Phase::Error(e) => card = card.child(kit::notice(p, Tone::Danger, e)),
-            super::setuprun::Phase::Stopped => {
-                card = card.child(kit::notice(p, Tone::Neutral, super::setuprun::STOPPED))
-            }
+            super::setuprun::Phase::Stopped => card = card.child(kit::notice(p, Tone::Neutral, &t("setup.stopped"))),
             super::setuprun::Phase::Finished(true) if !run.missing.is_empty() => {}
             super::setuprun::Phase::Finished(true) => {
-                card = card.child(kit::notice(p, Tone::Success, "Setup finished."))
+                card = card.child(kit::notice(p, Tone::Success, &t("onboarding.setup_finished")))
             }
             super::setuprun::Phase::Finished(false) => {
-                card = card.child(kit::notice(
-                    p,
-                    Tone::Danger,
-                    "Some steps failed (see above). Run setup again: it retries them and keeps what is done.",
-                ))
+                card = card.child(kit::notice(p, Tone::Danger, &t("onboarding.steps_failed")))
             }
             _ => {}
         }
         let mut buttons = row().gap(10.0);
         if running {
-            buttons = buttons.child(kit::button(p, "Cancel", BtnKind::Glass, true, super::setuprun::cancel));
+            buttons =
+                buttons.child(kit::button(p, &t("onboarding.cancel"), BtnKind::Glass, true, super::setuprun::cancel));
         } else if !o.runtime_present || !matches!(run.phase, super::setuprun::Phase::Finished(true)) {
-            let label = if o.setup_started { "Run setup again" } else { "Run setup" };
-            buttons = buttons.child(kit::button(p, label, BtnKind::Primary, true, run_setup));
+            let label = if o.setup_started { t("onboarding.run_setup_again") } else { t("onboarding.run_setup") };
+            buttons = buttons.child(kit::button(p, &label, BtnKind::Primary, true, run_setup));
         }
         if !run.log.is_empty() {
-            let label = if run.show_log { "Hide details" } else { "Show details" };
-            buttons = buttons.child(kit::button(p, label, BtnKind::Glass, true, super::setuprun::toggle_log));
+            let label = if run.show_log { t("onboarding.hide_details") } else { t("onboarding.show_details") };
+            buttons = buttons.child(kit::button(p, &label, BtnKind::Glass, true, super::setuprun::toggle_log));
         }
         card = card.child(buttons);
     }
@@ -619,10 +592,10 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
 
     match &s.shell.engine {
         ShellEngine::Idle | ShellEngine::Starting { .. } if o.runtime_present => {
-            card = card.child(text("Starting the engine...").font(ty::CAPTION).color(p.text_faint));
+            card = card.child(text(t("onboarding.engine_starting")).font(ty::CAPTION).color(p.text_faint));
         }
         ShellEngine::Stopped { detail, .. } => {
-            let text = format!("The voice engine stopped. {detail}");
+            let text = tf("onboarding.engine_stopped", &[("detail", detail)]);
             card = card.child(kit::notice(p, Tone::Danger, text.trim_end()));
         }
         ShellEngine::Unavailable { reason } if reason != super::shell::NOT_INSTALLED => {
@@ -635,33 +608,26 @@ fn engine_card(p: &Palette, s: &AppState) -> El {
         card = card.child(el().w_full().h(1.0).fill(p.rim_bottom));
         let backend = match (d.backend.as_deref(), d.vendor.as_deref()) {
             (Some("cuda"), Some("amd")) => "ROCm".to_string(),
-            (b, _) => b.unwrap_or("unknown").to_uppercase(),
+            (Some(b), _) => b.to_uppercase(),
+            (None, _) => t("onboarding.backend_unknown"),
         };
         let mut rows = col().gap(6.0);
-        rows = rows.child(kv(p, "Device", d.name.clone().unwrap_or_else(|| "Unknown".into())));
+        rows = rows.child(kv(
+            p,
+            &t("onboarding.device"),
+            d.name.clone().unwrap_or_else(|| t("onboarding.device_unknown")),
+        ));
         if let Some(v) = d.vram_gb {
-            rows = rows.child(kv(p, "Video memory", format!("{v:.0} GB")));
+            rows = rows.child(kv(p, &t("onboarding.video_memory"), format!("{v:.0} GB")));
         }
-        rows = rows.child(kv(p, "Backend", backend));
+        rows = rows.child(kv(p, &t("onboarding.backend"), backend));
         card = card.child(rows);
         match d.backend.as_deref() {
-            Some("cpu") => {
-                card = card.child(kit::notice(
-                    p,
-                    Tone::Warning,
-                    "No GPU found. Training on the CPU would take many hours; speaking with a quick (zero-shot) voice still works.",
-                ))
-            }
-            Some("mps") => {
-                card = card.child(kit::notice(
-                    p,
-                    Tone::Warning,
-                    "Apple GPU (MPS) is supported on a best-effort basis. Training will be noticeably slower than on an NVIDIA or AMD GPU.",
-                ))
-            }
+            Some("cpu") => card = card.child(kit::notice(p, Tone::Warning, &t("onboarding.no_gpu"))),
+            Some("mps") => card = card.child(kit::notice(p, Tone::Warning, &t("onboarding.mps"))),
             _ => {
                 if d.vram_gb.is_some_and(|v| v < 6.0) {
-                    card = card.child(kit::notice(p, Tone::Warning, "Less than 6 GB of video memory: training may run out of memory."));
+                    card = card.child(kit::notice(p, Tone::Warning, &t("onboarding.low_vram")));
                 }
             }
         }
@@ -762,7 +728,7 @@ fn scene_cpu_warning(s: &mut AppState) {
 fn scene_engine_stopped(s: &mut AppState) {
     scene_ready_gpu(s);
     s.onboarding.device = None;
-    s.shell.set_engine(ShellEngine::Stopped { code: Some(1), detail: "It could not start.".into() });
+    s.shell.set_engine(ShellEngine::Stopped { code: Some(1), detail: t("engine.no_start") });
 }
 
 pub fn scenes() -> &'static [super::Scene] {

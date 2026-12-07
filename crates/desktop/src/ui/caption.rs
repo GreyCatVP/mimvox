@@ -3,6 +3,7 @@
 
 use super::components::{glass_edge, icon_el};
 use super::theme::{Palette, motion};
+use crate::i18n::t;
 use rune::{CaptionButton, CaptionView, Color, El, Icon, Tx, col, el, row};
 
 /// The 32 pt circle plus 12 pt to the next button (or the window's edge).
@@ -34,10 +35,10 @@ glyph!(CLOSE, "window-close", r#"<path d="M4.4 4.4L11.6 11.6M11.6 4.4L4.4 11.6"/
 pub fn buttons(p: Palette, view: CaptionView, height: f32) -> El {
     let cell = |button: CaptionButton| {
         let (key, label, glyph) = match button {
-            CaptionButton::Minimize => ("win-min", "Minimize", &MINIMIZE),
-            CaptionButton::Maximize if view.maximized => ("win-max", "Restore", &RESTORE),
-            CaptionButton::Maximize => ("win-max", "Maximize", &MAXIMIZE),
-            CaptionButton::Close => ("win-close", "Close", &CLOSE),
+            CaptionButton::Minimize => ("win-min", t("caption.minimize"), &MINIMIZE),
+            CaptionButton::Maximize if view.maximized => ("win-max", t("caption.restore"), &RESTORE),
+            CaptionButton::Maximize => ("win-max", t("caption.maximize"), &MAXIMIZE),
+            CaptionButton::Close => ("win-close", t("caption.close"), &CLOSE),
         };
         let hovered = view.hovered == Some(button);
         let pressed = hovered && view.pressed;
