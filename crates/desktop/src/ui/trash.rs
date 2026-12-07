@@ -3,6 +3,7 @@ use super::playbar;
 use super::shell;
 use super::theme::{Palette, ty};
 use crate::engine::EngineMsg;
+use crate::i18n::t;
 use crate::state::AppState;
 use rune::{El, row, text};
 use serde_json::json;
@@ -26,7 +27,7 @@ fn key(kind: Kind, id: u64) -> String {
 }
 
 pub fn button(p: Palette, kind: Kind, id: u64) -> El {
-    icon_button(p, &format!("trash-{}", key(kind, id)), &icons::TRASH, "Delete this result", move |s| {
+    icon_button(p, &format!("trash-{}", key(kind, id)), &icons::TRASH, &t("trash.delete_help"), move |s| {
         s.trash.confirm = Some((kind, id))
     })
 }
@@ -48,7 +49,7 @@ pub fn confirm_row(s: &AppState, p: Palette, kind: Kind, id: u64, path: &Path, p
             .w_full()
             .h(28.0)
             .center_y()
-            .child(text("Deleting…").font(ty::CAPTION).color(p.text_dim));
+            .child(text(t("trash.deleting")).font(ty::CAPTION).color(p.text_dim));
     }
     let (path, play) = (path.to_path_buf(), play.to_path_buf());
     row()
@@ -56,9 +57,9 @@ pub fn confirm_row(s: &AppState, p: Palette, kind: Kind, id: u64, path: &Path, p
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(text("Delete this result?").font(ty::CAPTION).color(p.bad).grow(1.0).min_w(0.0).truncate())
+        .child(text(t("trash.ask")).font(ty::CAPTION).color(p.bad).grow(1.0).min_w(0.0).truncate())
         .child(
-            Button::new("Delete")
+            Button::new(t("trash.delete"))
                 .danger()
                 .small()
                 .key(format!("trash-yes-{k}"))
@@ -66,7 +67,7 @@ pub fn confirm_row(s: &AppState, p: Palette, kind: Kind, id: u64, path: &Path, p
                 .build(p),
         )
         .child(
-            Button::new("Cancel")
+            Button::new(t("trash.cancel"))
                 .ghost()
                 .small()
                 .key(format!("trash-no-{k}"))
@@ -84,7 +85,7 @@ fn delete(s: &mut AppState, kind: Kind, id: u64, path: &PathBuf, play: &PathBuf)
     }
     match shell::request(s, "outputs.delete", params) {
         Some(req) => s.trash.pending.push((req, kind, id)),
-        None => shell::toast(s, Tone::Danger, "Could not delete the result: the engine is not running."),
+        None => shell::toast(s, Tone::Danger, t("trash.no_engine")),
     }
 }
 
@@ -98,16 +99,12 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     Kind::Speak => super::speak::remove_take(s, item),
                     Kind::Redub => super::redub::remove_result(s, item),
                 },
-                Err(e) => shell::toast(
-                    s,
-                    Tone::Danger,
-                    super::errors::say_or(e, "The result could not be deleted. Try again."),
-                ),
+                Err(e) => shell::toast(s, Tone::Danger, super::errors::say_or(e, &t("trash.failed"))),
             }
         }
         EngineMsg::Exited { .. } if !s.trash.pending.is_empty() => {
             s.trash.pending.clear();
-            shell::toast(s, Tone::Danger, "Could not delete the result: the engine stopped.");
+            shell::toast(s, Tone::Danger, t("trash.engine_stopped"));
         }
         _ => {}
     }

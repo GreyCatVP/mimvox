@@ -1,27 +1,33 @@
 use crate::engine::protocol::EngineError;
+use crate::i18n::t;
 use serde_json::Value;
 
-pub const NO_MIC: &str = "The microphone could not be opened. Check that it is connected and that Mimvox may use it.";
-pub const NOT_SAVED: &str = "The recording could not be saved. Check that the disk has free space.";
+pub fn no_mic() -> String {
+    t("errors.no_mic")
+}
+
+pub fn not_saved() -> String {
+    t("errors.not_saved")
+}
 
 /// The sentence for a code when the engine's own message cannot be shown.
-pub fn for_code(code: &str) -> &'static str {
+pub fn for_code(code: &str) -> String {
     match code {
-        "busy" => "Mimvox is busy with another job. Try again when it has finished.",
-        "not_ready" => "The voice engine is not ready yet. Try again in a moment.",
-        "not_found" => "What you chose is not there any more. Choose it again.",
-        "bad_request" => "This cannot be done with what was chosen. Check it and try again.",
-        "no_memory" => "There is not enough memory for this. Close other programs and try again.",
-        "cancelled" => "It was cancelled.",
-        "paused" => "A training of this voice is paused. Resume it, or discard it to start over.",
-        "bad_response" => "The voice engine gave an answer Mimvox cannot read. Restart Mimvox and try again.",
-        _ => "Something went wrong. Try again.",
+        "busy" => t("errors.busy"),
+        "not_ready" => t("errors.not_ready"),
+        "not_found" => t("errors.not_found"),
+        "bad_request" => t("errors.bad_request"),
+        "no_memory" => t("errors.no_memory"),
+        "cancelled" => t("errors.cancelled"),
+        "paused" => t("errors.paused"),
+        "bad_response" => t("errors.bad_response"),
+        _ => t("errors.unknown"),
     }
 }
 
 /// What the screen says for an engine error.
 pub fn say(e: &EngineError) -> String {
-    say_or(e, for_code(&e.code))
+    say_or(e, &for_code(&e.code))
 }
 
 /// The engine's sentence when it is a plain one, else `fallback` (the screen's own words), except for the codes whose
@@ -46,7 +52,7 @@ fn plain(code: &str, message: &str, detail: Option<&str>, fallback: &str) -> Str
         return super::shell::sentence(message);
     }
     match code {
-        "busy" | "not_ready" | "no_memory" | "cancelled" | "paused" | "bad_response" => for_code(code).to_owned(),
+        "busy" | "not_ready" | "no_memory" | "cancelled" | "paused" | "bad_response" => for_code(code),
         _ => fallback.to_owned(),
     }
 }
@@ -157,7 +163,8 @@ mod tests {
     /// could hold), and the app's own error sentences.
     #[test]
     fn no_technical_text_reaches_the_screen() {
-        let mut shown: Vec<String> = CODES.iter().map(|c| for_code(c).to_owned()).collect();
+        let mut shown: Vec<String> = CODES.iter().map(|c| for_code(c)).collect();
+        shown.extend([no_mic(), not_saved()]);
         let messages = engine_messages(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine/src/mimvox_engine"));
         assert!(messages.len() > 300, "found only {} engine messages", messages.len());
         for (code, message) in &messages {

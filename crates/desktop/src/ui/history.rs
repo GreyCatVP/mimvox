@@ -9,6 +9,7 @@ use super::theme::Palette;
 use super::trash::Kind;
 use crate::engine::EngineMsg;
 use crate::engine::protocol::{self, OutputEntry, OutputsPage};
+use crate::i18n::{t, tf};
 use crate::state::AppState;
 use rune::El;
 use serde_json::Value;
@@ -90,7 +91,7 @@ pub fn refresh_button(s: &AppState, p: Palette, kind: Kind) -> El {
         p,
         &format!("{}-refresh", kind_str(kind)),
         &super::components::icons::REFRESH,
-        "Reload from the outputs folder (files added or removed on disk)",
+        &t("history.reload"),
         move |s| refresh(s, kind),
     );
     if loading(s, kind) { b.opacity(0.5) } else { b }
@@ -109,7 +110,7 @@ pub fn show_older(s: &mut AppState, kind: Kind) {
 
 pub fn older_button(s: &AppState, p: Palette, kind: Kind) -> El {
     let loading = s.history.get(kind).req.is_some_and(|(_, older)| older);
-    Button::new(if loading { "Loading…" } else { "Show older" })
+    Button::new(if loading { t("history.loading") } else { t("history.show_older") })
         .ghost()
         .small()
         .key(format!("{}-older", kind_str(kind)))
@@ -156,7 +157,7 @@ pub fn fetch_play(s: &mut AppState, kind: Kind, id: u64, file: &Path, play: &Pat
     }
     if !file.is_file() && !s.shell.scripted() {
         drop_result(s, kind, id);
-        shell::toast(s, Tone::Warning, "That result's file was deleted, so it was removed from the list.");
+        shell::toast(s, Tone::Warning, t("history.file_deleted"));
         return true;
     }
     if s.history.play.iter().any(|(_, k, i)| *k == kind && *i == id) {
@@ -165,7 +166,7 @@ pub fn fetch_play(s: &mut AppState, kind: Kind, id: u64, file: &Path, play: &Pat
     let (m, p) = protocol::outputs_play(file);
     match shell::request(s, m, p) {
         Some(req) => s.history.play.push((req, kind, id)),
-        None => shell::toast(s, Tone::Danger, "Could not play the result: the engine is not running."),
+        None => shell::toast(s, Tone::Danger, t("history.play_no_engine")),
     }
     true
 }
@@ -192,8 +193,8 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     match result.clone().and_then(protocol::parse_result::<OutputsPage>) {
                         Ok(page) => apply(s, kind, page, older),
                         Err(e) if older => {
-                            let text = super::errors::say_or(&e, "Try again.");
-                            shell::toast(s, Tone::Danger, format!("Older results could not be loaded. {text}"))
+                            let why = super::errors::say_or(&e, &t("history.try_again"));
+                            shell::toast(s, Tone::Danger, tf("history.older_failed", &[("why", &why)]))
                         }
                         Err(_) => {}
                     }
@@ -210,7 +211,7 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                             return;
                         };
                         if !playable_now(&path) {
-                            shell::toast(s, Tone::Danger, "The result could not be played. Try again.");
+                            shell::toast(s, Tone::Danger, t("history.play_failed_retry"));
                             return;
                         }
                         set_play(s, kind, item, path);
@@ -221,17 +222,12 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     }
                     Err(e) if e.code == "not_found" => {
                         drop_result(s, kind, item);
-                        shell::toast(
-                            s,
-                            Tone::Warning,
-                            "That result's file was deleted, so it was removed from the list.",
-                        );
+                        shell::toast(s, Tone::Warning, t("history.file_deleted"));
                     }
-                    Err(e) => shell::toast(
-                        s,
-                        Tone::Danger,
-                        format!("The result could not be played. {}", super::errors::say_or(e, "Try again.")),
-                    ),
+                    Err(e) => {
+                        let why = super::errors::say_or(e, &t("history.try_again"));
+                        shell::toast(s, Tone::Danger, tf("history.play_failed", &[("why", &why)]));
+                    }
                 }
             }
         }

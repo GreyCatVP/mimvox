@@ -1,88 +1,152 @@
 use rune::{Align, Color, El, ScrollSpec, Side, TextEdit, col, el, row, text};
 
 use crate::engine::protocol::SpeechLanguage;
+use crate::i18n::{t, tf};
 use crate::state::AppState;
 use crate::ui::components::{dropdown_chip, glass_edge, icon_el, icons};
 use crate::ui::theme::{Palette, motion, radius, ty};
 use crate::ui::voices::kit;
 
-/// The engine's list (OmniVoice languages with ~100 h of training data or more): code, English, native, common.
-const BUILTIN: &[(&str, &str, &str, bool)] = &[
-    ("en", "English", "English", true),
-    ("uk", "Ukrainian", "Українська", true),
-    ("de", "German", "Deutsch", true),
-    ("fr", "French", "Français", true),
-    ("es", "Spanish", "Español", true),
-    ("pl", "Polish", "Polski", true),
-    ("ro", "Romanian", "Română", true),
-    ("it", "Italian", "Italiano", true),
-    ("pt", "Portuguese", "Português", true),
-    ("cs", "Czech", "Čeština", true),
-    ("ru", "Russian", "Русский", true),
-    ("ar", "Arabic", "العربية", false),
-    ("as", "Assamese", "অসমীয়া", false),
-    ("ba", "Bashkir", "Башҡортса", false),
-    ("eu", "Basque", "Euskara", false),
-    ("be", "Belarusian", "Беларуская", false),
-    ("bn", "Bengali", "বাংলা", false),
-    ("bs", "Bosnian", "Bosanski", false),
-    ("bg", "Bulgarian", "Български", false),
-    ("yue", "Cantonese", "粵語", false),
-    ("ca", "Catalan", "Català", false),
-    ("zh", "Chinese", "中文", false),
-    ("hr", "Croatian", "Hrvatski", false),
-    ("da", "Danish", "Dansk", false),
-    ("nl", "Dutch", "Nederlands", false),
-    ("et", "Estonian", "Eesti", false),
-    ("fi", "Finnish", "Suomi", false),
-    ("gl", "Galician", "Galego", false),
-    ("ka", "Georgian", "ქართული", false),
-    ("el", "Greek", "Ελληνικά", false),
-    ("hi", "Hindi", "हिन्दी", false),
-    ("hu", "Hungarian", "Magyar", false),
-    ("is", "Icelandic", "Íslenska", false),
-    ("id", "Indonesian", "Bahasa Indonesia", false),
-    ("ja", "Japanese", "日本語", false),
-    ("kn", "Kannada", "ಕನ್ನಡ", false),
-    ("kk", "Kazakh", "Қазақ тілі", false),
-    ("ko", "Korean", "한국어", false),
-    ("lv", "Latvian", "Latviešu", false),
-    ("lt", "Lithuanian", "Lietuvių", false),
-    ("ml", "Malayalam", "മലയാളം", false),
-    ("mt", "Maltese", "Malti", false),
-    ("mr", "Marathi", "मराठी", false),
-    ("mn", "Mongolian", "Монгол", false),
-    ("ne", "Nepali", "नेपाली", false),
-    ("no", "Norwegian", "Norsk", false),
-    ("fa", "Persian", "فارسی", false),
-    ("pa", "Punjabi", "ਪੰਜਾਬੀ", false),
-    ("sr", "Serbian", "Српски", false),
-    ("sk", "Slovak", "Slovenčina", false),
-    ("sl", "Slovenian", "Slovenščina", false),
-    ("sw", "Swahili", "Kiswahili", false),
-    ("sv", "Swedish", "Svenska", false),
-    ("ta", "Tamil", "தமிழ்", false),
-    ("te", "Telugu", "తెలుగు", false),
-    ("th", "Thai", "ไทย", false),
-    ("tr", "Turkish", "Türkçe", false),
-    ("ur", "Urdu", "اردو", false),
-    ("uz", "Uzbek", "Oʻzbek", false),
-    ("vi", "Vietnamese", "Tiếng Việt", false),
-    ("cy", "Welsh", "Cymraeg", false),
+/// The engine's list (OmniVoice languages with ~100 h of training data or more): code, native, common.
+const BUILTIN: &[(&str, &str, bool)] = &[
+    ("en", "English", true),
+    ("uk", "Українська", true),
+    ("de", "Deutsch", true),
+    ("fr", "Français", true),
+    ("es", "Español", true),
+    ("pl", "Polski", true),
+    ("ro", "Română", true),
+    ("it", "Italiano", true),
+    ("pt", "Português", true),
+    ("cs", "Čeština", true),
+    ("ru", "Русский", true),
+    ("ar", "العربية", false),
+    ("as", "অসমীয়া", false),
+    ("ba", "Башҡортса", false),
+    ("eu", "Euskara", false),
+    ("be", "Беларуская", false),
+    ("bn", "বাংলা", false),
+    ("bs", "Bosanski", false),
+    ("bg", "Български", false),
+    ("yue", "粵語", false),
+    ("ca", "Català", false),
+    ("zh", "中文", false),
+    ("hr", "Hrvatski", false),
+    ("da", "Dansk", false),
+    ("nl", "Nederlands", false),
+    ("et", "Eesti", false),
+    ("fi", "Suomi", false),
+    ("gl", "Galego", false),
+    ("ka", "ქართული", false),
+    ("el", "Ελληνικά", false),
+    ("hi", "हिन्दी", false),
+    ("hu", "Magyar", false),
+    ("is", "Íslenska", false),
+    ("id", "Bahasa Indonesia", false),
+    ("ja", "日本語", false),
+    ("kn", "ಕನ್ನಡ", false),
+    ("kk", "Қазақ тілі", false),
+    ("ko", "한국어", false),
+    ("lv", "Latviešu", false),
+    ("lt", "Lietuvių", false),
+    ("ml", "മലയാളം", false),
+    ("mt", "Malti", false),
+    ("mr", "मराठी", false),
+    ("mn", "Монгол", false),
+    ("ne", "नेपाली", false),
+    ("no", "Norsk", false),
+    ("fa", "فارسی", false),
+    ("pa", "ਪੰਜਾਬੀ", false),
+    ("sr", "Српски", false),
+    ("sk", "Slovenčina", false),
+    ("sl", "Slovenščina", false),
+    ("sw", "Kiswahili", false),
+    ("sv", "Svenska", false),
+    ("ta", "தமிழ்", false),
+    ("te", "తెలుగు", false),
+    ("th", "ไทย", false),
+    ("tr", "Türkçe", false),
+    ("ur", "اردو", false),
+    ("uz", "Oʻzbek", false),
+    ("vi", "Tiếng Việt", false),
+    ("cy", "Cymraeg", false),
 ];
 
-/// Languages Whisper may report that the speech model does not speak.
-const EXTRA_NAMES: &[(&str, &str)] = &[
-    ("he", "Hebrew"),
-    ("ro", "Romanian"),
-    ("ms", "Malay"),
-    ("mk", "Macedonian"),
-    ("hy", "Armenian"),
-    ("az", "Azerbaijani"),
-    ("sq", "Albanian"),
-    ("af", "Afrikaans"),
-    ("tl", "Tagalog"),
-];
+/// The name in the app's language of a language the speech model speaks, or Whisper may report.
+fn known(code: &str) -> Option<String> {
+    Some(match code {
+        "en" => t("lang.name_en"),
+        "uk" => t("lang.name_uk"),
+        "de" => t("lang.name_de"),
+        "fr" => t("lang.name_fr"),
+        "es" => t("lang.name_es"),
+        "pl" => t("lang.name_pl"),
+        "ro" => t("lang.name_ro"),
+        "it" => t("lang.name_it"),
+        "pt" => t("lang.name_pt"),
+        "cs" => t("lang.name_cs"),
+        "ru" => t("lang.name_ru"),
+        "ar" => t("lang.name_ar"),
+        "as" => t("lang.name_as"),
+        "ba" => t("lang.name_ba"),
+        "eu" => t("lang.name_eu"),
+        "be" => t("lang.name_be"),
+        "bn" => t("lang.name_bn"),
+        "bs" => t("lang.name_bs"),
+        "bg" => t("lang.name_bg"),
+        "yue" => t("lang.name_yue"),
+        "ca" => t("lang.name_ca"),
+        "zh" => t("lang.name_zh"),
+        "hr" => t("lang.name_hr"),
+        "da" => t("lang.name_da"),
+        "nl" => t("lang.name_nl"),
+        "et" => t("lang.name_et"),
+        "fi" => t("lang.name_fi"),
+        "gl" => t("lang.name_gl"),
+        "ka" => t("lang.name_ka"),
+        "el" => t("lang.name_el"),
+        "hi" => t("lang.name_hi"),
+        "hu" => t("lang.name_hu"),
+        "is" => t("lang.name_is"),
+        "id" => t("lang.name_id"),
+        "ja" => t("lang.name_ja"),
+        "kn" => t("lang.name_kn"),
+        "kk" => t("lang.name_kk"),
+        "ko" => t("lang.name_ko"),
+        "lv" => t("lang.name_lv"),
+        "lt" => t("lang.name_lt"),
+        "ml" => t("lang.name_ml"),
+        "mt" => t("lang.name_mt"),
+        "mr" => t("lang.name_mr"),
+        "mn" => t("lang.name_mn"),
+        "ne" => t("lang.name_ne"),
+        "no" => t("lang.name_no"),
+        "fa" => t("lang.name_fa"),
+        "pa" => t("lang.name_pa"),
+        "sr" => t("lang.name_sr"),
+        "sk" => t("lang.name_sk"),
+        "sl" => t("lang.name_sl"),
+        "sw" => t("lang.name_sw"),
+        "sv" => t("lang.name_sv"),
+        "ta" => t("lang.name_ta"),
+        "te" => t("lang.name_te"),
+        "th" => t("lang.name_th"),
+        "tr" => t("lang.name_tr"),
+        "ur" => t("lang.name_ur"),
+        "uz" => t("lang.name_uz"),
+        "vi" => t("lang.name_vi"),
+        "cy" => t("lang.name_cy"),
+        "he" => t("lang.name_he"),
+        "ms" => t("lang.name_ms"),
+        "mk" => t("lang.name_mk"),
+        "hy" => t("lang.name_hy"),
+        "az" => t("lang.name_az"),
+        "sq" => t("lang.name_sq"),
+        "af" => t("lang.name_af"),
+        "tl" => t("lang.name_tl"),
+        _ => return None,
+    })
+}
 
 pub fn base(code: &str) -> String {
     code.trim().split(['-', '_']).next().unwrap_or("").to_ascii_lowercase()
@@ -91,9 +155,9 @@ pub fn base(code: &str) -> String {
 fn builtin() -> Vec<SpeechLanguage> {
     BUILTIN
         .iter()
-        .map(|(c, n, nat, common)| SpeechLanguage {
+        .map(|(c, nat, common)| SpeechLanguage {
             code: (*c).into(),
-            name: (*n).into(),
+            name: name(c),
             native: (*nat).into(),
             common: *common,
         })
@@ -119,19 +183,21 @@ pub fn name(code: &str) -> String {
     if b.is_empty() {
         return String::new();
     }
-    if let Some((_, n, ..)) = BUILTIN.iter().find(|(c, ..)| *c == b) {
-        return (*n).to_owned();
-    }
-    EXTRA_NAMES.iter().find(|(c, _)| *c == b).map_or_else(|| b.to_uppercase(), |(_, n)| (*n).to_owned())
+    known(&b).unwrap_or_else(|| b.to_uppercase())
 }
 
 pub fn label(code: &str) -> String {
     let b = base(code);
     match BUILTIN.iter().find(|(c, ..)| *c == b) {
-        Some((_, _, nat, _)) if drawable(nat) => (*nat).to_owned(),
-        Some((_, n, ..)) => (*n).to_owned(),
-        None => name(code),
+        Some((_, nat, _)) if drawable(nat) => (*nat).to_owned(),
+        _ => capitalized(name(code)),
     }
+}
+
+/// Names are lower case where a language writes them so inside a sentence; a list or a chip starts with a capital.
+fn capitalized(name: String) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or(name.clone(), |c| c.to_uppercase().chain(chars).collect())
 }
 
 /// Noto Sans covers only Latin, Greek, Cyrillic and Vietnamese.
@@ -139,8 +205,13 @@ fn drawable(t: &str) -> bool {
     t.chars().all(|c| (c as u32) < 0x0530 || (0x1E00..=0x1EFF).contains(&(c as u32)))
 }
 
+/// The engine names languages in English.
+fn own_name(l: &SpeechLanguage) -> String {
+    known(&l.code).unwrap_or_else(|| l.name.clone())
+}
+
 fn display(l: &SpeechLanguage) -> String {
-    if !l.native.is_empty() && drawable(&l.native) { l.native.clone() } else { l.name.clone() }
+    if !l.native.is_empty() && drawable(&l.native) { l.native.clone() } else { capitalized(own_name(l)) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,8 +305,8 @@ fn options(s: &AppState, target: Target) -> Vec<SpeechLanguage> {
             0,
             SpeechLanguage {
                 code: "auto".into(),
-                name: "Auto-detect".into(),
-                native: "Auto-detect".into(),
+                name: t("lang.auto_detect"),
+                native: t("lang.auto_detect"),
                 common: true,
             },
         ),
@@ -244,7 +315,7 @@ fn options(s: &AppState, target: Target) -> Vec<SpeechLanguage> {
             list = record_options(s);
             list.insert(
                 0,
-                SpeechLanguage { code: "auto".into(), name: "Detect".into(), native: "Detect".into(), common: true },
+                SpeechLanguage { code: "auto".into(), name: t("lang.detect"), native: t("lang.detect"), common: true },
             );
         }
         Target::Speak => {
@@ -269,23 +340,34 @@ fn options(s: &AppState, target: Target) -> Vec<SpeechLanguage> {
 
 pub fn chip(p: &Palette, key: &str, label: &str, target: Target, enabled: bool) -> El {
     let k = key.to_owned();
-    dropdown_chip(*p, key, &GLOBE, label, format!("Language: {label}"), enabled, move |s: &mut AppState| {
-        open(s, target, &k)
-    })
+    dropdown_chip(
+        *p,
+        key,
+        &GLOBE,
+        label,
+        tf("lang.chip_label", &[("lang", &label)]),
+        enabled,
+        move |s: &mut AppState| open(s, target, &k),
+    )
 }
 
 fn matches(l: &SpeechLanguage, q: &str) -> bool {
-    q.is_empty() || l.code == q || l.name.to_lowercase().contains(q) || l.native.to_lowercase().contains(q)
+    q.is_empty()
+        || l.code == q
+        || l.name.to_lowercase().contains(q)
+        || l.native.to_lowercase().contains(q)
+        || own_name(l).to_lowercase().contains(q)
 }
 
 fn row_el(p: &Palette, target: Target, l: &SpeechLanguage, on: bool) -> El {
     let code = l.code.clone();
     let main = display(l);
-    let sub = if main == l.name || l.code == "auto" { String::new() } else { l.name.clone() };
+    let own = capitalized(own_name(l));
+    let sub = if main == own || l.code == "auto" { String::new() } else { own.clone() };
     row()
         .key(format!("lang-{}", l.code))
         .role("button")
-        .label(l.name.clone())
+        .label(own)
         .checked(on)
         .w_full()
         .h(32.0)
@@ -312,37 +394,37 @@ pub fn overlay(s: &AppState, p: &Palette) -> Option<El> {
     // Room for a focused row's ring, which the scrolling list would clip.
     let mut list = col().w_full().gap(1.0).padding(3.0);
     if q.is_empty() {
-        list = list.child(text("Common").font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(4.0).pb(2.0));
+        list = list.child(text(t("lang.common")).font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(4.0).pb(2.0));
         for l in opts.iter().filter(|l| l.common) {
             list = list.child(row_el(p, target, l, l.code == cur));
         }
-        list = list.child(text("All languages").font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(10.0).pb(2.0));
+        list = list.child(text(t("lang.all")).font(ty::OVERLINE).color(p.text_faint).px(12.0).pt(10.0).pb(2.0));
         for l in opts.iter().filter(|l| !l.common) {
             list = list.child(row_el(p, target, l, l.code == cur));
         }
     } else {
         let found: Vec<&SpeechLanguage> = opts.iter().filter(|l| matches(l, &q)).collect();
         if found.is_empty() {
-            list = list.child(text("No language matches.").font(ty::CAPTION).color(p.text_faint).px(12.0).py(8.0));
+            list = list.child(text(t("lang.no_match")).font(ty::CAPTION).color(p.text_faint).px(12.0).py(8.0));
         }
         for l in found {
             list = list.child(row_el(p, target, l, l.code == cur));
         }
     }
     let title = match target {
-        Target::Speak => "Speak in",
-        Target::RedubFrom => "Spoken language",
-        Target::RedubTo => "Translate to",
-        Target::Reference => "Add a reference for",
-        Target::MediaRef => "Media reference for",
-        Target::Import | Target::Design => "Voice language",
-        Target::Record => "Reading language",
-        Target::RecordText => "Language of the text",
+        Target::Speak => t("lang.title_speak"),
+        Target::RedubFrom => t("lang.title_redub_from"),
+        Target::RedubTo => t("lang.title_redub_to"),
+        Target::Reference => t("lang.title_reference"),
+        Target::MediaRef => t("lang.title_media_reference"),
+        Target::Import | Target::Design => t("lang.title_voice"),
+        Target::Record => t("lang.title_record"),
+        Target::RecordText => t("lang.title_record_text"),
     };
     let search = kit::submit_field(
         p,
         &s.langpick.search,
-        "Search languages",
+        &t("lang.search"),
         |s: &mut AppState| &mut s.langpick.search,
         move |s: &mut AppState| {
             let q = s.langpick.search.text.trim().to_lowercase();
