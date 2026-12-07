@@ -132,10 +132,10 @@ fn choose(s: &mut AppState, field: Field) {
     }
     s.voiceimport.picking = true;
     let (title, kind, exts) = match field {
-        Field::Model => ("Choose the RVC model", "RVC model", vec!["pth".to_owned()]),
-        Field::Index => ("Choose the model's index", "Index", vec!["index".to_owned()]),
+        Field::Model => (t("dialog.voice_model_title"), t("dialog.filter_voice_model"), vec!["pth".to_owned()]),
+        Field::Index => (t("dialog.voice_index_title"), t("dialog.filter_index"), vec!["index".to_owned()]),
         Field::Reference => {
-            ("Choose a short clip of the same voice", "Audio and video", super::formats::import_extensions(s))
+            (t("dialog.voice_clip_title"), t("dialog.filter_audio_video"), super::formats::import_extensions(s))
         }
     };
     std::thread::spawn(move || {

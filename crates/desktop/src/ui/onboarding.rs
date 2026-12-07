@@ -406,7 +406,7 @@ fn pick_location(s: &mut AppState) {
     s.onboarding.picking = true;
     let start = PathBuf::from(s.onboarding.location.text.trim());
     std::thread::spawn(move || {
-        let mut dialog = rfd::FileDialog::new().set_title("Choose where to install the speech engine and models");
+        let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::t("dialog.install_location_title"));
         if let Some(dir) = Some(start).filter(|d| d.is_dir()).or_else(dirs::home_dir) {
             dialog = dialog.set_directory(dir);
         }

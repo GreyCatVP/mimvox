@@ -122,8 +122,8 @@ pub fn pick_files(s: &mut AppState) {
     let exts = super::formats::import_extensions(s);
     std::thread::spawn(move || {
         let choice = rfd::FileDialog::new()
-            .set_title("Choose recordings or videos of the same speaker")
-            .add_filter("Audio and video", &exts)
+            .set_title(t("dialog.speaker_media_title"))
+            .add_filter(t("dialog.filter_audio_video"), &exts)
             .pick_files();
         super::events::post(move |s| {
             m(s).picking = false;
