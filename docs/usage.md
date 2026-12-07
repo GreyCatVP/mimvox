@@ -778,9 +778,9 @@ The defaults are the validated settings; you do not need to change them.
 
 ### Speech marks: laugh, whisper, slow
 
-Write a mark in square brackets in the text to change how it is read. The brackets button beside Undo and Redo
-opens the list of marks and inserts one where the cursor is; the **?** button beside it is a short guide to marks,
-word stress and phonemes. The words are always English, whatever the language of the text.
+Write a mark in square brackets in the text to change how it is read. The **Marks** button at the top of the text
+box opens the list of marks and inserts one where the cursor is; **How marks work** at the top of that list is a short
+guide to marks, word stress and phonemes. The words are always English, whatever the language of the text.
 
 | Mark | What it does | Models |
 | --- | --- | --- |
@@ -790,8 +790,10 @@ word stress and phonemes. The words are always English, whatever the language of
 
 For example: `Well [laugh] that went better than I thought. [whisper] Don't tell anyone yet.`
 
-A mark the chosen model does not use is left out, and a line under the text box says so (for example *Chatterbox does
-not use [whisper]; VoxCPM2 does.*). The marks the model uses are highlighted in the text, the others are greyed out.
+When the chosen model (or the model Auto picks) does not use a group of marks, the list says so in yellow under the
+group's name and names a model that does; those marks cannot be inserted. A mark already in the text that the model
+does not use is left out, and a yellow line under the text box says so (for example *Chatterbox does not use
+[whisper]; VoxCPM2 does.*). The marks the model uses are highlighted in the text, the others are greyed out.
 Other brackets are read as before: OmniVoice's phonemes such as `[B EY1 S]` and its own tags such as `[laughter]` still
 work, and parentheses are ordinary text. Marks work the same in Book, in Edit's re-spoken lines, in the API and in
 the MCP server. There is no mark for stressing a single word: none of the models can do it.

@@ -192,6 +192,8 @@ pub fn popover(
         .gradient(p.glass_top, p.glass_bottom)
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
+        // A press on the panel's text or a disabled item stays here; it reached the scrim and closed the panel.
+        .on_press(|_: &mut AppState| {})
         .anchored_fit(anchor.to_owned(), rune::Side::Bottom, align, 6.0)
         .transition(Transition::scale(0.98))
         .child(
