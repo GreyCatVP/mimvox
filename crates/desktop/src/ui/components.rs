@@ -1033,7 +1033,7 @@ pub struct Toast {
     pub expires: f64,
 }
 
-pub fn toast_stack(p: Palette, toasts: &[Toast], bottom: f32) -> El {
+pub fn toast_stack(p: Palette, toasts: &[Toast], top: f32) -> El {
     let items = toasts.iter().map(|t| {
         let id = t.id;
         // Width estimated from the text: a centred wrapping text would otherwise shrink to its longest word.
@@ -1053,13 +1053,13 @@ pub fn toast_stack(p: Palette, toasts: &[Toast], bottom: f32) -> El {
             .shadow(8.0, 28.0, p.shadow)
             .hover(p.glass_hover)
             .on_press(move |s: &mut AppState| s.shell.dismiss_toast(id))
-            .transition(Transition::offset(0.0, 12.0).combined(Transition::opacity()))
+            .transition(Transition::offset(0.0, -12.0).combined(Transition::opacity()))
             .child(status_dot(p, t.tone, false))
             .child(text(t.text.clone()).font(ty::LABEL).color(p.text).wrap().grow(1.0).min_w(0.0))
     });
     col()
         .key("toasts")
-        .pin(Some(0.0), None, Some(0.0), Some(bottom))
+        .pin(Some(0.0), Some(top), Some(0.0), None)
         .items_center()
         .gap(10.0)
         .inert_if_empty(toasts.is_empty())

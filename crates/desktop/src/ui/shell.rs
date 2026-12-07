@@ -734,7 +734,6 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     }
     let dock =
         super::playbar::view(s, p, cx.layout_with(super::playbar::RAIL, |r| r), cx.env().scale, !overlays.is_empty());
-    let toasts_at = if dock.is_some() { super::playbar::DOCK_H + 14.0 } else { 26.0 };
     let mut root = el().key("root").w_full().h_full().fill(p.bg_top).child(background(p)).child(
         col().key("chrome").w_full().h_full().child(header(s, p, insets, fit).cache()).child(body).children(dock),
     );
@@ -752,7 +751,7 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     for overlay in overlays {
         root = root.child(overlay);
     }
-    let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, toasts_at));
+    let root = super::formats::window_drops(root, s).child(toast_stack(p, &s.shell.toasts, HEADER_HEIGHT + 14.0));
     if rounded {
         root.child(
             el().key("window-rim")

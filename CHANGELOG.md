@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* **Messages no longer cover buttons:** a message now appears under the top bar, where it used to cover Generate and
+  the other buttons at the bottom of a screen for a few seconds.
 * **Speech marks for every model:** write `[laugh]`, `[sigh]`, `[oh]`, `[ah]` or `[hmm]` for a sound, `[whisper]`,
   `[shout]`, `[sad]`, `[happy]` or `[angry]` to read the rest of the sentence in that style, and `[slow]` or `[fast]`
   for its speed. A brackets button on Speak inserts them, they are highlighted in the text, and a line says which marks the
