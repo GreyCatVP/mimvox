@@ -1605,7 +1605,7 @@
   "formats.video_missing": "Фото или файла результата больше нет.",
   "formats.exported_size": "Экспортировано: {file} ({size})",
   "formats.exported": "Экспортировано: {file}",
-  "formats.export_as_button": "Экспортировать как…",
+  "formats.export_as_button": "Экспорт…",
   "formats.already_running": "Экспорт уже идёт.",
   "formats.no_engine_subtitles": "Движок не запущен, поэтому субтитры пока нельзя сохранить.",
   "formats.already_there": "{file} уже сохранён там",
