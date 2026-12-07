@@ -545,7 +545,15 @@ pub fn dropdown_chip(
     let b = glass_edge(p, b)
         .motion(motion::UI)
         .child(icon_el(glyph, 13.0, p.accent))
-        .child(text(label.to_owned()).font(ty::LABEL).color(p.text).max_w(150.0).truncate().a11y_hidden())
+        .child(
+            text(label.to_owned())
+                .key(format!("{key}-name"))
+                .font(ty::LABEL)
+                .color(p.text)
+                .max_w(150.0)
+                .truncate()
+                .a11y_hidden(),
+        )
         .child(icon_el(&icons::CHEVRON_DOWN, 11.0, p.text_dim));
     if enabled { b.hover(p.glass_hover).focusable(true).on_press(on_press) } else { b.opacity(0.5) }
 }
@@ -915,15 +923,23 @@ pub fn segmented_fill(
             .checked(on)
             .focusable(enabled)
             .grow(1.0)
-            .min_w(0.0)
-            .h(28.0)
+            .min_h(28.0)
             .px(8.0)
+            .py(4.0)
             .center()
             .radius(14.0)
             .fill(if on { p.accent.alpha(0.22) } else { Color::TRANSPARENT })
             .border(1.0, if on { p.accent.alpha(0.5) } else { Color::TRANSPARENT })
             .motion(motion::UI)
-            .child(text(*name).font(ty::LABEL).color(if on { p.text } else { p.text_dim }).truncate().a11y_hidden());
+            .child(
+                text(*name)
+                    .font(ty::LABEL)
+                    .color(if on { p.text } else { p.text_dim })
+                    .align(Align::Center)
+                    .wrap()
+                    .shrink()
+                    .a11y_hidden(),
+            );
         if enabled {
             let pick = on_pick.clone();
             opt = opt

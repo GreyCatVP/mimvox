@@ -730,9 +730,7 @@ fn fold_row(p: Palette, key: &str, title: &str, summary: &str, open: bool, pinne
         .py(6.0)
         .radius(radius::CONTROL)
         .child(text(title.to_owned()).font(ty::LABEL).color(p.text).a11y_hidden())
-        .child(
-            text(summary.to_owned()).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).truncate().a11y_hidden(),
-        );
+        .child(text(summary.to_owned()).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).wrap().a11y_hidden());
     if pinned {
         return r;
     }
@@ -2004,7 +2002,7 @@ fn mode_card(p: Palette, key: &str, title: &str, sub: &str, on: bool, mode: Redu
         .hover(if on { p.accent.alpha(0.22) } else { p.glass_hover })
         .motion(motion::UI)
         .on_press(move |s: &mut AppState| set_mode(s, mode))
-        .child(text(title.to_owned()).font(ty::TITLE).color(if on { p.text } else { p.text_dim }).a11y_hidden())
+        .child(text(title.to_owned()).font(ty::TITLE).color(if on { p.text } else { p.text_dim }).wrap().a11y_hidden())
         .child(text(sub.to_owned()).font(ty::CAPTION).color(p.text_faint).wrap().a11y_hidden())
 }
 
@@ -2504,13 +2502,7 @@ fn transcribe_row(s: &AppState, p: Palette) -> El {
             .font(ty::CAPTION)
             .color(p.text_faint),
     };
-    row()
-        .key("transcribe-row")
-        .w_full()
-        .gap(14.0)
-        .center_y()
-        .child(go)
-        .child(el().grow(1.0).min_w(0.0).child(hint.wrap()))
+    row().key("transcribe-row").w_full().gap(14.0).center_y().child(go).child(hint.wrap().grow(1.0).min_w(0.0))
 }
 
 const SUBTITLES_FILE: &str = "redub-subtitles-file";
@@ -2726,8 +2718,8 @@ fn result_card(s: &AppState, p: Palette, r: &Redub) -> El {
             .grow(1.0)
             .min_w(0.0)
             .gap(1.0)
-            .child(text(tf("redub.ready_title", &[("name", &r.name)])).font(ty::LABEL).color(p.text).truncate())
-            .child(text(meta).font(ty::CAPTION).color(p.text_faint)),
+            .child(text(tf("redub.ready_title", &[("name", &r.name)])).font(ty::LABEL).color(p.text).wrap_anywhere())
+            .child(text(meta).font(ty::CAPTION).color(p.text_faint).wrap()),
     );
     glass_card(p)
         .key("result-card")
@@ -2811,7 +2803,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                             .child(text(fmt_time(elapsed)).font(ty::NUM).color(p.text_dim)),
                     )
                     .child(progress_bar(p, frac))
-                    .child(text(sub).font(ty::CAPTION).color(p.text_faint).truncate()),
+                    .child(text(sub).font(ty::CAPTION).color(p.text_faint).wrap()),
             )
             .child(
                 Button::new(t("redub.cancel"))
@@ -2892,7 +2884,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
         .disabled(block.is_some() || working)
         .on_press(start_primary)
         .build(p);
-    row().key("bar-idle").w_full().gap(20.0).center_y().child(el().grow(1.0).min_w(0.0).child(voice_line)).child(go)
+    row().key("bar-idle").w_full().gap(20.0).center_y().child(col().grow(1.0).min_w(0.0).child(voice_line)).child(go)
 }
 
 /// The results made in the chosen mode; a result whose mode is unknown shows in every mode.
@@ -2984,10 +2976,12 @@ fn history_row(s: &AppState, p: Palette, r: &Redub) -> El {
                         .w_full()
                         .gap(8.0)
                         .center_y()
-                        .child(text(title).font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0))
+                        .child(
+                            text(title).key("redub-name").font(ty::LABEL).color(p.text).truncate().grow(1.0).min_w(0.0),
+                        )
                         .children(r.video.is_some().then(|| badge(p, &t("redub.video_badge"), Tone::Accent))),
                 )
-                .child(text(meta).font(ty::CAPTION).color(p.text_faint).truncate()),
+                .child(text(meta).font(ty::CAPTION).color(p.text_faint).wrap()),
         )
         .child(ab_buttons(s, p, r, "h"))
         .child(if trash::confirming(s, trash::Kind::Redub, r.id) {

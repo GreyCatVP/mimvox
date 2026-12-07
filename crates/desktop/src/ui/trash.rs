@@ -57,7 +57,7 @@ pub fn confirm_row(s: &AppState, p: Palette, kind: Kind, id: u64, path: &Path, p
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(text(t("trash.ask")).font(ty::CAPTION).color(p.bad).grow(1.0).min_w(0.0).truncate())
+        .child(text(t("trash.ask")).font(ty::CAPTION).color(p.bad).grow(1.0).min_w(0.0).wrap())
         .child(
             Button::new(t("trash.delete"))
                 .danger()

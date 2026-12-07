@@ -321,7 +321,7 @@
   "speak.redo": "Ulangi ({keys})",
   "speak.clear": "Hapus teks",
   "speak.placeholder": "Ketik atau tempel apa saja dalam bahasa {lang}, lalu tekan Buat.",
-  "speak.title": "Apa yang harus saya ucapkan?",
+  "speak.title": "Apa yang saya ucapkan?",
   "speak.getting_ahead": "Menyiapkan lebih dulu · bagian {k} dari {total}",
   "speak.getting_ahead_sub": "Pemutaran dimulai saat sisanya bisa mengejar, jadi tidak pernah tersendat.",
   "speak.generating_part": "Membuat bagian {k} dari {total}",

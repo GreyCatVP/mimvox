@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+* **Every text fits the smallest window:** in all 15 languages at 1040×620, Edit's mode titles wrap to two lines
+  instead of running into the next card, Book keeps its Read and Pause buttons in view (the voices part scrolls), the
+  language menu scrolls instead of running off the window, the export menu shows all its photo controls, and texts
+  that were cut with "…" wrap instead. A test checks every screen in every language at that size.
 * **Messages no longer cover buttons:** a message now appears under the top bar, where it used to cover Generate and
   the other buttons at the bottom of a screen for a few seconds.
 * **Speak notices text in another language:** when the text looks like another language than the one chosen,

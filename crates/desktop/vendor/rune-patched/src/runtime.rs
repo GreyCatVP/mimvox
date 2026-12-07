@@ -354,7 +354,7 @@ use a11y_actions::A11yAct;
 mod a11y_tests;
 #[path = "runtime/paint_probe.rs"]
 mod paint_probe;
-pub use elements::{ElementInfo, Pick, Picked, Pose};
+pub use elements::{ElementInfo, Pick, Picked, Pose, TextFit};
 #[path = "runtime/paint/cache_layer.rs"]
 mod cache_layer;
 use cache_layer::{ActiveCache, AnotherFrame, NodeCache, RasterPass, RasterPhase, ScaleSettle};

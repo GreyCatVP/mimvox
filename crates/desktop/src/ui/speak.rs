@@ -896,7 +896,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                         .child(text(fmt_time(elapsed)).font(ty::NUM).color(p.text_dim)),
                 )
                 .child(progress_bar(p, frac))
-                .child(text(sub).font(ty::CAPTION).color(p.text_faint));
+                .child(text(sub).font(ty::CAPTION).color(p.text_faint).wrap());
             row()
                 .key("bar-active")
                 .w_full()
@@ -910,9 +910,12 @@ fn action_bar(s: &AppState, p: Palette) -> El {
             let empty = s.speak.text.text.trim().is_empty();
             let voice_line = match shell::active_voice(s) {
                 Some(v) => col()
+                    .w_full()
                     .gap(2.0)
                     .child(
                         row()
+                            .w_full()
+                            .flex_wrap()
                             .gap(8.0)
                             .center_y()
                             .child(text(tf("speak.speaking_as", &[("voice", &v.name)])).font(ty::LABEL).color(p.text))
@@ -938,7 +941,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                 None => col()
                     .gap(2.0)
                     .child(text(t("speak.no_voice")).font(ty::LABEL).color(p.text))
-                    .child(text(block.clone().unwrap_or_default()).font(ty::CAPTION).color(p.warn)),
+                    .child(text(block.clone().unwrap_or_default()).font(ty::CAPTION).color(p.warn).wrap()),
             };
             let go = Button::new(t("speak.generate"))
                 .primary()
@@ -949,7 +952,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
                 .on_press(generate)
                 .build(p);
             let mut r =
-                row().key("bar-idle").w_full().gap(20.0).center_y().child(el().grow(1.0).min_w(0.0).child(voice_line));
+                row().key("bar-idle").w_full().gap(20.0).center_y().child(col().grow(1.0).min_w(0.0).child(voice_line));
             if block.is_some()
                 && shell::active_voice(s).is_none()
                 && matches!(s.shell.engine, EngineStatus::Ready { .. })
@@ -968,7 +971,7 @@ fn action_bar(s: &AppState, p: Palette) -> El {
 
 fn hint_line(s: &AppState, p: Palette, block: Option<&str>) -> El {
     if let Some(b) = block {
-        return text(b).font(ty::CAPTION).color(p.warn);
+        return text(b).font(ty::CAPTION).color(p.warn).wrap();
     }
     if s.shell.preparing_voice() {
         return row()
@@ -1630,7 +1633,7 @@ fn take_row(s: &AppState, p: Palette, take: &Take) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .gap(1.0)
-                    .child(text(one_line(&take.text)).font(ty::LABEL).color(p.text).truncate())
+                    .child(text(one_line(&take.text)).key("take-name").font(ty::LABEL).color(p.text).truncate())
                     .child(text(meta).font(ty::CAPTION).color(p.text_faint)),
             ),
         )

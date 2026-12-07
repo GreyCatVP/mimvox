@@ -15,7 +15,7 @@ use crate::engine::protocol::{
 };
 use crate::i18n::{t, tf, tn};
 use crate::state::{AppState, Screen};
-use rune::{El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, text};
+use rune::{Align, El, GrowthSpec, ScrollSpec, TextEdit, col, el, row, text};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -2372,8 +2372,8 @@ fn file_card(p: Palette, title: &str, sub: String, right: El) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .gap(2.0)
-                    .child(text(title.to_owned()).font(ty::TITLE).color(p.text).truncate())
-                    .child(text(sub).font(ty::CAPTION).color(p.text_faint).truncate()),
+                    .child(text(title.to_owned()).key("book-file-name").font(ty::TITLE).color(p.text).truncate())
+                    .child(text(sub).font(ty::CAPTION).color(p.text_faint).wrap_anywhere()),
             )
             .child(right),
     )
@@ -2523,7 +2523,16 @@ fn draft_view(s: &AppState, p: Palette, d: &Draft) -> El {
         c = c.child(progress_block(s, p, b));
     }
     c = c.child(chapter_scroller(p, Some(select_all_row(p, d)), list));
-    c = c.child(cast_view(s, p));
+    c = c.child(
+        col()
+            .key("book-cast-scroll")
+            .w_full()
+            .shrink()
+            .min_h(0.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll_edge_fade(14.0)
+            .child(cast_view(s, p)),
+    );
     c.child(bar)
 }
 
@@ -2716,7 +2725,9 @@ fn role_row(s: &AppState, p: Palette, role: Role, can: bool) -> El {
         .center_y()
         .child(text(role.name()).font(ty::LABEL).color(p.text_dim).w(80.0))
         .child(gender_pick(s, p, role))
-        .child(row().grow(1.0).min_w(0.0).gap(10.0).center_y().child(picker).child(role_mismatch(p, role, voice)));
+        .child(
+            row().grow(1.0).min_w(0.0).gap(10.0).center_y().child(picker.shrink()).child(role_mismatch(p, role, voice)),
+        );
     if let Some(path) = role_audio(s, role) {
         let playing = take_playing(s, &path);
         let btn = el()
@@ -2934,7 +2945,7 @@ fn draft_row(s: &AppState, p: Palette, i: usize, c: &DraftChapter, last: bool) -
             commit_rename,
         ),
         None => text(c.title.clone())
-            .key(format!("book-title{i}"))
+            .key(format!("book-chapter-name{i}"))
             .font(ty::LABEL)
             .color(if c.include { p.text } else { p.text_faint })
             .truncate()
@@ -3076,7 +3087,15 @@ fn progress_block(s: &AppState, p: Palette, b: &BookSummary) -> El {
                 .justify_between()
                 .gap(10.0)
                 .child(text(label).font(ty::LABEL).color(p.text))
-                .child(text(facts.join(" · ")).font(ty::NUM).color(p.text_dim)),
+                .child(
+                    text(facts.join(" · "))
+                        .font(ty::NUM)
+                        .color(p.text_dim)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .align(Align::End)
+                        .wrap(),
+                ),
         )
         .child(progress_bar(
             p,
@@ -3383,10 +3402,17 @@ pub fn side_panel(s: &AppState, p: Palette, own_scroll: bool) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .gap(2.0)
-                    .child(text(e.title.clone()).font(ty::LABEL).color(p.text).truncate())
-                    .child(row().gap(6.0).center_y().child(status_dot(p, e.tone, e.pulse)).child(
-                        text(format!("{} · {}", e.word, e.detail)).font(ty::CAPTION).color(p.text_faint).truncate(),
-                    )),
+                    .child(text(e.title.clone()).key("book-recent-name").font(ty::LABEL).color(p.text).truncate())
+                    .child(
+                        row().w_full().gap(6.0).center_y().child(status_dot(p, e.tone, e.pulse)).child(
+                            text(format!("{} · {}", e.word, e.detail))
+                                .font(ty::CAPTION)
+                                .color(p.text_faint)
+                                .grow(1.0)
+                                .min_w(0.0)
+                                .wrap(),
+                        ),
+                    ),
             );
         if !e.pulse {
             card = card.child(small_icon(

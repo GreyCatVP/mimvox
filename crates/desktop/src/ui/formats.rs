@@ -783,7 +783,7 @@ fn video_block(s: &AppState, p: Palette, m: &Menu) -> El {
             f.subtitles
                 .then(|| text(t("formats.subtitles_timed")).font(ty::CAPTION).color(p.text_faint).wrap().pl(32.0)),
         );
-    let block = col().w_full().shrink().min_h(0.0).gap(10.0).child(subtitles);
+    let block = col().w_full().gap(10.0).child(subtitles);
     if m.video.is_some() {
         return block;
     }
@@ -1025,7 +1025,7 @@ pub fn output_overlay(s: &AppState, p: Palette) -> Option<El> {
                         .min_w(0.0)
                         .gap(1.0)
                         .child(text(*label).font(ty::LABEL).color(p.text).a11y_hidden())
-                        .child(text(blurb(ext)).font(ty::CAPTION).color(p.text_faint).truncate().a11y_hidden()),
+                        .child(text(blurb(ext)).font(ty::CAPTION).color(p.text_faint).wrap().a11y_hidden()),
                 )
                 .child(el().w(16.0).children(on.then(|| icon_el(&icons::CHECK, 14.0, p.accent)))),
         );

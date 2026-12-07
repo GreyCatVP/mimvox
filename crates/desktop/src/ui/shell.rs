@@ -9,7 +9,7 @@ use crate::engine::protocol::PausedTraining;
 use crate::engine::{EngineClient, EngineConfig, EngineMsg};
 use crate::i18n::{self, Lang, t, tf};
 use crate::state::{AppState, Screen};
-use rune::{Align, ChromeInsets, Color, Cx, El, Side, Tx, col, el, row, text};
+use rune::{Align, ChromeInsets, Color, Cx, El, ScrollSpec, Side, Tx, col, el, row, text};
 use serde_json::{Value, json};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
@@ -1277,6 +1277,7 @@ fn voice_pill(s: &AppState, p: Palette) -> El {
         .child(icon_el(&icons::USER, 14.0, if has { p.accent } else { p.text_dim }))
         .child(
             text(name)
+                .key("voice-pill-name")
                 .font(ty::LABEL)
                 .color(if has { p.text } else { p.text_dim })
                 .max_w(110.0)
@@ -1377,6 +1378,7 @@ fn language_menu(s: &AppState, p: Palette) -> El {
         .role("radiogroup")
         .label(t("language.choose"))
         .w(260.0)
+        .min_h(0.0)
         .padding(6.0)
         .gap(2.0)
         .radius(radius::PANEL + 4.0)
@@ -1384,11 +1386,21 @@ fn language_menu(s: &AppState, p: Palette) -> El {
         .gradient(p.glass_top, p.glass_bottom)
         .border_gradient(1.0, p.rim_top, p.rim_bottom)
         .shadow(18.0, 50.0, p.shadow)
-        .anchored("language-pill", Side::Bottom, Align::End, 8.0)
+        .anchored_fit("language-pill", Side::Bottom, Align::End, 8.0)
         .transition(rune::Transition::scale(0.98))
         .child(follow)
         .child(el().w_full().h(1.0).my(4.0).fill(p.rim_bottom.alpha(0.3)))
-        .children(langs);
+        .child(
+            col()
+                .key("language-list")
+                .w_full()
+                .shrink()
+                .min_h(0.0)
+                .gap(2.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .scroll_edge_fade(10.0)
+                .children(langs),
+        );
     el().key("language-menu-layer").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim).child(panel)
 }
 
@@ -1436,7 +1448,7 @@ fn voice_menu(s: &AppState, p: Palette) -> El {
                     super::voices::select(s, &id);
                     s.shell.voice_menu_open = false;
                 })
-                .child(text(v.name.clone()).font(ty::LABEL).color(p.text).grow(1.0).truncate())
+                .child(text(v.name.clone()).key("voice-name").font(ty::LABEL).color(p.text).grow(1.0).truncate())
                 .child(badge(
                     p,
                     if v.trained { &trained } else { &zero_shot },
@@ -1467,7 +1479,7 @@ fn voice_menu(s: &AppState, p: Palette) -> El {
         .build(p);
     let panel = col()
         .key("voice-menu")
-        .w(290.0)
+        .w(340.0)
         .padding(8.0)
         .gap(6.0)
         .radius(radius::PANEL + 4.0)
