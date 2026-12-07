@@ -443,6 +443,7 @@
   "speak.mark_slow": "Mais lento",
   "speak.mark_fast": "Mais rápido",
   "speak.guide": "Como escrever o texto",
+  "speak.guide_back": "Voltar",
   "speak.guide_marks": "Marcas",
   "speak.guide_marks_text": "Uma palavra em inglês entre colchetes muda a forma como o texto é lido. O botão Marcas insere uma.",
   "speak.guide_sounds": "Os sons tocam no lugar em que estão. O OmniVoice os usa.",

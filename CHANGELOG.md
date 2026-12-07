@@ -16,7 +16,7 @@
   which model does; they are highlighted in the text, and a line under it lists the marks the model leaves out. The same marks work in Book, Redub, the API and MCP
   ([#213](https://github.com/tarpetos/mimvox/issues/213)).
 * **A guide on Speak:** **How marks work** in the Marks list explains speech marks, word stress (`+` before
-  the stressed vowel) and OmniVoice phonemes, with an example of each. The word count and speech length moved to the
+  the stressed vowel) and OmniVoice phonemes, with an example of each; its arrow goes back to the list. The word count and speech length moved to the
   line under the text box and **Open text file** became an icon, so the row above the text fits in every language.
 * **The app in 15 languages (started):** a flag button in the top bar picks the language: English, Ukrainian,
   Russian, German, French, Spanish, Italian, Japanese, Simplified Chinese, Brazilian Portuguese, Korean, Hindi,

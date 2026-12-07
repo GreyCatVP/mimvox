@@ -443,6 +443,7 @@
   "speak.mark_slow": "धीमा",
   "speak.mark_fast": "तेज़",
   "speak.guide": "टेक्स्ट कैसे लिखें",
+  "speak.guide_back": "वापस",
   "speak.guide_marks": "मार्क",
   "speak.guide_marks_text": "चौकोर कोष्ठक में लिखा अंग्रेज़ी शब्द बदल देता है कि टेक्स्ट कैसे पढ़ा जाए। मार्क बटन मार्क डालता है।",
   "speak.guide_sounds": "आवाज़ें अपनी जगह पर बजती हैं। इन्हें OmniVoice इस्तेमाल करता है।",

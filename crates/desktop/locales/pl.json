@@ -450,6 +450,7 @@
   "speak.mark_slow": "Wolniej",
   "speak.mark_fast": "Szybciej",
   "speak.guide": "Jak pisać tekst",
+  "speak.guide_back": "Wstecz",
   "speak.guide_marks": "Znaczniki",
   "speak.guide_marks_text": "Angielskie słowo w nawiasach kwadratowych zmienia sposób czytania tekstu. Przycisk Znaczniki wstawia je.",
   "speak.guide_sounds": "Dźwięki odtwarzane są w swoim miejscu. Używa ich OmniVoice.",

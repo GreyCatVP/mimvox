@@ -450,6 +450,7 @@
   "speak.mark_slow": "Повільніше",
   "speak.mark_fast": "Швидше",
   "speak.guide": "Як писати текст",
+  "speak.guide_back": "Назад",
   "speak.guide_marks": "Позначки",
   "speak.guide_marks_text": "Англійське слово в квадратних дужках змінює те, як читається текст. Кнопка «Позначки» вставляє позначку.",
   "speak.guide_sounds": "Звуки лунають у своєму місці. Їх використовує OmniVoice.",

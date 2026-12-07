@@ -450,6 +450,7 @@
   "speak.mark_slow": "Медленнее",
   "speak.mark_fast": "Быстрее",
   "speak.guide": "Как писать текст",
+  "speak.guide_back": "Назад",
   "speak.guide_marks": "Метки",
   "speak.guide_marks_text": "Английское слово в квадратных скобках меняет то, как читается текст. Кнопка «Метки» вставляет метку.",
   "speak.guide_sounds": "Звуки звучат на своём месте. Их использует OmniVoice.",
