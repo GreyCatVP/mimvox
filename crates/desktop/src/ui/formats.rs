@@ -595,9 +595,9 @@ fn start_export(s: &mut AppState) {
     );
     let (ext, label) = (format.clone(), label_of(&format).to_owned());
     let title = match () {
-        _ if is_subtitles(&format) => "Save subtitles",
-        _ if video.is_some() => "Export video",
-        _ => "Export audio",
+        _ if is_subtitles(&format) => crate::i18n::t("dialog.save_subtitles"),
+        _ if video.is_some() => crate::i18n::t("dialog.export_video"),
+        _ => crate::i18n::t("dialog.export_audio"),
     };
     let dir = menu.src.parent().map(Path::to_path_buf).filter(|d| d.is_dir());
     s.formats.phase = Phase::Picking(Box::new(Job { menu, format, quality: s.formats.quality, video }));

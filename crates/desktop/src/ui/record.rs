@@ -1052,8 +1052,8 @@ pub fn import_file(s: &mut AppState) {
     let exts = super::formats::import_extensions(s);
     std::thread::spawn(move || {
         let dialog = rfd::FileDialog::new()
-            .set_title("Choose recordings for this part (several are joined into one)")
-            .add_filter("Audio and video", &exts);
+            .set_title(t("dialog.part_recordings_title"))
+            .add_filter(t("dialog.filter_audio_video"), &exts);
         let choice = dialog.pick_files().unwrap_or_default();
         events::post(move |s| {
             s.record.importing = false;
@@ -1086,8 +1086,9 @@ pub fn choose_files(s: &mut AppState) {
     s.record.files.picking = true;
     let exts = super::formats::import_extensions(s);
     std::thread::spawn(move || {
-        let dialog =
-            rfd::FileDialog::new().set_title("Choose recordings of one voice").add_filter("Audio and video", &exts);
+        let dialog = rfd::FileDialog::new()
+            .set_title(t("dialog.voice_recordings_title"))
+            .add_filter(t("dialog.filter_audio_video"), &exts);
         let choice = dialog.pick_files().unwrap_or_default();
         events::post(move |s| {
             s.record.files.picking = false;

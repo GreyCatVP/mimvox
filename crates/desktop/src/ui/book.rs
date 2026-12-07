@@ -289,8 +289,12 @@ pub fn choose_file(s: &mut AppState, book: bool) {
     let purpose = if book { Purpose::Book } else { Purpose::Auto };
     std::thread::spawn(move || {
         let choice = rfd::FileDialog::new()
-            .set_title(if book { "Choose a book" } else { "Choose a text file" })
-            .add_filter("Books and text", TEXT_EXTS)
+            .set_title(if book {
+                crate::i18n::t("dialog.book_title")
+            } else {
+                crate::i18n::t("dialog.text_file_title")
+            })
+            .add_filter(crate::i18n::t("dialog.filter_books_text"), TEXT_EXTS)
             .pick_file();
         crate::ui::events::post(move |s| {
             s.book.picking = false;
