@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=%EB%A6%B4%EB%A6%AC%EC%8A%A4&color=e8743b" alt="최신 릴리스"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="마지막으로 병합된 풀 리퀘스트의 CI"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C" alt="다운로드 수"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-ko-kr.svg" alt="Windows용 다운로드" height="48"></a>
@@ -23,6 +24,15 @@ Mimvox는 데스크톱 앱입니다. 이미 가지고 있는 녹음 파일을 �
 
 > [!WARNING]
 > **초기 버전이므로 버그가 있습니다.** 활발히 개발 중인 취미 프로젝트입니다. 기능이 작동하지 않거나, 제대로 작동하지 않거나, 버전마다 바뀔 수 있으며, 테스트해 보지 않은 시스템에서는 설치가 실패할 수 있습니다. 중요한 녹음은 따로 사본을 보관하세요. 버그 신고를 환영합니다. 이슈를 열어 주세요.
+
+## Mimvox 후원하기
+
+Mimvox는 개인 용도로 무료입니다. 광고도, 계정도, 원격 측정도 없습니다. 저는 혼자서 전업으로 개발하고 있으며, 여섯 달째 일자리를 찾고 있습니다. Mimvox가 쓸모 있다면 후원이 개발을 이어 가는 데 도움이 됩니다.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+일자리도 찾고 있습니다: Rust, Python, 음성 ML. 팀에서 채용 중이라면 [X](https://x.com/hevlichtaras)로 연락 주세요.
 
 ## 플랫폼과 하드웨어
 

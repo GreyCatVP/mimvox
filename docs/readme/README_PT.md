@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=vers%C3%A3o&color=e8743b" alt="Última versão"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI do último pull request mesclado"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=downloads" alt="Downloads"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-pt-br.svg" alt="Baixar para Windows" height="48"></a>
@@ -29,6 +30,17 @@ gravações, seus modelos de voz e a fala gerada nunca são enviados para lugar 
 > podem não funcionar, funcionar mal ou mudar de uma versão para outra, e a instalação pode falhar em sistemas em que
 > não foi testada. Guarde suas próprias cópias das gravações importantes. Relatos de bugs são bem-vindos: abra uma
 > issue.
+
+## Apoie o Mimvox
+
+O Mimvox é gratuito para uso pessoal: sem anúncios, sem conta, sem telemetria. Desenvolvo-o sozinho, em tempo integral,
+e procuro emprego há seis meses. Se o Mimvox lhe é útil, uma doação ajuda-me a continuar a trabalhar nele.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Também estou aberto a propostas de trabalho: Rust, Python e ML de fala. Se a sua equipa está a contratar, escreva-me no
+[X](https://x.com/hevlichtaras).
 
 ## Plataformas e hardware
 

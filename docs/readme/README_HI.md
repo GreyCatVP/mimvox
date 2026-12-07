@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=release&color=e8743b" alt="नवीनतम रिलीज़"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="पिछले मर्ज हुए पुल रिक्वेस्ट का CI"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=downloads" alt="डाउनलोड"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-hi-in.svg" alt="Windows के लिए डाउनलोड करें" height="48"></a>
@@ -28,6 +29,18 @@ Mimvox एक डेस्कटॉप ऐप है। आप अपनी प�
 > **शुरुआती संस्करण: बग आने की उम्मीद रखें।** यह एक हॉबी प्रोजेक्ट है, जिस पर अभी सक्रिय रूप से काम चल रहा है। हो सकता
 > है कि फ़ीचर काम न करें, ठीक से काम न करें या संस्करणों के बीच बदल जाएँ, और जिन सिस्टम पर सेटअप आज़माया नहीं गया,
 > वहाँ वह फ़ेल हो सकता है। ज़रूरी रिकॉर्डिंग की अपनी कॉपी रखें। बग रिपोर्ट का स्वागत है: एक इश्यू खोलें।
+
+## Mimvox का समर्थन करें
+
+Mimvox निजी उपयोग के लिए मुफ़्त है: कोई विज्ञापन नहीं, कोई खाता नहीं, कोई टेलीमेट्री नहीं। मैं इसे अकेले, पूरे समय बनाता
+हूँ, और छह महीने से नौकरी ढूँढ़ रहा हूँ। अगर Mimvox आपके काम आता है, तो दान से मुझे इस पर काम जारी रखने में मदद मिलती
+है।
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+मैं नौकरी के लिए भी उपलब्ध हूँ: Rust, Python और स्पीच ML। अगर आपकी टीम भर्ती कर रही है, तो मुझे
+[X](https://x.com/hevlichtaras) पर लिखें।
 
 ## प्लेटफ़ॉर्म और हार्डवेयर
 

@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=wersja&color=e8743b" alt="Najnowsze wydanie"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI ostatniego scalonego pull requesta"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=pobrania" alt="Pobrania"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-pl-pl.svg" alt="Pobierz na Windows" height="48"></a>
@@ -28,6 +29,17 @@ twoim komputerze: twoje nagrania, modele głosu i wygenerowana mowa nigdy nie s�
 > **Wczesna wersja: spodziewaj się błędów.** To hobbystyczny projekt w aktywnym rozwoju. Funkcje mogą nie działać,
 > działać źle albo zmieniać się między wersjami, a instalacja może się nie udać na systemach, na których jej nie
 > wypróbowano. Zachowuj własne kopie ważnych nagrań. Zgłoszenia błędów są mile widziane: otwórz zgłoszenie (issue).
+
+## Wesprzyj Mimvox
+
+Mimvox jest darmowy do użytku osobistego: bez reklam, bez konta, bez telemetrii. Rozwijam go sam, na pełen etat, i od
+sześciu miesięcy szukam pracy. Jeśli Mimvox ci się przydaje, darowizna pomaga mi dalej nad nim pracować.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Jestem też otwarty na ofertę pracy: Rust, Python i ML mowy. Jeśli twój zespół zatrudnia, napisz do mnie na
+[X](https://x.com/hevlichtaras).
 
 ## Platformy i sprzęt
 

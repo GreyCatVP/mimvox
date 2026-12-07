@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=Version&color=e8743b" alt="Neueste Version"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI des zuletzt gemergten Pull Requests"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=Downloads" alt="Downloads"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-de-de.svg" alt="Download für Windows" height="48"></a>
@@ -29,6 +30,18 @@ Computer: Deine Aufnahmen, deine Stimmmodelle und die erzeugte Sprache werden ni
 > ausfallen, schlecht funktionieren oder sich zwischen Versionen ändern, und die Einrichtung kann auf Systemen
 > scheitern, auf denen sie nicht ausprobiert wurde. Bewahre eigene Kopien von Aufnahmen auf, die dir wichtig sind.
 > Fehlerberichte sind willkommen: Eröffne ein Issue.
+
+## Mimvox unterstützen
+
+Mimvox ist für den privaten Gebrauch kostenlos: keine Werbung, kein Konto, keine Telemetrie. Ich entwickle es allein und
+in Vollzeit und suche seit sechs Monaten eine Stelle. Wenn Mimvox dir nützt, hilft mir eine Spende, weiter daran zu
+arbeiten.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+Ich bin auch offen für eine Stelle: Rust, Python und Sprach-ML. Wenn dein Team sucht, schreib mir auf
+[X](https://x.com/hevlichtaras).
 
 ## Plattformen und Hardware
 

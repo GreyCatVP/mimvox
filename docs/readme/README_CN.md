@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=%E7%89%88%E6%9C%AC&color=e8743b" alt="最新版本"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="最近一次合并的拉取请求的 CI"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F" alt="下载量"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-zh-cn.svg" alt="下载 Windows 版" height="48"></a>
@@ -23,6 +24,15 @@ Mimvox 是一款桌面应用。你可以拖入已有的录音，或对着麦克�
 
 > [!WARNING]
 > **早期版本：难免有 bug。** 这是一个仍在积极开发中的业余项目。功能可能无法使用、效果不佳，或在不同版本之间发生变化；在未经测试的系统上，安装也可能失败。重要的录音请自行保留副本。欢迎报告 bug：请开一个 issue。
+
+## 支持 Mimvox
+
+Mimvox 个人使用免费：没有广告，无需账户，没有遥测。我一个人全职开发它，已经找了六个月的工作。如果 Mimvox 对你有用，捐助能帮助我继续开发。
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+我也在找工作：Rust、Python 和语音 ML。如果你的团队在招人，请在 [X](https://x.com/hevlichtaras) 上联系我。
 
 ## 平台与硬件
 

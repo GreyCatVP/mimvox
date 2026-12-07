@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=release&color=e8743b" alt="Latest release"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI of the last merged pull request"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=downloads" alt="Downloads"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="docs/badges/windows-en-us.svg" alt="Download for Windows" height="48"></a>
@@ -28,6 +29,17 @@ on your computer: your recordings, your voice models and the generated speech ar
 > **Early version: expect bugs.** This is a hobby project in active development. Features may not work, may work
 > badly, or may change between versions, and setup may fail on systems it was not tried on. Keep your own copies of
 > recordings that matter. Bug reports are welcome: open an issue.
+
+## Support Mimvox
+
+Mimvox is free for personal use: no ads, no account, no telemetry. I build it alone, full time, and I have been looking
+for a job for six months. If Mimvox is useful to you, a donation helps me keep working on it.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+I am also open to work: Rust, Python and speech ML. If your team is hiring, write to me on
+[X](https://x.com/hevlichtaras).
 
 ## Platforms and hardware
 

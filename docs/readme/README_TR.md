@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=s%C3%BCr%C3%BCm&color=e8743b" alt="Son sürüm"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="Son birleştirilen pull request'in CI durumu"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=indirme" alt="İndirmeler"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-tr-tr.svg" alt="Windows için indir" height="48"></a>
@@ -28,6 +29,18 @@ modelleriniz ve üretilen konuşma hiçbir yere yüklenmez.
 > **Erken sürüm: hatalarla karşılaşabilirsiniz.** Bu, aktif olarak geliştirilen bir hobi projesidir. Özellikler
 > çalışmayabilir, kötü çalışabilir ya da sürümler arasında değişebilir; kurulum da denenmediği sistemlerde başarısız
 > olabilir. Önemli kayıtlarınızın kendi kopyalarını saklayın. Hata bildirimlerine açığız: bir issue açın.
+
+## Mimvox'u destekleyin
+
+Mimvox kişisel kullanım için ücretsizdir: reklam yok, hesap yok, telemetri yok. Onu tek başıma, tam zamanlı
+geliştiriyorum ve altı aydır iş arıyorum. Mimvox işinize yarıyorsa, bir bağış onun üzerinde çalışmaya devam etmeme
+yardım eder.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+İş tekliflerine de açığım: Rust, Python ve konuşma ML'i. Ekibiniz eleman arıyorsa bana [X](https://x.com/hevlichtaras)
+üzerinden yazın.
 
 ## Platformlar ve donanım
 

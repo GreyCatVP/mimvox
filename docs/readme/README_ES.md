@@ -6,6 +6,7 @@
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="https://img.shields.io/github/v/release/tarpetos/mimvox?label=versi%C3%B3n&color=e8743b" alt="Última versión"></a>
     <a href="https://github.com/tarpetos/mimvox/actions/workflows/merged.yml"><img src="https://img.shields.io/github/actions/workflow/status/tarpetos/mimvox/merged.yml?branch=master&label=CI" alt="CI del último pull request fusionado"></a>
     <a href="https://github.com/tarpetos/mimvox/releases"><img src="https://img.shields.io/github/downloads/tarpetos/mimvox/total?label=descargas" alt="Descargas"></a>
+    <a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/github/sponsors/tarpetos?label=sponsor&logo=githubsponsors&color=ea4aaa" alt="Sponsor"></a>
   </p>
   <p>
     <a href="https://github.com/tarpetos/mimvox/releases/latest"><img src="../../docs/badges/windows-es-es.svg" alt="Descargar para Windows" height="48"></a>
@@ -29,6 +30,17 @@ modelos de voz y el habla generada nunca se suben a ninguna parte.
 > algunas funciones no funcionen, funcionen mal o cambien de una versión a otra, y la instalación puede fallar en
 > sistemas en los que no se ha probado. Guarda tus propias copias de las grabaciones que te importen. Los informes de
 > errores son bienvenidos: abre un issue.
+
+## Apoya Mimvox
+
+Mimvox es gratis para uso personal: sin anuncios, sin cuenta, sin telemetría. Lo desarrollo solo, a tiempo completo, y
+llevo seis meses buscando trabajo. Si Mimvox te resulta útil, una donación me ayuda a seguir trabajando en él.
+
+<a href="https://github.com/sponsors/tarpetos"><img src="https://img.shields.io/badge/GitHub%20Sponsors-tarpetos-ea4aaa?logo=githubsponsors" alt="GitHub Sponsors" height="28"></a>
+<a href="https://patreon.com/tarpetos"><img src="https://img.shields.io/badge/Patreon-tarpetos-f96854?logo=patreon" alt="Patreon" height="28"></a>
+
+También estoy abierto a ofertas de trabajo: Rust, Python y ML de voz. Si tu equipo busca gente, escríbeme en
+[X](https://x.com/hevlichtaras).
 
 ## Plataformas y hardware
 
