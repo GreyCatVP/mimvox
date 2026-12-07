@@ -179,7 +179,7 @@ fn recorder_card(r: &RecordState, p: Pal) -> El {
         .min_w(0.0)
         .min_h(0.0)
         .padding(24.0)
-        .gap(14.0)
+        .gap(10.0)
         .child(header)
         .child(body)
         .child(take_banner(r, p, &take))
@@ -382,7 +382,7 @@ fn sidebar(r: &RecordState, p: Pal) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .child(txt(tf("record.part", &[("part", &(i + 1))]), 13.5, 650.0, p.text).a11y_hidden())
-                    .child(txt(part.title.clone(), 11.5, 450.0, p.text_faint).truncate().a11y_hidden()),
+                    .child(txt(part.title.clone(), 11.5, 450.0, p.text_faint).wrap().a11y_hidden()),
             )
             .child(txt(sub, 12.5, 600.0, p.text_dim).a11y_hidden());
         list = list.child(row_el);

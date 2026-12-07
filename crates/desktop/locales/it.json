@@ -1776,7 +1776,7 @@
   "playbar.unavailable": "La riproduzione audio non è disponibile.",
   "playbar.not_played": "Impossibile riprodurre l'audio.",
   "playbar.no_response": "L'uscita audio non risponde. Controlla il dispositivo audio nelle impostazioni di sistema.",
-  "playbar.speak_live": "Parla · in riproduzione mentre viene generato",
+  "playbar.speak_live": "Parla · riproduzione in diretta",
   "playbar.not_streaming": "Non c'è nulla in streaming.",
   "playbar.speak_result": "Parla · risultato",
   "playbar.pause": "Pausa",

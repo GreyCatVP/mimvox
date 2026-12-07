@@ -6,6 +6,8 @@ pub mod design;
 pub mod errors;
 pub mod events;
 pub mod ffmpeg;
+#[cfg(test)]
+mod fit_tests;
 pub mod formats;
 pub mod history;
 pub mod lang;

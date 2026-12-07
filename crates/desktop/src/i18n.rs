@@ -171,7 +171,22 @@ impl Texts {
 
 static CURRENT: RwLock<Option<Arc<Texts>>> = RwLock::new(None);
 
+#[cfg(test)]
+thread_local! {
+    static THREAD: std::cell::RefCell<Option<Arc<Texts>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `lang` for this thread's texts only, so a test can switch languages beside the others.
+#[cfg(test)]
+pub fn set_for_thread(lang: Lang) {
+    THREAD.with_borrow_mut(|t| *t = Some(Arc::new(Texts::new(lang))));
+}
+
 fn texts() -> Arc<Texts> {
+    #[cfg(test)]
+    if let Some(texts) = THREAD.with_borrow(Option::clone) {
+        return texts;
+    }
     if let Some(texts) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).clone() {
         return texts;
     }

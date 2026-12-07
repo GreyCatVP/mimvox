@@ -812,7 +812,7 @@ pub fn view(s: &AppState, p: Palette, rail: Option<[f32; 4]>, scale: f32, covere
         .w(230.0)
         .min_w(0.0)
         .gap(1.0)
-        .child(text(n.title.clone()).font(ty::LABEL).color(p.text).truncate())
+        .child(text(n.title.clone()).key("pb-name").font(ty::LABEL).color(p.text).truncate())
         .child(text(n.what.clone()).font(ty::CAPTION).color(p.text_faint).truncate());
     let total = total(n);
     let looped = s.playbar.looped;

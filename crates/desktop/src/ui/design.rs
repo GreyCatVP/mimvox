@@ -901,8 +901,8 @@ fn take_row(s: &AppState, p: &Palette, clip: &Take) -> El {
             .grow(1.0)
             .min_w(0.0)
             .gap(2.0)
-            .child(text(title(s, clip)).font(ty::LABEL).color(p.text).truncate())
-            .child(text(meta).font(ty::CAPTION).color(p.text_dim).truncate()),
+            .child(text(title(s, clip)).key("design-take-name").font(ty::LABEL).color(p.text).truncate())
+            .child(text(meta).font(ty::CAPTION).color(p.text_dim).wrap()),
     );
     if !chosen {
         r = r.child(

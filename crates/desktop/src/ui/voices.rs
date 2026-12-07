@@ -283,13 +283,13 @@ fn voice_card(s: &AppState, p: &Palette, info: &VoiceInfo) -> El {
         Some(r) => {
             let rid = id.clone();
             let _ = rid;
-            kit::submit_field(
+            row().w_full().child(kit::submit_field(
                 p,
                 &r.edit,
                 &t("voices.voice_name"),
                 |s: &mut AppState| &mut s.voices.renaming.as_mut().expect("renaming").edit,
                 commit_rename,
-            )
+            ))
         }
         None => text(info.name.clone()).font(ty::TITLE).color(p.text).truncate(),
     };

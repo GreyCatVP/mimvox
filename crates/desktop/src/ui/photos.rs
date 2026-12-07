@@ -526,11 +526,8 @@ pub fn block(p: Palette, o: Owner, f: &Photos, duration: f32, video: bool) -> Ve
         let f = (o.photos)(s);
         f.fade = !f.fade;
     });
-    controls = controls
-        .child(text(note).font(ty::CAPTION).color(p.text_faint).truncate().grow(1.0).min_w(0.0))
-        .child(text(t("photos.fade")).font(ty::LABEL).color(p.text))
-        .child(fade);
-    section = section.child(controls);
+    controls = controls.child(el().grow(1.0)).child(text(t("photos.fade")).font(ty::LABEL).color(p.text)).child(fade);
+    section = section.child(controls).child(text(note).font(ty::CAPTION).color(p.text_faint).wrap());
     out.push(section);
     out.extend(f.images(duration).err().map(|e| text(e).font(ty::CAPTION).color(p.bad).wrap()));
     out

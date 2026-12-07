@@ -221,9 +221,7 @@ fn fold_row(p: Palette, title: &str, summary: &str, open: bool, which: Section) 
         .focusable(true)
         .on_press(move |s: &mut AppState| toggle(s, which))
         .child(text(title.to_owned()).font(ty::LABEL).color(p.text).a11y_hidden())
-        .child(
-            text(summary.to_owned()).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).truncate().a11y_hidden(),
-        )
+        .child(text(summary.to_owned()).font(ty::CAPTION).color(p.text_dim).grow(1.0).min_w(0.0).wrap().a11y_hidden())
         .child(icon_el(&icons::CHEVRON_DOWN, 12.0, p.text_dim).rotate(if open { std::f32::consts::PI } else { 0.0 }))
 }
 

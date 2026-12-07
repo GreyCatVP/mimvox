@@ -2,6 +2,31 @@
 //! (`Runtime::element_at`, `contains`, `find`).
 use super::*;
 
+/// A drawn text and the room it has (`Runtime::text_fits`).
+#[derive(Clone, Debug)]
+pub struct TextFit {
+    pub path: String,
+    pub text: String,
+    /// Its laid-out box.
+    pub target: [f32; 4],
+    /// The box less its padding and border: where the text draws.
+    pub inner: [f32; 4],
+    /// The whole text's width (trailing spaces aside) and height as shaped.
+    pub ink: [f32; 2],
+    /// Cut with an ellipsis (`El::truncate` and its kin).
+    pub elided: bool,
+    /// What its ancestors' clips leave of the window.
+    pub clip: [f32; 4],
+    /// The nearest ancestor that draws a box (fill, border, material or shadow), below any scroll viewport.
+    pub boxed: Option<[f32; 4]>,
+    /// Its ancestors' boxes in common, up to the nearest scroll viewport.
+    pub room: Option<[f32; 4]>,
+    /// What the scroll viewports around it leave in view; they may hide it on purpose.
+    pub scroll_view: Option<[f32; 4]>,
+    /// An editable field, whose text scrolls inside it.
+    pub editable: bool,
+}
+
 /// What tools see of one element.
 #[derive(Clone, Debug)]
 pub struct ElementInfo {
@@ -171,6 +196,49 @@ impl<S: 'static> Runtime<S> {
                 && v.outline.is_none() && v.shape.is_none() && v.pixels.is_none() && v.effect.is_none()
                 && v.hover().a == 0.0 && v.press().a == 0.0
         }).map(|(_, n)| n.path.as_str()).collect()
+    }
+
+    /// Every drawn text with the room it has, for checks that text is never cut or spills out of
+    /// its box. Rects are `[x0, y0, x1, y1]` in points, in the window.
+    pub fn text_fits(&self) -> Vec<TextFit> {
+        let s = self.env.scale;
+        let infos = self.elements();
+        let by_path: HashMap<&str, &ElementInfo> = infos.iter().map(|e| (e.path.as_str(), e)).collect();
+        let boxed = |n: &Node| {
+            let v = &n.vis;
+            v.fill.a > 0.0 || (v.border_width() > 0.0 && v.border().a > 0.0) || n.material.is_some() || !v.shadows.is_empty()
+        };
+        self.nodes.iter().enumerate().filter_map(|(i, n)| {
+            let spec = n.text.as_ref()?;
+            let layout = n.text_layout.as_ref()?;
+            let info = by_path.get(n.path.as_str())?;
+            if info.exiting || info.opacity < 0.01 || spec.content.trim().is_empty() {
+                return None;
+            }
+            let up = || std::iter::successors(n.parent, |&p| self.nodes[p].parent);
+            if up().any(|p| by_path.get(self.nodes[p].path.as_str()).is_none_or(|e| e.opacity < 0.01)) {
+                return None;
+            }
+            let t = n.target;
+            let inner = [t[0] + n.inset[0], t[1] + n.inset[1], t[2] - n.inset[2], t[3] - n.inset[3]];
+            let clip = self.screen_clip_of_parent(n.parent).map(|c| c / s);
+            Some(TextFit {
+                path: n.path.clone(),
+                text: spec.content.clone(),
+                target: t,
+                inner,
+                ink: [layout.width() / s, layout.height() / s],
+                elided: n.elided.is_some(),
+                clip,
+                boxed: std::iter::once(i).chain(up()).take_while(|&p| self.nodes[p].scroll.is_none()).skip(1)
+                    .find(|&p| boxed(&self.nodes[p])).map(|p| self.nodes[p].target),
+                room: up().take_while(|&p| self.nodes[p].scroll.is_none()).map(|p| self.nodes[p].target)
+                    .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]),
+                scroll_view: up().filter(|&p| self.nodes[p].scroll.is_some()).map(|p| self.nodes[p].target)
+                    .reduce(|a, b| [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])]),
+                editable: n.input.is_some(),
+            })
+        }).collect()
     }
 
     /// Video elements' playback state by element path, for `--tree`.
