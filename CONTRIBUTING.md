@@ -149,3 +149,6 @@ Direct commits to `master` (maintainers only) follow the same convention.
 `type/what`, with the commit types above and a few lowercase words joined by `-`: `feat/setup-locks`,
 `fix/llama-unpack-rmtree`, `ci/fresh-setup`, `chore/release-0.9.2`. No tool prefix and no random suffix: a branch
 made with one (`claude/name-0c5889`) is renamed before its pull request is opened.
+
+Bring a branch up to date with `git rebase origin/master`, never by merging `master` into it. A check
+(`No merge commits`) refuses a pull request that has a merge commit.
