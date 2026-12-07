@@ -130,15 +130,21 @@ def test_macos_counts_only_a_kill_for_want_of_memory(monkeypatch):
     assert not memguard.ran_out(1, 1)
 
 
-def test_macos_stops_a_worker_only_while_the_system_swaps_and_mimvox_grows():
+def test_macos_stops_a_worker_only_while_the_system_reads_swap_back_and_mimvox_grows():
     gb = 2**30
-    assert memguard.pressing(2, 6 * gb, 2 * gb, 0.0, True)
-    assert memguard.pressing(2, 6 * gb, 2 * gb, 2.2, True)
-    assert memguard.pressing(4, 6 * gb, 2 * gb, 0.0, False)
-    assert not memguard.pressing(2, 6 * gb, 2 * gb, 0.0, False)
-    assert not memguard.pressing(1, 6 * gb, 2 * gb, 0.0, True)
-    assert not memguard.pressing(4, 6 * gb, 6 * gb, 0.0, True)
-    assert not memguard.pressing(4, 6 * gb, 2 * gb, memguard.MAC_GROWN_S + 1, True)
+    assert memguard.pressing(2, 6 * gb, 2 * gb, 0.0, 2 * gb, True)
+    assert memguard.pressing(2, 6 * gb, 2 * gb, 2.2, 2 * gb, True)
+    assert memguard.pressing(4, 6 * gb, 2 * gb, 0.0, 0, False)
+    assert not memguard.pressing(2, 6 * gb, 2 * gb, 0.0, 2 * gb, False)
+    assert not memguard.pressing(1, 6 * gb, 2 * gb, 0.0, 2 * gb, True)
+    assert not memguard.pressing(4, 6 * gb, 6 * gb, 0.0, 2 * gb, True)
+    assert not memguard.pressing(4, 6 * gb, 2 * gb, memguard.MAC_GROWN_S + 1, 2 * gb, True)
+
+
+def test_macos_lets_a_busy_mac_swap_out_what_nothing_uses():
+    gb = 2**30
+    assert not memguard.pressing(2, 5 * gb, gb, 0.0, gb // 10, True)
+    assert memguard.pressing(2, 5 * gb, gb, 0.0, 2 * gb, True)
 
 
 def test_macos_waits_after_a_stop_until_the_memory_is_back():
@@ -151,11 +157,11 @@ def test_macos_waits_after_a_stop_until_the_memory_is_back():
 def test_macos_stops_one_worker_and_decides_nothing_until_its_memory_is_back(monkeypatch):
     gb = 2**30
     sizes = {os.getpid(): gb // 10, 10: 46 * gb // 10, 11: gb // 10}
-    state = {"signs": 0, "now": 0.0}
+    state = {"ins": 0, "now": 0.0}
     killed = []
 
     def tick(before):
-        state["signs"] += 1
+        state["ins"] += 4 * gb
         return memguard._tick_darwin([10, 11], before)
 
     monkeypatch.setattr(memguard, "_job", {"kills": 0, "mac": True, "sizes": {10: sizes[10], 11: sizes[11]}})
@@ -163,11 +169,11 @@ def test_macos_stops_one_worker_and_decides_nothing_until_its_memory_is_back(mon
     monkeypatch.setattr(memguard, "_footprint", lambda pid: sizes.get(pid, 0))
     monkeypatch.setattr(memguard, "_pressure", lambda: 2)
     monkeypatch.setattr(memguard, "_free_level", lambda: 35)
-    monkeypatch.setattr(memguard, "_swap_signs", lambda: state["signs"])
+    monkeypatch.setattr(memguard, "_swapins", lambda: state["ins"])
     monkeypatch.setattr(memguard.time, "monotonic", lambda: state["now"])
     monkeypatch.setattr(memguard.os, "kill", lambda pid, sig: killed.append(pid))
     memguard._job["start"] = sum(sizes.values())
-    memguard._job["signs"] = 0
+    memguard._job["ins"] = memguard._job["last_ins"] = 0
 
     sizes[11] = 4 * gb
     before = tick(sum(sizes.values()) - gb)
@@ -210,9 +216,9 @@ def test_mps_out_of_memory_is_named_as_ram(monkeypatch):
 @pytest.mark.skipif(sys.platform != "darwin", reason="the macOS memory watch")
 def test_macos_stops_a_worker_that_grows_under_memory_pressure(monkeypatch):
     memguard.setup()
-    signs = itertools.count()
+    ins = itertools.count(0, 2**40)
     monkeypatch.setattr(memguard, "_pressure", lambda: 2)
-    monkeypatch.setattr(memguard, "_swap_signs", lambda: next(signs))
+    monkeypatch.setattr(memguard, "_swapins", lambda: next(ins))
     monkeypatch.delitem(memguard._job, "stop", raising=False)
 
     async def main():

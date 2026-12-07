@@ -6,7 +6,7 @@ where Chatterbox and Whisper still finished at that point); so the watcher keeps
 per cycle, and when Windows has evicted the one touched a ring ago, it is evicting memory in use, which is the computer
 starting to freeze. A Job Object caps the engine and its workers at the commit the other programs leave (under WDDM GPU
 memory is charged to commit too). macOS: while Mimvox's footprint grows and the system's memory pressure is "warning"
-with its swapper woken for want of memory, or "critical", the worker that grew most is stopped; there is no kernel
+with the system reading memory back from swap, or "critical", the worker that grew most is stopped; there is no kernel
 limit an unprivileged process could set instead.
 """
 
@@ -51,14 +51,9 @@ MAC_WATCH_S = 0.2
 MAC_SETTLE_S = 2.0
 # Measured: the swapper woke up to 2.2 s after Mimvox's footprint stopped growing (VoxCPM2 reading its weights).
 MAC_GROWN_S = 5.0
-# The swapper woke for want of memory (the other wake-ups, for fragmentation or compaction, are housekeeping), or the
-# compressor queued segments to swap out under pressure: measured 0.1-0.3 s before they went out.
-MAC_SWAP_SIGNS = (
-    b"vm.compressor.swapper.wakeups.swap_threshold_exceeded",
-    b"vm.compressor.swapper.wakeups.free_below_reserved",
-    b"vm.compressor.swapper.wakeups.thrashing_detected",
-    b"vm.compressor.compactor.swapouts_queued_pressure",
-)
+# Measured on a 24 GB Mac during a request: beside idle memory of other programs the system swapped up to 3 GB out and
+# read back at most 3.5% of Mimvox's footprint; beside a program that kept using 13 GB, 60% or more.
+MAC_READ_BACK_SHARE = 0.25
 
 _job: dict[str, object] = {"kills": 0}
 _wake = threading.Event()
@@ -677,20 +672,14 @@ def _free_level() -> int:
     return _sysctl_int(b"kern.memorystatus_level", 100)
 
 
-def _swapouts() -> int:
-    """Bytes the system has swapped out since it started (``vm_statistics64.swapouts``, in pages)."""
+def _swapins() -> int:
+    """Bytes the system has read back from swap since it started (``vm_statistics64.swapins``, in pages)."""
     ctypes, libc, _ = _darwin()
     stats = (ctypes.c_uint64 * 40)()
     count = ctypes.c_uint32(ctypes.sizeof(stats) // 4)
     if libc.host_statistics64(libc.mach_host_self(), 4, ctypes.byref(stats), ctypes.byref(count)):  # HOST_VM_INFO64
         return 0
-    return int(stats[15]) * os.sysconf("SC_PAGESIZE")  # vm_statistics64.swapouts: 64-bit slot 15
-
-
-def _swap_signs() -> int:
-    """Grows when the system swaps or is about to (MAC_SWAP_SIGNS, on macOS versions that have them), or pages went to
-    swap. Measured on a 24 GB Mac: none of them moved while the warning came from compressing alone."""
-    return _swapouts() + sum(max(0, _sysctl_int(name, 0)) for name in MAC_SWAP_SIGNS)
+    return int(stats[14]) * os.sysconf("SC_PAGESIZE")  # vm_statistics64.swapins: 64-bit slot 14
 
 
 def _mac_children() -> list[int]:
@@ -713,15 +702,20 @@ def _refresh_darwin() -> None:
     pids = _mac_children()
     _job["sizes"] = sizes = {p: _footprint(p) for p in pids}
     _job["start"] = _footprint(os.getpid()) + sum(sizes.values())
+    _job["ins"] = _swapins()
 
 
-def pressing(pressure: int, ours: int, start: int, still_s: float, swapping: bool) -> bool:
+def pressing(pressure: int, ours: int, start: int, still_s: float, read_back: int, reading: bool) -> bool:
     """The system runs short of memory because Mimvox grows: above its size when the request began and grown in the
-    last MAC_GROWN_S (``still_s`` ago), while the pressure is critical, or a warning with the system swapping or about
-    to. A warning alone only means the system compresses memory, which costs nothing that runs."""
+    last MAC_GROWN_S (``still_s`` ago), while the pressure is critical, or a warning with the system reading memory
+    back from swap (``reading``), ``read_back`` since the request began, at least MAC_READ_BACK_SHARE of Mimvox's
+    footprint. A warning alone only means the system compresses memory, and swapping out what nothing uses costs nothing
+    that runs: the Mac slows down when it reads that memory back."""
     if ours <= start or still_s > MAC_GROWN_S:
         return False
-    return pressure >= MAC_PRESSURE_CRITICAL or (pressure >= MAC_PRESSURE_WARN and swapping)
+    if pressure >= MAC_PRESSURE_CRITICAL:
+        return True
+    return pressure >= MAC_PRESSURE_WARN and reading and read_back >= MAC_READ_BACK_SHARE * ours
 
 
 def settled(pressure: int, since: float) -> bool:
@@ -764,9 +758,9 @@ def _tick_darwin(pids: list[int], before: int) -> int:
     now = time.monotonic()
     if ours > before:
         _job["grew"] = now
-    signs = _swap_signs()
-    swapping = signs > int(_job.get("signs", signs))
-    _job["signs"] = signs
+    ins = _swapins()
+    reading = ins > int(_job.get("last_ins", ins))
+    _job["last_ins"] = ins
     _stopped.intersection_update(sizes)
     if _stopped:
         return ours
@@ -775,10 +769,11 @@ def _tick_darwin(pids: list[int], before: int) -> int:
         if not settled(pressure, now - float(_job["stop"])):  # type: ignore[arg-type]
             return ours
         del _job["stop"]
-        _job["start"] = ours
+        _job["start"], _job["ins"] = ours, ins
         return ours
     start = int(_job.get("start", 0))
-    if not sizes or not pressing(pressure, ours, start, now - float(_job.get("grew", now)), swapping):
+    read_back = ins - int(_job.get("ins", ins))
+    if not sizes or not pressing(pressure, ours, start, now - float(_job.get("grew", now)), read_back, reading):
         return ours
     pid = grower(sizes, _job.get("sizes", {}))
     _job["kills"] = int(_job["kills"]) + 1
@@ -786,12 +781,12 @@ def _tick_darwin(pids: list[int], before: int) -> int:
     _stopped.add(pid)
     os.kill(pid, signal.SIGKILL)
     log.warning(
-        "stopped pid %d (%.1f GB) for want of memory: memory pressure %d%s (%d%% available) while Mimvox grew from "
-        "%.1f to %.1f GB",
+        "stopped pid %d (%.1f GB) for want of memory: memory pressure %d, %.1f GB read back from swap (%d%% available) "
+        "while Mimvox grew from %.1f to %.1f GB",
         pid,
         sizes[pid] / 2**30,
         pressure,
-        ", the system swapping" if swapping else "",
+        read_back / 2**30,
         free,
         start / 2**30,
         ours / 2**30,
@@ -805,4 +800,4 @@ def _setup_darwin() -> None:
     _job["mac"] = True
     _refresh_darwin()
     threading.Thread(target=_watch_darwin, name="memory-watch", daemon=True).start()
-    log.info("memory watch: a worker is stopped when the system swaps or is about to while Mimvox grows")
+    log.info("memory watch: a worker is stopped when the system reads memory back from swap while Mimvox grows")

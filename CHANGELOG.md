@@ -29,6 +29,12 @@
 * **Voices in 15 languages:** the Voices screen, reference clips, voices from media files and voice model import follow the language picked in the top bar.
 * **The engine's messages in 15 languages:** errors, setup steps, recording notes, reading levels and reading presets from the speech engine follow the language picked in the top bar. API and MCP clients keep English unless they ask for another language with `engine.language`.
 
+* **A busy Mac runs models instead of stopping them:** with many programs open, macOS moves their idle memory to
+  swap while a model loads, and Mimvox stopped OmniVoice for it with 30% of the RAM available, so nothing could speak.
+  A model is now stopped only when the Mac reads swapped memory back, which is when it slows down. On a 24 GB Mac with
+  Chrome, Telegram and Cursor open, OmniVoice speaks again; beside a program that keeps 13 GB busy it is still stopped
+  within a second.
+
 * **Book mode stays quick with long books:** only the chapters near the visible part of the list are built, and a read
   book's chapters are no longer hashed again on every redraw. With a 46-chapter book, a redraw of Speak takes 0.85 ms
   instead of 1.3 to 2.1 ms, and the pointer moving over it 0.35 ms a frame instead of 0.5. Development builds compile

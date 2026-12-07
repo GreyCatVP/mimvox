@@ -94,14 +94,14 @@ On macOS no kernel limit is open to an unprivileged process (jetsam limits need 
 address space a process already reserves), and the system's memory pressure events never reach the engine, so the engine
 reads the system's own signs while a worker runs: every 0.02 s while Mimvox's footprint (`phys_footprint`, GPU memory
 included) rises, else every 0.2 s. A pressure level (`kern.memorystatus_vm_pressure_level`) of "warning" alone means the
-system compresses memory, which slows nothing down; it swaps once the compressor fills. Its signs of that are the
-swapper woken for want of memory (`vm.compressor.swapper.wakeups.*`: swap threshold exceeded, free pages below the
-reserve, thrashing), segments queued to swap out under pressure (`vm.compressor.compactor.swapouts_queued_pressure`,
-measured 0.1-0.3 s before they went out) and pages swapped out (`vm_statistics64.swapouts`); none of them moved while
-the warning came from compressing alone. So while that footprint is above its size when the current request began and
-grew in the last 5 s (VoxCPM2 reading its weights made the system swap 2.2 s after its footprint stopped growing), the
-engine SIGKILLs the worker that grew most when the level is "critical", or "warning" with one of those signs since its
-last look. The kill then counts as out of memory like a kill on Linux: the idle models release their memory, then stop,
+system compresses memory, which slows nothing down. Swapping out does not either: a busy 24 GB Mac swapped 3 GB of other
+programs' idle memory out while OmniVoice loaded and read back at most 3.5% of Mimvox's footprint. The Mac slows down when
+it reads swapped memory back (`vm_statistics64.swapins`): beside a program that kept using 13 GB it read back 60% of
+Mimvox's footprint or more, about 0.5 GB/s. So while
+that footprint is above its size when the current request began and grew in the last 5 s (VoxCPM2 reading its weights
+made the system swap 2.2 s after its footprint stopped growing), the engine SIGKILLs the worker that grew most when the
+level is "critical", or "warning" with the system reading swap back since its last look and, since the request began,
+at least a quarter of Mimvox's footprint. The kill then counts as out of memory like a kill on Linux: the idle models release their memory, then stop,
 and the request runs again. After a kill nothing else is decided until the stopped worker has gone and the level is
 normal again, or for 2 s, time for the engine to release the idle models (the level stayed at "warning" 2.6 s while
 they held the memory); growth then counts from Mimvox's size at that moment.
