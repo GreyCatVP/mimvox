@@ -814,24 +814,19 @@ fn text_panel(s: &AppState, p: Palette, cx: &mut Cx<AppState>) -> El {
             s.speak.text.focused = true;
         },
     );
-    // Set apart from undo and redo: it is the destructive one.
     let clear =
         icon_button_if(p, "speak-clear", &icons::TRASH, &t("speak.clear"), !s.speak.text.text.is_empty(), |s| {
             replace_text(&mut s.speak.text, "")
-        })
-        .ml(8.0);
+        });
     let head = row()
         .key("speak-head")
         .pin(None, Some(14.5), Some(22.0), None)
-        .gap(10.0)
+        .gap(20.0)
         .center_y()
         .instant_changes()
-        .child(undo)
-        .child(redo)
-        .child(clear)
-        .child(open)
-        // Apart from the edit buttons: it inserts into the text, it does not edit it.
-        .child(super::marks::button(p).ml(14.0))
+        .child(row().gap(8.0).center_y().child(undo).child(redo))
+        .child(row().gap(8.0).center_y().child(clear).child(open))
+        .child(super::marks::button(p))
         .child(super::book::mode_switch(s, p));
     // The head is pinned over the panel's top edge: in a narrow window it stops short of the title.
     let panel_w = cx.layout_with("text-panel", |r| r[2]);
