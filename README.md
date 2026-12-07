@@ -31,7 +31,7 @@ on your computer: your recordings, your voice models and the generated speech ar
 
 ## Platforms and hardware
 
-Where Mimvox runs, and what it computes on. Speech, training and Redub all run on the GPU when there is a supported
+Where Mimvox runs, and what it computes on. Speech, training and Edit all run on the GPU when there is a supported
 one; without one they run on the processor, which works but is several times slower (training a voice takes many hours).
 
 | System | NVIDIA GPU | AMD GPU | Apple GPU | Intel GPU | Processor only (Intel or AMD) |
@@ -60,7 +60,7 @@ PyTorch, so everything would run on the processor, and nobody has tried them.
   | VoxCPM2 | 6.1 GB | 10.9 GB while it loads, also with a card |
   | Chatterbox | 3.2 GB | 5.1 GB |
   | HolosTTS (Ukrainian) | 1.2 GB (1.9 GB on a GTX 1650) | 2.1 GB |
-  | Whisper (Redub, voice checks) | 2.4 GB (4.8 GB with translation) | 2.2 GB; 5.1 GB on the processor |
+  | Whisper (Edit, voice checks) | 2.4 GB (4.8 GB with translation) | 2.2 GB; 5.1 GB on the processor |
   | Music removal | 1.2 GB | 1.4 GB |
   | Voice training | 5.8 GB (smaller batches when the card has less) | 2.6 GB |
   | Voice matching (RVC) | 1.9 GB | 2.1 GB |
@@ -86,7 +86,7 @@ PyTorch, so everything would run on the processor, and nobody has tried them.
   speech, say that it is synthetic where the law or common decency expects it.
 - **Non-commercial use only.** The OmniVoice model weights the app speaks with are licensed
   [CC BY-NC 4.0](THIRD_PARTY_NOTICES.md#omnivoice-code-apache-20-model-weights-cc-by-nc-40) (because of their training
-  data), and so are the NLLB-200 translation models used by Redub. This project is therefore for personal,
+  data), and so are the NLLB-200 translation models used by Edit. This project is therefore for personal,
   non-commercial use.
 - **Follow your local law.** Rules on biometric data, voice rights, deepfakes and synthetic media differ by country and
   state. You alone decide how you use the app and you are responsible for complying with them.
@@ -117,16 +117,16 @@ recordings joined with short pauses).
 
 | Feature | Description |
 | --- | --- |
-| **A voice from recordings you already have** | Drop audio or video of one person on **Record** (a voice memo, a podcast, a video): no reading and no preset. The app asks whose voice it is (a new voice, or more recordings of the selected one), cleans and joins the files, and the voice speaks at once; with three minutes or more it can also be trained. |
+| **A voice from recordings you already have** | Drop audio or video of one person on **Voice** > **Record** (a voice memo, a podcast, a video): no reading and no preset. The app asks whose voice it is (a new voice, or more recordings of the selected one), cleans and joins the files, and the voice speaks at once; with three minutes or more it can also be trained. |
 | **Guided recording presets** | Or read the text on screen: **Quick** (about 1 minute, usable at once with no training), **Standard** (about 6-7 minutes, trains a timbre model, the validated setup) or **Pro** (about 15-20 minutes, best similarity), with reading texts written for each of the 67 languages the speech models speak. One part at a time, with big text, one key to start and stop, automatic saving and automatic advance. |
 | **Your own text** | Prefer to read something else? Paste your text and the app analyses it: word count, estimated reading time, **phoneme coverage** (which sounds of the language your text covers and which are missing), and a verdict (too short, zero-shot, trainable, great). It then splits the text into parts of about 60-90 seconds. |
 | **Recording quality checks** | Every take is checked right away: duration, peak level, clipping, loudness, noise floor, signal-to-noise ratio and silence. You get a plain verdict (ok, warn, bad) with advice such as "Too quiet: speak closer to the mic", so you re-record before training, not after. |
-| **One-click training** | Press **Train**. The app prepares the dataset, extracts features, trains the timbre model, builds its index, shows progress and an estimated time, and can be cancelled. The number of epochs is chosen from the length of your recording. |
+| **One-click training** | Press **Start training** on **Voice** > **Train**. The app prepares the dataset, extracts features, trains the timbre model, builds its index, shows progress and an estimated time, and can be cancelled. The number of epochs is chosen from the length of your recording. |
 | **Fast streaming generation** | Type text in English, Ukrainian or another supported language and press **Speak**. Long text is split into segments and each segment plays as soon as it is ready, while the rest is still being generated. The models stay loaded while you work, so the second phrase is much faster than the first. |
 | **Light when idle, safe when full** | The models load when they are needed and leave memory after 10 idle minutes: an idle Mimvox keeps about 0.3 GB of RAM and nothing on the graphics card. Each model process is fenced to the memory that is free, so a generation that does not fit stops with a plain message; it cannot run the computer out of memory. |
 | **Audiobooks** | Open a book (EPUB, DOCX, ODT, FB2, PDF with text, TXT in any encoding, Markdown, HTML, RTF, subtitles) and **Book** mode reads it in your voice, one file per chapter (WAV, MP3, ...; optionally one M4B with chapter marks). Chapters are found from the book's structure and can be ticked, renamed, split or joined. Whole sentences, pauses that follow the punctuation, every chapter levelled to the same loudness. Pause and resume at any time, even after closing the app; progress shows the chapter, the time left and the speed. Short text files open straight in Speak. **One, two or three voices:** a local language model (Gemma 4, optional) finds who says each line, and the narrator, the men and the women read in their own voices, yours or generated for the book. |
-| **Native English accent** | A voice recorded in Ukrainian (or any other language) would speak English with your accent. **Native (American)**, the default when the reference clip is not English, has a native US speaker from the public CMU ARCTIC corpus say the text, then gives it your timbre: with no training at all, from your reference clip (Seed-VC zero-shot voice conversion, installed by setup), or, once the voice is trained, with your own voice model at your pitch, which is closer to you. Also in Redub's Translate & dub and Re-speak into English. |
-| **Redub a video, music kept** | Drop a video and Redub translates and dubs it (or re-speaks it, or converts the voice) in your voice, then writes a copy of the video with the new voice: the original music and sound effects are separated from the old voice and kept under yours, at the original balance, and the picture is copied without re-encoding. Or save the audio only. |
+| **Native English accent** | A voice recorded in Ukrainian (or any other language) would speak English with your accent. **Native (American)**, the default when the reference clip is not English, has a native US speaker from the public CMU ARCTIC corpus say the text, then gives it your timbre: with no training at all, from your reference clip (Seed-VC zero-shot voice conversion, installed by setup), or, once the voice is trained, with your own voice model at your pitch, which is closer to you. Also in Edit's Translate & dub and Re-speak into English. |
+| **Redub a video, music kept** | Drop a video on **Edit** and it translates and dubs it (or re-speaks it, or converts the voice) in your voice, then writes a copy of the video with the new voice: the original music and sound effects are separated from the old voice and kept under yours, at the original balance, and the picture is copied without re-encoding. Or save the audio only. |
 | **History and export** | Every result is saved as one file in the format you pick (WAV by default, or MP3, FLAC, OGG, Opus, M4A, AIFF). Play it again, or export it to another format. |
 | **Several voices** | Keep more than one voice (for example "Studio" and "Casual"), rename or delete them, and see how much data each one has. |
 | **Import an RVC model** | Already have an RVC or Applio model (`.pth`, optional `.index`) of your own voice, or of someone who agreed? **Import voice model…** turns it and a short clean clip into a trained voice, with no training. |
@@ -182,7 +182,7 @@ More: [docs/architecture.md](docs/architecture.md).
 | **AMD GPU** | **Linux only, new and less tested.** A Radeon card that the ROCm builds of PyTorch support (RDNA2 or newer is the safe choice), with 8 GB of VRAM or more. Setup finds it and installs the ROCm builds of PyTorch; a separate ROCm install is not needed. Your user needs access to `/dev/kfd` (the `render` and `video` groups). Tested on an RX 9070 XT. Windows with an AMD GPU uses the CPU. |
 | **macOS** | Apple Silicon through MPS, validated on a MacBook Pro with M5 Pro. Intel Macs are not supported. |
 | **Processor only** | Works, slowly: a short sentence takes about 1-4 minutes. about 12 GB of RAM for OmniVoice and 16 GB for VoxCPM2 (a guide, see the table); with 8 GB Chatterbox speaks (see [Platforms and hardware](#platforms-and-hardware)). |
-| **Disk space** | About **30 GB** for the runtime (speech engine ~9.3 GB with Whisper, OmniVoice ~3.3 GB, Applio/RVC ~12 GB: two Python environments with their own PyTorch, plus Whisper and the translation model for Redub ~4.5 GB, the music-removal model ~0.3 GB and the zero-shot voice converter for the native accent of untrained voices ~2 GB, `--no-zero-shot-vc` leaves it out), plus ~0.1 GB per voice. With an NVIDIA or AMD GPU setup also adds the better translation model for Redub (NLLB-200 1.3B, a 5.5 GB download kept as 2.7 GB; `--better-translation no` leaves it out), about **33 GB** in all. The voice-cloning models are OmniVoice, VoxCPM2 (6 GB) and Chatterbox (4.3 GB); at least one is installed, the other two are optional. Setup asks where to install (default: the local app data folder), shows the free space and refuses below 34 GB (40 GB with the better translation model, which needs room for the download while it is converted) unless `--force`; `setup --move-to <dir>` moves an existing install. An older install's `runtime/index-tts` (IndexTTS, ~19 GB) is no longer used: setup offers to delete it (`--remove-indextts`). |
+| **Disk space** | About **30 GB** for the runtime (speech engine ~9.3 GB with Whisper, OmniVoice ~3.3 GB, Applio/RVC ~12 GB: two Python environments with their own PyTorch, plus Whisper and the translation model for Edit ~4.5 GB, the music-removal model ~0.3 GB and the zero-shot voice converter for the native accent of untrained voices ~2 GB, `--no-zero-shot-vc` leaves it out), plus ~0.1 GB per voice. With an NVIDIA or AMD GPU setup also adds the better translation model for Edit (NLLB-200 1.3B, a 5.5 GB download kept as 2.7 GB; `--better-translation no` leaves it out), about **33 GB** in all. The voice-cloning models are OmniVoice, VoxCPM2 (6 GB) and Chatterbox (4.3 GB); at least one is installed, the other two are optional. Setup asks where to install (default: the local app data folder), shows the free space and refuses below 34 GB (40 GB with the better translation model, which needs room for the download while it is converted) unless `--force`; `setup --move-to <dir>` moves an existing install. An older install's `runtime/index-tts` (IndexTTS, ~19 GB) is no longer used: setup offers to delete it (`--remove-indextts`). |
 | **Microphone** | Any decent microphone; a headset or a desk microphone 15-20 cm from your mouth works. See the [recording guide](docs/recording-guide.md). |
 | **Network** | Needed once, during setup, to download the toolchains, the runtime and the models (several GB from Hugging Face). |
 | **Language** | Speech in English, Ukrainian and about 60 more languages (the language of the text is a setting). You can record in English; for the most natural accent in another language, a short reference clip in that language helps. |
@@ -198,8 +198,8 @@ More: [docs/architecture.md](docs/architecture.md).
    by itself, with a progress list in its window: about 13 GB for speech with one voice-cloning model, about 33 GB
    with voice training, translation, native accent and music removal too. A part left out installs later in one click,
    on the screen that needs it.
-3. Drop recordings you already have on **Record**, or choose a preset (or paste your own text) and read it. Start
-   typing; press **Train** for a closer copy of the voice.
+3. Drop recordings you already have on **Voice** > **Record**, or choose a preset (or paste your own text) and read
+   it. Start typing; **Voice** > **Train** makes a closer copy of the voice.
 
 The [usage guide](docs/usage.md#1-install-and-first-start) covers the details (the first-run warnings of unsigned
 installers, the install location, updates).
@@ -223,7 +223,7 @@ again at any time; it skips what is already done.
 
 The [usage guide](docs/usage.md) walks through the whole app step by step: setup and the data folder, recording
 (presets, your own text, microphone, importing files), voices and reference clips, training with pause and resume,
-speaking in other languages, Redub (translate and dub a video, convert, re-speak), tips for quality and
+speaking in other languages, Edit (translate and dub a video, convert, re-speak), tips for quality and
 troubleshooting.
 
 ## Local API and MCP
@@ -232,7 +232,7 @@ Other programs and AI assistants can use Mimvox too, on this computer or your lo
 turn them on, and everything still runs on your computer.
 
 - **Local HTTP API:** an OpenAI-compatible speech endpoint (`POST /v1/audio/speech`), every engine method over
-  `POST /rpc` (voices, speech, audiobooks, Redub, training), live progress over `GET /events` (Server-Sent Events),
+  `POST /rpc` (voices, speech, audiobooks, Edit, training), live progress over `GET /events` (Server-Sent Events),
   and file upload and download over `/files`.
 - **MCP server:** `mimvox-mcp` lets Claude Desktop, Claude Code and other Model Context Protocol clients list your
   voices, speak text and get the audio back, read a document as an audiobook, pause and resume it, follow long jobs,
@@ -327,7 +327,7 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 
 <!-- The screenshots are produced from the real app by the UI build; see docs/screenshots/. -->
 
-| Record | Train |
+| Voice > Record | Voice > Train |
 | --- | --- |
 | ![Recording a part of the Standard preset](docs/screenshots/record.png) | ![Training progress](docs/screenshots/train.png) |
 
@@ -339,7 +339,7 @@ Where your data lives (voices, datasets, trained models, generated audio) is des
 | --- | --- |
 | ![Reading a book into an audiobook, chapter by chapter](docs/screenshots/book.png) | ![A voice for the narrator, the men and the women, the speakers found by a local model](docs/screenshots/book-voices.png) |
 
-| Redub | Subtitle video |
+| Edit | Subtitle video |
 | --- | --- |
 | ![A video dubbed into English in your voice](docs/screenshots/redub.png) | ![Subtitles over your photos, each starting at its own time](docs/screenshots/redub-subtitles.png) |
 

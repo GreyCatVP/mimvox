@@ -16,7 +16,7 @@ see [architecture.md](architecture.md) and [performance.md](performance.md); for
 4. [Voices](#4-voices)
 5. [Train](#5-train)
 6. [Speak](#6-speak)
-7. [Redub](#7-redub)
+7. [Edit](#7-edit)
 8. [Tips for quality](#8-tips-for-quality)
 9. [Troubleshooting](#9-troubleshooting)
 10. [Your data folder](#10-your-data-folder)
@@ -75,25 +75,25 @@ the app itself on the first start, in its window; there is no script to run and 
 1. **Engine and device** says *Runtime missing*.
 2. **What to install.** Choose the parts you want; everything is ticked at first, **Only what is required** keeps
    the speech engine and one voice-cloning model, **Everything** ticks all again. At least one of the three
-   voice-cloning models stays ticked; the languages Speak, Book and Redub offer are the ones the installed models speak:
+   voice-cloning models stays ticked; the languages Speak, Book and Edit offer are the ones the installed models speak:
 
    | Part | Size (about) | Gives you |
    | --- | --- | --- |
-   | **Speech engine** (always) | 9.3 GB | the engine and Whisper, which the voice models and Redub use |
+   | **Speech engine** (always) | 9.3 GB | the engine and Whisper, which the voice models and Edit use |
    | OmniVoice | 3.3 GB | Voice cloning in about 60 languages, the fastest |
    | VoxCPM2 | 6.0 GB | Voice cloning in 30 languages, closest to your voice in other languages |
    | Chatterbox | 4.3 GB | Voice cloning in 23 languages, very close to your voice in English |
-   | Voice training | 12 GB | Train; voice match for trained voices; Redub's Convert voice (Applio/RVC) |
-   | Translation | 2.5 GB | Redub's Translate & dub (NLLB-200 600M) |
+   | Voice training | 12 GB | Voice > Train; voice match for trained voices; Edit's Convert voice (Applio/RVC) |
+   | Translation | 2.5 GB | Edit's Translate & dub (NLLB-200 600M) |
    | Better translation | 2.7 GB | fewer mistranslations (NLLB-200 1.3B); installed only with an NVIDIA or AMD GPU |
    | Native accent | 2 GB | English with a native accent for voices that are not trained (Seed-VC) |
-   | Music removal | 0.3 GB | Redub keeps a video's background music; clean references from videos (Hybrid Demucs) |
-   | Ukrainian speech | 1.5 GB | Ukrainian with exact word stress in Speak, Book and Redub (HolosTTS) |
+   | Music removal | 0.3 GB | Edit keeps a video's background music; clean references from videos (Hybrid Demucs) |
+   | Ukrainian speech | 1.5 GB | Ukrainian with exact word stress in Speak, Book and Edit (HolosTTS) |
 
-   A part left out can be added later in one click: Train shows **Install** when voice training is missing, Redub
-   under **Mode** for Translate & dub and Convert voice, and the same small **Install** appears next to Native accent,
-   Voice match, "Keep background music", "Remove background music" and, on Speak with Ukrainian, "Exact Ukrainian
-   stress". It installs in the background with its
+   A part left out can be added later in one click: Voice > Train shows **Install** when voice training is missing,
+   Edit under **Mode** for Translate & dub and Convert voice, and the same small **Install** appears next to Native
+   accent, Voice match, "Keep background music", "Remove background music" and, on Speak with Ukrainian, "Exact
+   Ukrainian stress". It installs in the background with its
    progress on that screen, and the engine restarts by itself when it is done.
 
    **Modules:** open **Settings** (the status button at the top right, *Ready*) > **Modules** to see every optional
@@ -203,7 +203,9 @@ updates** asks for the newest version at once, even one you skipped. **Release p
 
 - **Version pill** next to **Mimvox**: opens the [Updates](#updates) window. Its rim glows in and out while a newer
   version is waiting.
-- **Tabs** in the middle of the header: **Record**, **Train**, **Speak**, **Redub**.
+- **Tabs** in the middle of the header: **Voice**, **Speak**, **Edit**, **Design**. Voice holds Record and Train: the
+  **1 Record | 2 Train** switch at its top picks one. While a voice trains, the Voice tab shows the progress (for
+  example *Paused 115/300*).
 - **Status button** on the right, with a sliders icon: the engine's state, *Ready*, *Loading models…*, *Training ·
   speech paused*, *Models missing* or *Engine stopped*; hover it for the device and the models.
   In a narrow window only its dot and icon stay. Press it to open **Settings**: the app's settings, in folded
@@ -212,13 +214,13 @@ updates** asks for the newest version at once, even one you skipped. **Release p
   same engine state is at the top of Settings, with **Retry** when the engine has stopped. Settings opens on the
   section you left open, or on **Modules** when models are missing or a module the current screen needs is turned off.
 - **Voice pill** at the far right: the active voice. Open it to switch voices, see whether each one is *Trained* or
-  *Zero-shot*, and reach **Manage voices** (the Voices screen) or **New voice** (the Record start page, set to make a
-  new voice).
-- **Dropping files** anywhere on the window works on every screen. Recordings dropped on Record's start page, on Speak
-  or on Train are somebody's voice: a dialog asks whether they are **a new voice** or **more recordings of the active
-  one** (see [Use recordings you already have](#use-recordings-you-already-have)). While a reading is open on Record
-  they become the current part's take, on Voices they build a reference from media for the active voice, and on Redub
-  a single file is the file to redub.
+  *Zero-shot*, and reach **Manage voices** (the Voices screen) or **New voice** (the start page of Voice > Record,
+  set to make a new voice).
+- **Dropping files** anywhere on the window works on every screen. Recordings dropped on the start page of Voice >
+  Record, on Speak or on Voice > Train are somebody's voice: a dialog asks whether they are **a new voice** or **more
+  recordings of the active one** (see [Use recordings you already have](#use-recordings-you-already-have)). While a
+  reading is open on Voice > Record they become the current part's take, on Voices they build a reference from media
+  for the active voice, and on Edit a single file is the file to redub.
 - **The window** opens where and as large as you closed it, and on the tab you closed it on; the first time it opens
   in the middle of the main display, not maximized, on Speak. Closed maximized, it opens maximized on the same
   display.
@@ -226,31 +228,31 @@ updates** asks for the newest version at once, even one you skipped. **Release p
 
 ### The player bar
 
-Everything the app plays goes through one player: a result on Speak or Redub, Speak's live playback, Redub's
-**Original** and **Result**, a reference clip or a candidate in Voices, a recorded take on Record. Only one thing plays
-at a time; starting another stops the first. While something is loaded, a compact glass bar is docked along the bottom
-of the window. It takes its own strip (the screen above it gets a little shorter), so it never covers a screen's
-buttons, and messages pop up just above it.
+Everything the app plays goes through one player: a result on Speak or Edit, Speak's live playback, Edit's
+**Original** and **Result**, a reference clip or a candidate in Voices, a recorded take on Voice > Record. Only one
+thing plays at a time; starting another stops the first. While something is loaded, a compact glass bar is docked along
+the bottom of the window. It takes its own strip (the screen above it gets a little shorter), so it never covers a
+screen's buttons, and messages pop up just above it.
 
 ![The player bar under Speak](screenshots/usage-player.png)
 
 - **Play / Pause**, also with **Space** anywhere in the window (except while typing in a text field, which keeps its
-  spaces, and on Record, where Space records). The **×** at the right end ends playback and hides the bar.
-- **Video** (only for the sound of a video: Redub's original video or a video result): its picture shows in a small
+  spaces, and on Voice > Record, where Space records). The **×** at the right end ends playback and hides the bar.
+- **Video** (only for the sound of a video: Edit's original video or a video result): its picture shows in a small
   window above the bar's right end, in step with the sound, also after a seek or a speed change. Drag the window
   anywhere; its expand button spreads it over everything between the window's top bar and the player (the shrink
   button brings it back). The video button (or the **×** on the picture) hides it, and the sound plays on; press the
   button again to show it.
 - The **title** of what plays (the start of the text, the file name, the clip) and where it comes from
-  (*Speak · result*, *Redub · original*, *Voices · My voice*, *Record*).
+  (*Speak · result*, *Edit · original*, *Voices · My voice*, *Record*).
 - The **time** played and the total, with a **seek bar**: click or drag anywhere on it to jump. With the seek bar
   focused, the Left and Right arrow keys jump 5 seconds.
 - **Loop** (the two arrows): when on, the track starts again from the beginning when it ends.
 - **Speed**: 0.5×, 0.75×, 1×, 1.25×, 1.5× or 2×. The pitch stays the same, so the voice sounds like itself, only
   slower or faster (the app time-stretches the sound while it plays; switching speed takes effect at once, without
   restarting). Loop and speed stay as you set them for the next things you play, until the app is closed.
-- **Space** plays and pauses while the bar has the keyboard focus (after you clicked one of its buttons). On the Record
-  screen Space always starts and stops the recording.
+- **Space** plays and pauses while the bar has the keyboard focus (after you clicked one of its buttons). On the Voice >
+  Record screen Space always starts and stops the recording.
 
 The play buttons on the screens follow the bar: a result's button shows a pause sign while it plays, pressing it pauses
 (the bar stays, with its position), and pressing it again continues. When a track has played to its end the bar
@@ -398,14 +400,14 @@ The tools:
 | Tool | What it does |
 | --- | --- |
 | `list_voices`, `speak` | your voices; text in a voice, saved in your results and handed back to the assistant as audio |
-| `create_voice` | a new voice from recordings you already have (audio or video files), as Record makes it, or from a voice bundle |
+| `create_voice` | a new voice from recordings you already have (audio or video files), as Voice > Record makes it, or from a voice bundle |
 | `voice_recordings` | a voice's recordings: list them, add more files, remove one |
 | `manage_voice` | rename a voice, delete it, or export it as a voice bundle |
 | `train_voice` | train a voice (start, pause, resume, cancel, status) for a closer likeness |
 | `design_voice`, `list_design_takes`, `keep_design_take`, `delete_design_take` | a new voice from a description, as the Design tab makes it |
 | `import_text`, `find_speakers`, `start_book`, `book_status`, `pause_book`, `resume_book` | a document read as an audiobook, in one voice or with the men and women in their own voices |
 | `transcribe` | the speech of a file as timed lines, optionally translated |
-| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Redub's Re-speak, Convert voice, Translate & dub (the video as the result) and Subtitle video (photos over the sound, optionally fading), each in one call |
+| `respeak`, `convert_voice`, `dub_video`, `subtitle_video` | Edit's Re-speak, Convert voice, Translate & dub (the video as the result) and Subtitle video (photos over the sound, optionally fading), each in one call |
 | `export_subtitles` | timed lines (given, or a file transcribed first) saved as an SRT, WebVTT or SBV subtitle file, to upload to YouTube or open in a player |
 | `export_video` | a video of a result, or of book chapters joined into one episode with a picture and subtitles per chapter; it answers where each chapter starts, for chapter marks |
 | `list_results`, `export_audio`, `delete_result` | your saved results: list them, save one in another format, delete one |
@@ -481,7 +483,7 @@ app keeps it as it is and makes a new voice named, for example, "My voice (Ukrai
 
 **Example: a Standard voice in English.**
 
-1. Open **Record**, set **Reading language** to English and press the **Standard** card.
+1. Open **Voice** > **Record**, set **Reading language** to English and press the **Standard** card.
 2. Part 1 of 5 appears in large text. Press **Space** (or the red button) and read it aloud at your normal pace.
 3. Press **Space** again when you finish. The take is checked, saved, and the next part opens by itself.
 4. Repeat for all five parts. Then press **Ready to train**.
@@ -578,10 +580,10 @@ right of the screen (and in the voice menu) reads the voices folder again: a voi
 ### Create, rename, delete and switch voices
 
 - **Create:** type a name under **New voice** (for example "My voice") and press **Create voice**. A new voice has no
-  recordings yet, so the app goes straight on to Record's start page for it. (Record also makes a new voice by
-  itself: from files, or with **This is for: A new voice**.)
-- **Active voice:** the voice with the *Active* badge is the one Record, Train, Speak and Redub use. Press **Use this
-  voice** on another card, or pick it from the voice pill at the top, to switch.
+  recordings yet, so the app goes straight on to the start page of Voice > Record for it. (Record also makes a new
+  voice by itself: from files, or with **This is for: A new voice**.)
+- **Active voice:** the voice with the *Active* badge is the one Voice > Record, Voice > Train, Speak and Edit use.
+  Press **Use this voice** on another card, or pick it from the voice pill at the top, to switch.
 - **Rename:** press **Rename**, edit the name, press **Save**. Only the shown name changes; the voice's folder keeps its
   original id.
 - **Delete:** press **Delete**, then confirm *"Delete this voice and its recordings?"*. This removes the voice's whole
@@ -641,7 +643,7 @@ memos. One noisy source makes a metallic clone, so the app combines many files a
    on the CPU much longer). The box is ticked by default when the app runs on an NVIDIA GPU, and your choice is
    remembered.
 3. Press **Add media…** and pick the files, or drop them on the Voices screen. Many files are fine. (Dropping files on
-   Speak, or several files on Train or Redub, also brings you here.)
+   Speak, or several files on Voice > Train or Edit, also brings you here.)
 4. The app cleans each file (*Removing background music* and *Cleaning · File k of n*), combines them, and looks for
    the best window. You can press **Cancel**; a cancelled run changes nothing.
 5. When done it reports, for example, *"12 files combined · 7:32 · reference set: 11.4 s from file 3"* and
@@ -706,18 +708,19 @@ Record**, or **Go to Speak** to use the voice zero-shot.
 
 ![Training in progress](screenshots/usage-train.png)
 
-1. Open **Train**. *Your recordings* shows the minutes recorded, the number of parts, the recommended epochs and the
-   level.
+1. Open **Voice** > **Train**. *Your recordings* shows the minutes recorded, the number of parts, the recommended
+   epochs and the level.
 2. Leave **Epochs** on **Auto** (recommended). Auto picks the number from the length of your recordings: about 300
    for 6-7 minutes, more for less data and fewer for more, between 150 and 450. **Custom** lets you set it yourself.
 3. Press **Start training**. The screen shows the stage (*Preparing your recordings*, *Analysing your voice*,
    *Training your voice*, *Building the voice index*), the epoch, the progress, the elapsed time and an estimate of
    the time left.
 
-**How long it takes:** about 55 minutes for 300 epochs on 6.4 minutes of recordings on an RTX 4070 with 12 GB. The Train
-screen shows its own estimate before you start. Expect several hours on an Apple GPU and many hours without a GPU.
+**How long it takes:** about 55 minutes for 300 epochs on 6.4 minutes of recordings on an RTX 4070 with 12 GB. The
+Voice > Train screen shows its own estimate before you start. Expect several hours on an Apple GPU and many hours
+without a GPU.
 
-While a voice trains, the GPU belongs to training: Speak and Redub are unavailable (the status button says *Training ·
+While a voice trains, the GPU belongs to training: Speak and Edit are unavailable (the status button says *Training ·
 speech paused*). You can still use the other screens. When training finishes, the speech models reload (about half a
 minute) and the voice is marked *Trained*. Press **Go to Speak**.
 
@@ -726,7 +729,7 @@ minute) and the voice is marked *Trained*. Press **Go to Speak**.
 - **Pause** becomes available once the actual learning starts (not during the preparation stages). The app stops at
   the next saved checkpoint, which is written every 5 epochs, so pausing can take up to about a minute. At most a few
   epochs of work are lost.
-- While paused, **Speak and Redub work again**. The Train tab and the voice card show *Paused 115/300*.
+- While paused, **Speak and Edit work again**. The Voice tab, Voice > Train and the voice card show *Paused 115/300*.
 - Press **Resume** (available once the speech models have loaded again) to continue from the saved epoch.
 - **Discard** throws the paused run away. **Cancel** during a training stops it and discards its progress; the voice
   keeps its previous model, if it had one.
@@ -735,7 +738,7 @@ minute) and the voice is marked *Trained*. Press **Go to Speak**.
 
 If you close the window while a voice trains, the app asks first (*Training is running*):
 
-- **Pause and close:** waits for the next checkpoint, then closes. Resume later from Train.
+- **Pause and close:** waits for the next checkpoint, then closes. Resume later from Voice > Train.
 - **Keep training:** cancels the close.
 - **Close anyway:** closes at once. On the next start the run shows as *Interrupted* and can be resumed from the last
   checkpoint (if learning had not started yet, there is no checkpoint and the run starts over).
@@ -763,7 +766,7 @@ typed is still there after a restart.
 | Control | What it does |
 | --- | --- |
 | **Language** | The language the text is written in. Any of the about 60 languages; the common ones are listed first and you can search. It defaults to the language the voice was recorded in, and the choice is remembered per voice. |
-| **Model** | Shown when two or more voice-cloning models are installed (**Settings** > **Modules**). **Auto** is the first installed model that speaks the language (OmniVoice, then VoxCPM2, then Chatterbox); VoxCPM2 often stays closer to your voice in another language and Chatterbox in English, but they take longer (VoxCPM2 about 7 times, Chatterbox about 3 times) and the first sentence waits 10-20 s while the model loads. With a model picked, the language list shows only its languages. Book and Redub (Translate & dub, Re-speak) use the same choice; in Redub a model that does not speak the language falls back to Auto. |
+| **Model** | Shown when two or more voice-cloning models are installed (**Settings** > **Modules**). **Auto** is the first installed model that speaks the language (OmniVoice, then VoxCPM2, then Chatterbox); VoxCPM2 often stays closer to your voice in another language and Chatterbox in English, but they take longer (VoxCPM2 about 7 times, Chatterbox about 3 times) and the first sentence waits 10-20 s while the model loads. With a model picked, the language list shows only its languages. Book and Edit (Translate & dub, Re-speak) use the same choice; in Edit a model that does not speak the language falls back to Auto. |
 | **Speed** | 0.8x (*Slower*) to 1.3x (*Faster*), default 1.00x. Relative to the pace of the reference clip. |
 | **Expressiveness** | *Steady* to *Lively*, default 0.80. Lower is flatter and steadier, higher varies phrasing and pauses more. |
 | **Voice match** | *Natural* to *Closest to me*, default 1.00. How strongly the trained timbre model pulls the sound towards your recordings. Applies only to a trained voice. In a language the voice was not recorded in it is capped at 0.3 so the words stay clear. |
@@ -790,7 +793,7 @@ For example: `Well [laugh] that went better than I thought. [whisper] Don't tell
 A mark the chosen model does not use is left out, and a line under the text box says so (for example *Chatterbox does
 not use [whisper]; VoxCPM2 does.*). The marks the model uses are highlighted in the text, the others are greyed out.
 Other brackets are read as before: OmniVoice's phonemes such as `[B EY1 S]` and its own tags such as `[laughter]` still
-work, and parentheses are ordinary text. Marks work the same in Book, in Redub's re-spoken lines, in the API and in
+work, and parentheses are ordinary text. Marks work the same in Book, in Edit's re-spoken lines, in the API and in
 the MCP server. There is no mark for stressing a single word: none of the models can do it.
 
 ### Word stress (Ukrainian)
@@ -861,12 +864,12 @@ and the settings. So the Results list survives a restart: when the app starts it
 first, and **Show older** at the bottom of the list loads more. Results saved by an older version of the app (without
 that file) appear with their file name as the title and without "made in". So do audio and video files you copy
 into the outputs folder yourself (`<data folder>/outputs`): audio with Speak's results, a video on its own with
-Redub's. The round **↻** button next to the count reads the folder again, so a file you added, renamed or deleted
-outside the app shows or leaves at once (opening Speak or Redub does the same). After a restart a result saved as MP3 (or
+Edit's. The round **↻** button next to the count reads the folder again, so a file you added, renamed or deleted
+outside the app shows or leaves at once (opening Speak or Edit does the same). After a restart a result saved as MP3 (or
 any format other than WAV) takes a moment to start the first time you play it: the app makes a playback copy first.
 
 **Save as** (the chip next to the Results title, "Save as WAV" at first) chooses the format of that file: WAV, MP3,
-FLAC, OGG, Opus, M4A or AIFF, each with a one-line description. The choice is remembered and shared with Redub, and
+FLAC, OGG, Opus, M4A or AIFF, each with a one-line description. The choice is remembered and shared with Edit, and
 applies to the next result. WAV is the default and the best for editing; MP3, Opus or M4A make much smaller files
 (saved at high quality, for example MP3 at 320 kbps). Playback in the app always works, whatever the format: for a
 format other than WAV the app plays a temporary WAV copy that is removed when the app restarts. The folder button,
@@ -875,7 +878,7 @@ format other than WAV the app plays a temporary WAV copy that is removed when th
 **Export as…** offers WAV, MP3, FLAC, OGG, Opus, M4A and AIFF, with a quality of **High**, **Standard** or **Small**
 for the lossy formats (for example MP3 at 320, 192 or 128 kbps). Your last choice is remembered.
 
-The same menu also makes a **video** of any result (Speak, Redub, Design): MP4, MKV, WebM or MOV.
+The same menu also makes a **video** of any result (Speak, Edit, Design): MP4, MKV, WebM or MOV.
 
 Its **Subtitles** formats save the result's spoken text as a subtitle file instead: **SRT** (YouTube, players and
 video editors), **WebVTT** (YouTube and web players) or **SBV** (YouTube's own format). The text and its times are
@@ -894,7 +897,7 @@ those a video's subtitles would get (below), cut into the same lines of at most 
   again. **Fade in and between photos** (off by default) fades the first photo in from black and each photo into the
   next over 0.6 s.
 - A video takes a few seconds: about 4 s for 6 minutes of speech with photos and subtitles.
-- A Redub result that is already a video keeps its own picture: the same container is copied, another one is converted
+- An Edit result that is already a video keeps its own picture: the same container is copied, another one is converted
   (re-encoded when its streams do not fit the new container), and subtitles burn the text in.
 
 ![The Export as menu](screenshots/usage-export.png)
@@ -944,7 +947,7 @@ voice was created with another language):
 When the zero-shot converter is missing, an untrained voice shows the choice but off, with *Run setup to install the
 zero-shot voice converter, or train this voice, ...* and the **Add an English clip** button. Native stays the default
 until you change it; then your choice is remembered and also applies to **Translate & dub** into English and to
-**Re-speak** when the transcript is English (see Redub).
+**Re-speak** when the transcript is English (see [Edit](#7-edit)).
 
 When a result is spoken from a clip in another language than the text anyway, a warning says so, for example *The
 reference clip is Ukrainian speech, so the English carries a Ukrainian accent.*
@@ -1017,7 +1020,7 @@ after closing the app.
    of audio takes three minutes). Finished chapters show their length, how long they took to make and a play button
    (the [player bar](#the-player-bar)); when a chapter ends, the next one plays if it is made (not with loop on). The
    one being read shows *part i of n*.
-5. **Pause** stops at once and frees the GPU (Speak, Redub and training wait while a book is read); **Resume**
+5. **Pause** stops at once and frees the GPU (Speak, Edit and training wait while a book is read); **Resume**
    continues from the sentence where it stopped. **Cancel** stops and drops the unfinished chapter (finished chapters
    stay; Resume starts that chapter again). **Open folder** shows the files.
 6. While the book is paused or finished, **Change voice** reads it on with another voice: when chapters are already
@@ -1097,10 +1100,10 @@ the wrong one (Careful: about 1%); the slips are mostly in long conversations wi
 
 ---
 
-## 7. Redub
+## 7. Edit
 
-Redub takes an existing audio or video file and says it again in your voice, or puts its words on screen as
-subtitles. Open **Redub**, then drop a file on the drop zone (or anywhere on the window) or press **Choose file…**.
+Edit takes an existing audio or video file and says it again in your voice, or puts its words on screen as
+subtitles. Open **Edit**, then drop a file on the drop zone (or anywhere on the window) or press **Choose file…**.
 The file card shows its length and format, with a button to play the original and a folder button to pick another one.
 
 There are four modes.
@@ -1125,7 +1128,7 @@ over the page, and nothing else moves. **Done**, or a press outside the panel, c
 
 ### Example: a Ukrainian video to English in a couple of clicks
 
-1. Open **Redub** and drop `interview.mp4` (a video of you speaking Ukrainian).
+1. Open **Edit** and drop `interview.mp4` (a video of you speaking Ukrainian).
 2. Keep **Translate & dub**. Set **From** to **Auto-detect** (or Ukrainian) and **To** to **English** (the default).
 3. Press **Translate & dub**.
 
@@ -1172,7 +1175,7 @@ under **Output**: press **Change** on that line):
   copy of the video with your voice; the picture is copied as it is, not re-encoded (unless you add subtitles,
   below), so it keeps its full quality and takes only a second or two to write, even for 4K. The audio is saved too,
   as usual, in the **Save as** format. *Audio only* saves just the audio, as before.
-- **Keep background music and sounds** (on by default, remembered). Redub splits the original sound into the voice
+- **Keep background music and sounds** (on by default, remembered). Edit splits the original sound into the voice
   and the background (music and sound effects) with the music-removal model, puts your voice over the background at
   the loudness of the original voice, and avoids clipping. If the original turned the music down under the speech,
   the music is also turned down where your voice runs past the original speech; otherwise the background is left as
@@ -1195,7 +1198,7 @@ music), so **Keep original timing** is ticked and locked while *Video with new v
 
 Example: a Ukrainian video into English, keeping the music.
 
-1. Open **Redub** and drop `walkthrough.mp4` (you talking Ukrainian over game music). The app splits it into voice
+1. Open **Edit** and drop `walkthrough.mp4` (you talking Ukrainian over game music). The app splits it into voice
    and music right away, in the background, while you choose the options; on a GPU this takes about 2 seconds for
    2 minutes of video.
 2. Keep **Translate & dub**, **From** Auto-detect (or Ukrainian), **To** English.
@@ -1212,7 +1215,7 @@ replaced by the new one (AAC for MP4 and MOV, Opus for MKV and WebM, tagged with
 the background was about 49 dB under the original voice, which is inaudible under the new voice; separating took
 2 seconds on an RTX 4070 (about 11 seconds per 45 seconds of audio on the CPU), mixing 0.6 s and writing the video
 1.7 s. Separating the voice did not help the transcription (Whisper made no fewer mistakes on the voice alone, even
-with the music 10 dB louder than the voice), so Redub transcribes the original sound.
+with the music 10 dB louder than the voice), so Edit transcribes the original sound.
 
 **What is lost.** Everything the model counts as voice goes with the original speaker: laughs, shouts, singing and
 other people's voices are not kept, only music and sound effects. Loud effects that sound like speech can lose a
@@ -1288,7 +1291,7 @@ over your photos.
 **Save subtitles…** is above the transcript in every mode, and above the translation in Translate & dub's review, so
 a translation can be saved as subtitles too. The file is named after the source file and saved where you choose.
 
-Redub remembers what you were working on: the file, each mode's transcript with your edits (switching modes keeps
+Edit remembers what you were working on: the file, each mode's transcript with your edits (switching modes keeps
 them apart), its language and the photos come back after the app restarts (unless the file has been moved or deleted). The sound is also saved as the result's audio, in the
 **Save as** format, so **Result** plays it in the app. In this mode **Results** lists only subtitled videos (*No
 subtitled videos yet* before the first one); each row says *Subtitled* and has **Result** (the video plays over the player bar) and
@@ -1312,7 +1315,7 @@ subtitled videos yet* before the first one); each row says *Subtitled* and has *
   only for redubs made since the app started (the original file is not kept). A redub saved by an older version of
   the app shows its file name and "Redubbed".
 
-Redub uses the GPU like Speak: only one job runs at a time, and Redub is unavailable while a voice trains.
+Edit uses the GPU like Speak: only one job runs at a time, and Edit is unavailable while a voice trains.
 
 ---
 
@@ -1320,7 +1323,7 @@ Redub uses the GPU like Speak: only one job runs at a time, and Redub is unavail
 
 - **A clean reference.** The speech model copies whatever is in the reference clip: noise, echo, a tired voice, a slow
   pace. Listen to it on the Voices screen and use **Choose…** to switch to a relaxed, natural-sounding clip.
-- **No music, no noise.** Record in a quiet, soft room. For media files and Redub sources, prefer clips with speech
+- **No music, no noise.** Record in a quiet, soft room. For media files and files for Edit, prefer clips with speech
   only: background music and other voices end up in the clone or the conversion. For media references, **Remove
   background music** takes out most music; other voices stay.
 - **A consistent microphone.** Use the same microphone, distance (15-20 cm) and room for every part, and for parts
@@ -1348,10 +1351,10 @@ More detail: the [recording guide](recording-guide.md).
 | **"Not enough free GPU memory"** or **"not enough free memory (RAM)"** | Mimvox gives each model only the memory that is free and stops a job that does not fit, so the computer never runs out. Close other programs that use the graphics card or a lot of memory (games, video, browsers) and try again. 8 GB of video memory is the practical minimum. |
 | **"... cannot run now: there is not enough free RAM / the graphics card does not have enough free memory".** A model did not fit in what was free at that moment (other programs, or a model too big for this computer); it was unloaded and nothing else stopped. The sentence names the model and how much was free. | Close programs that use the graphics card or a lot of memory and try again, or pick another model in the Model menu (Chatterbox runs on a 4 GB card or 8 GB of RAM). |
 | **The API says the port is in use, or "another Mimvox engine"** | Another program holds port 8765: pick another **Port** in Settings > API. "Another Mimvox engine ... is already running" means `mimvox-server` runs on the same data folder: stop it, then press **Retry**. |
-| **The microphone is missing** | Open the microphone chip on Record: the list is refreshed every time it opens. Plug the microphone in before opening it, check that it is enabled and not muted in your system's sound settings, and that the app is allowed to use the microphone (macOS and Windows privacy settings). *"Cannot use this microphone"* shows the system's reason. A remembered microphone that is gone falls back to the system default with a warning. |
+| **The microphone is missing** | Open the microphone chip on Voice > Record: the list is refreshed every time it opens. Plug the microphone in before opening it, check that it is enabled and not muted in your system's sound settings, and that the app is allowed to use the microphone (macOS and Windows privacy settings). *"Cannot use this microphone"* shows the system's reason. A remembered microphone that is gone falls back to the system default with a warning. |
 | **"No clear speech found"** on every take | The wrong input is selected, or it is muted. Use the level test in the microphone list: the bar must move when you speak. |
-| **A file is refused** | *"That kind of file is not supported"*: use one of the formats listed in [Redub](#supported-formats-and-exporting). A video without sound gives *"This file has no audio track."* |
-| **Redub says the translation model is not installed** | Run setup again; it downloads the missing Redub models. |
+| **A file is refused** | *"That kind of file is not supported"*: use one of the formats listed in [Edit](#supported-formats-and-exporting). A video without sound gives *"This file has no audio track."* |
+| **Edit says the translation model is not installed** | Run setup again; it downloads the missing Edit models. |
 
 ### Where the logs are
 
@@ -1420,7 +1423,7 @@ folder (and `location.toml`, if setup created one for a custom location).
 
 - **Clone only your own voice, or the voice of a person who has given you explicit permission** (ideally in writing). Never
   use recordings of someone else taken from calls, videos or podcasts. This applies to recording, importing files,
-  reference from media and Redub alike.
+  reference from media and Edit alike.
 - **Do not use generated speech to deceive anyone**, and say that it is synthetic where the law or common decency
   expects it.
 - **Non-commercial use only.** The OmniVoice speech model weights and the NLLB-200 translation model are licensed

@@ -128,6 +128,8 @@ pub struct ShellState {
     pub active_voice: Option<String>,
     pub voice_menu_open: bool,
     pub language_menu_open: bool,
+    /// The Voice tab's screen: Record or Train, whichever was shown last.
+    pub voice_step: Screen,
     /// Headless previews only (`caption::scenes`); `None` in the real app.
     pub caption_preview: Option<rune::CaptionView>,
     pub icon: Option<rune::Image>,
@@ -211,6 +213,7 @@ impl Default for ShellState {
             active_voice: None,
             voice_menu_open: false,
             language_menu_open: false,
+            voice_step: Screen::Record,
             caption_preview: None,
             icon: None,
             flags: Vec::new(),
@@ -304,6 +307,9 @@ pub fn active_voice(s: &AppState) -> Option<&VoiceInfo> {
 }
 
 pub fn set_screen(s: &mut AppState, screen: Screen) {
+    if matches!(s.screen, Screen::Record | Screen::Train) {
+        s.shell.voice_step = s.screen;
+    }
     s.screen = if screen != Screen::Onboarding && !s.shell.scripted && super::onboarding::needed(s) {
         Screen::Onboarding
     } else {
@@ -661,19 +667,25 @@ pub fn view(s: &AppState, cx: &mut Cx<AppState>) -> El {
     if !was_tight || right_full == 0.0 {
         right_full = right_now;
     }
-    let paused = matches!(super::train::badge(s), Some(super::train::Badge::Paused { .. }));
-    let tabs = STEPS.len() as f32;
-    let tabs_full = tabs * if paused { 132.0 } else { 100.0 } + 8.0;
-    let tabs_icons = tabs * 52.0 + 8.0;
+    let tabs_full = tab_widths(s, true, true).iter().sum::<f32>() + 8.0;
+    let tabs_names = tab_widths(s, false, true).iter().sum::<f32>() + 8.0;
+    let tabs_icons = tab_widths(s, true, false).iter().sum::<f32>() + 8.0;
     let fixed = left + trailing + 6.0 * 14.0 + 8.0;
-    let compact = header_w < fixed + right_full + tabs_full;
+    let names_only = header_w < fixed + right_full + tabs_full;
+    let compact = header_w < fixed + right_full + tabs_names;
     let tight = header_w < fixed + right_full + tabs_icons;
     HEADER_FIT.set((tight, right_full));
     let right = trailing + right_now;
-    let tabs_now = if compact { tabs_icons } else { tabs_full };
+    let tabs_now = if compact {
+        tabs_icons
+    } else if names_only {
+        tabs_names
+    } else {
+        tabs_full
+    };
     let free = (header_w - left - trailing - 6.0 * 14.0 - tabs_now - right_now).max(0.0);
     let balance = (right - left).clamp(-free, free);
-    let fit = HeaderFit { compact, tight, balance };
+    let fit = HeaderFit { compact, names_only, tight, balance };
     let page = body_page(s, cx);
     let mut body = col().key("body").w_full().grow(1.0).min_h(0.0).pt(14.0).gap(12.0);
     if let Some(b) = super::update::banner(s, p) {
@@ -760,12 +772,39 @@ fn body_page(s: &AppState, cx: &mut Cx<AppState>) -> El {
     match s.screen {
         Screen::Onboarding => super::onboarding::view(s, cx),
         Screen::Voices => super::voices::view(s, cx),
-        Screen::Record => super::record::view(s, cx),
-        Screen::Train => super::train::view(s, cx),
+        Screen::Record => {
+            let page = super::record::view(s, cx);
+            voice_step(s, cx, page)
+        }
+        Screen::Train => {
+            let page = super::train::view(s, cx);
+            voice_step(s, cx, page)
+        }
         Screen::Speak => super::speak::view(s, cx),
         Screen::Redub => super::redub::view(s, cx),
         Screen::Design => super::design::view(s, cx),
     }
+}
+
+/// The Voice tab: Record or Train under a "1 Record | 2 Train" switch.
+fn voice_step(s: &AppState, cx: &mut Cx<AppState>, page: El) -> El {
+    let p = theme::palette(s, cx);
+    let steps = [format!("1  {}", t("tab.record")), format!("2  {}", t("tab.train"))];
+    let switch = super::components::segmented(
+        p,
+        "voice-step",
+        &[&steps[0], &steps[1]],
+        usize::from(s.screen == Screen::Train),
+        |s, i| set_screen(s, if i == 0 { Screen::Record } else { Screen::Train }),
+    );
+    col()
+        .key("voice-step-page")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .gap(12.0)
+        .child(row().key("voice-step-bar").w_full().justify_center().child(switch))
+        .child(col().key("voice-step-body").w_full().grow(1.0).min_h(0.0).child(page))
 }
 
 /// Static on purpose: animating the fields redrew the whole window, blur included, and kept the CPU busy idle.
@@ -825,6 +864,8 @@ pub const HEADER_HEIGHT: f32 = 56.0;
 struct HeaderFit {
     /// Tabs show icons only.
     compact: bool,
+    /// Tabs show names only.
+    names_only: bool,
     /// The engine status shows only its dot.
     tight: bool,
     /// Right minus left side width: positive pads the left gap, negative the right one.
@@ -869,7 +910,7 @@ fn header(s: &AppState, p: Palette, insets: ChromeInsets, fit: HeaderFit) -> El 
                 .child(brand)
                 .child(el().key("header-pad-l").w(fit.balance.max(0.0)).h_full().window_drag())
                 .child(el().key("header-gap-l").grow(1.0).h_full().window_drag())
-                .child(if s.screen == Screen::Onboarding { el() } else { tabs(s, p, fit.compact) })
+                .child(if s.screen == Screen::Onboarding { el() } else { tabs(s, p, fit.compact, fit.names_only) })
                 .child(el().key("header-gap-r").grow(1.0).h_full().window_drag())
                 .child(el().key("header-pad-r").w((-fit.balance).max(0.0)).h_full().window_drag())
                 .child(right),
@@ -891,39 +932,76 @@ fn header(s: &AppState, p: Palette, insets: ChromeInsets, fit: HeaderFit) -> El 
         )
 }
 
-const STEPS: [(Screen, &str, &rune::Icon); 5] = [
-    (Screen::Record, "Record", &icons::MIC),
-    (Screen::Train, "Train", &icons::CHIP),
+const STEPS: [(Screen, &str, &rune::Icon); 4] = [
+    (Screen::Record, "Voice", &icons::MIC),
     (Screen::Speak, "Speak", &icons::VOLUME),
-    (Screen::Redub, "Redub", &super::redub::ICON),
+    (Screen::Redub, "Edit", &super::redub::ICON),
     (Screen::Design, "Design", &super::design::ICON),
 ];
+const TAB_ICON_W: f32 = 52.0;
+const TAB_PAD: f32 = 12.0;
+const TAB_GAP: f32 = 7.0;
+
+/// The tab that shows `screen`: Record and Train are both the Voice tab.
+fn tab_of(screen: Screen) -> Screen {
+    if screen == Screen::Train { Screen::Record } else { screen }
+}
 
 fn tab_name(screen: Screen) -> String {
     match screen {
-        Screen::Record => t("tab.record"),
-        Screen::Train => t("tab.train"),
+        Screen::Record | Screen::Train => t("tab.voice"),
         Screen::Redub => t("tab.redub"),
         Screen::Design => t("tab.design"),
         _ => t("tab.speak"),
     }
 }
 
-fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
-    // The Train tab's "Paused 118/300" badge needs more room than a percentage.
-    let paused_badge = matches!(super::train::badge(s), Some(super::train::Badge::Paused { .. }));
-    let (w, h, pad) = (
-        if compact {
-            52.0
-        } else if paused_badge {
-            132.0
-        } else {
-            100.0
-        },
-        38.0,
-        4.0,
-    );
-    let idx = STEPS.iter().position(|(sc, ..)| *sc == s.screen);
+fn badge_label(badge: &super::train::Badge) -> String {
+    match badge {
+        super::train::Badge::Paused { epoch, total } => format!("{epoch}/{total}"),
+        super::train::Badge::Training(pct) => format!("{pct:.0}%"),
+        super::train::Badge::Busy => "…".to_owned(),
+    }
+}
+
+/// Each tab as wide as its icon (with `icons`), name (with `names`) and the Voice tab's training badge.
+fn tab_widths(s: &AppState, icons: bool, names: bool) -> Vec<f32> {
+    let measure = |t: &str, style| rune::text::measure(t, &[], style, None).0;
+    STEPS
+        .iter()
+        .map(|(screen, ..)| {
+            if !names {
+                let badge = (*screen == Screen::Record).then(|| super::train::badge(s)).flatten();
+                // Paused shows only its icon here.
+                let pill = match badge {
+                    None => return TAB_ICON_W,
+                    Some(super::train::Badge::Paused { .. }) => 11.0,
+                    Some(b) => measure(&badge_label(&b), ty::CAPTION),
+                };
+                return (2.0 * TAB_PAD + 15.0 + 5.0 + 12.0 + pill).ceil();
+            }
+            let name = measure(&tab_name(*screen), ty::LABEL);
+            let badge = (*screen == Screen::Record && super::train::status_line(s).is_some())
+                .then(|| super::train::badge(s))
+                .flatten();
+            let w = match badge {
+                Some(b) => {
+                    let icon = if matches!(b, super::train::Badge::Paused { .. }) { 14.0 } else { 0.0 };
+                    let glyph = if icons { 15.0 + 5.0 } else { 0.0 };
+                    glyph + name + 5.0 + 12.0 + icon + measure(&badge_label(&b), ty::CAPTION)
+                }
+                None if icons => 15.0 + TAB_GAP + name,
+                None => name,
+            };
+            (w + 2.0 * TAB_PAD).ceil()
+        })
+        .collect()
+}
+
+fn tabs(s: &AppState, p: Palette, compact: bool, names_only: bool) -> El {
+    let (h, pad) = (38.0, 4.0);
+    let widths = tab_widths(s, compact || !names_only, !compact);
+    let idx = STEPS.iter().position(|(sc, ..)| *sc == tab_of(s.screen));
     let on_lens = p.on_accent;
     let mut strip = row().key("tab-strip");
     for (i, (screen, key, glyph)) in STEPS.iter().enumerate() {
@@ -937,31 +1015,37 @@ fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
             .label(name.clone())
             .checked(on)
             .focusable(true)
-            .size(w, h)
-            .gap(7.0)
+            .size(widths[i], h)
+            .gap(TAB_GAP)
             .center()
             .radius(h / 2.0)
             .hover(if on { Color::TRANSPARENT } else { p.glass_hover })
             .on_press_tx(move |s: &mut AppState, tx: &mut Tx| {
-                set_screen(s, screen);
+                let to = match screen {
+                    Screen::Record if tab_of(s.screen) == Screen::Record => s.screen,
+                    Screen::Record => s.shell.voice_step,
+                    _ => screen,
+                };
+                set_screen(s, to);
                 tx.color_motion(motion::SCREEN);
             })
-            .child(icon_el(glyph, 15.0, ink).a11y_hidden())
+            .children((!names_only || compact).then(|| icon_el(glyph, 15.0, ink).a11y_hidden()))
             .children((!compact).then(|| text(name.clone()).font(ty::LABEL).color(ink).a11y_hidden()));
         if compact {
             tab = tab.help(name);
         }
-        if screen == Screen::Train
+        if screen == Screen::Record
             && let (Some(line), Some(badge)) = (super::train::status_line(s), super::train::badge(s))
         {
             tab = tab.gap(5.0).child(train_badge(p, &line, &badge, on, compact));
         }
         strip = strip.child(tab);
     }
+    let i = idx.unwrap_or(0);
     let lens = el()
         .key("tab-indicator")
-        .size(w, h)
-        .absolute(pad + idx.unwrap_or(0) as f32 * w, pad)
+        .size(widths[i], h)
+        .absolute(pad + widths[..i].iter().sum::<f32>(), pad)
         .radius(h / 2.0)
         .opacity(if idx.is_some() { 1.0 } else { 0.0 })
         .motion(motion::BOUNCY)
@@ -970,7 +1054,7 @@ fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
     let lens = accent_glass(p, lens);
     let bar = el()
         .key("tabs")
-        .size(w * STEPS.len() as f32 + pad * 2.0, h + pad * 2.0)
+        .size(widths.iter().sum::<f32>() + pad * 2.0, h + pad * 2.0)
         .padding(pad)
         .radius((h + pad * 2.0) / 2.0)
         .fill(p.well)
@@ -989,11 +1073,7 @@ fn tabs(s: &AppState, p: Palette, compact: bool) -> El {
 fn train_badge(p: Palette, line: &str, badge: &super::train::Badge, on_lens: bool, compact: bool) -> El {
     use super::train::Badge;
     let paused = matches!(badge, Badge::Paused { .. });
-    let label = match badge {
-        Badge::Paused { epoch, total } => format!("{epoch}/{total}"),
-        Badge::Training(pct) => format!("{pct:.0}%"),
-        Badge::Busy => "…".to_owned(),
-    };
+    let label = badge_label(badge);
     let mut pill = row()
         .key("train-badge")
         .role("status")

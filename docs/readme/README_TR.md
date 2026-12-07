@@ -31,7 +31,7 @@ modelleriniz ve üretilen konuşma hiçbir yere yüklenmez.
 
 ## Platformlar ve donanım
 
-Mimvox nerede çalışır ve hesaplamayı neyle yapar. Konuşma, eğitim ve Dublaj, desteklenen bir GPU varsa GPU'da çalışır;
+Mimvox nerede çalışır ve hesaplamayı neyle yapar. Konuşma, eğitim ve Düzenleme, desteklenen bir GPU varsa GPU'da çalışır;
 yoksa işlemcide çalışır; bu da işe yarar ama birkaç kat daha yavaştır (bir sesi eğitmek saatlerce sürer).
 
 | Sistem | NVIDIA GPU | AMD GPU | Apple GPU | Intel GPU | Yalnızca işlemci (Intel veya AMD) |
@@ -61,7 +61,7 @@ bunların GPU'ları PyTorch tarafından desteklenmiyor, dolayısıyla her şey i
   | VoxCPM2 | 6,1 GB | yüklenirken 10,9 GB, kart olsa da |
   | Chatterbox | 3,2 GB | 5,1 GB |
   | HolosTTS (Ukraynaca) | 1,2 GB (GTX 1650'de 1,9 GB) | 2,1 GB |
-  | Whisper (Dublaj, ses kontrolleri) | 2,4 GB (çeviriyle 4,8 GB) | 2,2 GB; işlemcide 5,1 GB |
+  | Whisper (Düzenleme, ses kontrolleri) | 2,4 GB (çeviriyle 4,8 GB) | 2,2 GB; işlemcide 5,1 GB |
   | Müzik kaldırma | 1,2 GB | 1,4 GB |
   | Ses eğitimi | 5,8 GB (kartın belleği daha azsa daha küçük batch'ler) | 2,6 GB |
   | Ses eşleştirme (RVC) | 1,9 GB | 2,1 GB |
@@ -88,7 +88,7 @@ bunların GPU'ları PyTorch tarafından desteklenmiyor, dolayısıyla her şey i
   olduğunu belirtin.
 - **Yalnızca ticari olmayan kullanım.** Uygulamanın konuşurken kullandığı OmniVoice model ağırlıkları
   [CC BY-NC 4.0](../../THIRD_PARTY_NOTICES.md#omnivoice-code-apache-20-model-weights-cc-by-nc-40) lisanslıdır (eğitim
-  verileri nedeniyle); Dublaj'ın kullandığı NLLB-200 çeviri modelleri de öyle. Bu nedenle bu proje kişisel, ticari
+  verileri nedeniyle); Düzenleme'nin kullandığı NLLB-200 çeviri modelleri de öyle. Bu nedenle bu proje kişisel, ticari
   olmayan kullanım içindir.
 - **Yerel yasalarınıza uyun.** Biyometrik veriler, ses hakları, deepfake'ler ve sentetik medyayla ilgili kurallar
   ülkeden ülkeye ve eyaletten eyalete değişir. Uygulamayı nasıl kullanacağınıza yalnızca siz karar verirsiniz ve bu
@@ -120,16 +120,16 @@ değiştirilmiştir (beş kayıt kısa duraklamalarla birleştirildi).
 
 | Özellik | Açıklama |
 | --- | --- |
-| **Elinizdeki kayıtlardan bir ses** | Tek bir kişinin ses ya da video kaydını **Kayıt** ekranına bırakın (sesli not, podcast, video): okuma da hazır ayar da gerekmez. Uygulama sesin kime ait olduğunu sorar (yeni bir ses mi, yoksa seçili sese ek kayıtlar mı), dosyaları temizleyip birleştirir ve ses hemen konuşmaya başlar; üç dakika ya da daha uzun kayıtla ses eğitilebilir de. |
+| **Elinizdeki kayıtlardan bir ses** | Tek bir kişinin ses ya da video kaydını **Ses** > **Kayıt** ekranına bırakın (sesli not, podcast, video): okuma da hazır ayar da gerekmez. Uygulama sesin kime ait olduğunu sorar (yeni bir ses mi, yoksa seçili sese ek kayıtlar mı), dosyaları temizleyip birleştirir ve ses hemen konuşmaya başlar; üç dakika ya da daha uzun kayıtla ses eğitilebilir de. |
 | **Yönlendirmeli kayıt hazır ayarları** | Ya da ekrandaki metni okuyun: **Hızlı** (yaklaşık 1 dakika, eğitimsiz hemen kullanılabilir), **Standart** (yaklaşık 6-7 dakika, bir tını modeli eğitir, doğrulanmış yapılandırma) veya **Pro** (yaklaşık 15-20 dakika, en iyi benzerlik); okuma metinleri, konuşma modellerinin konuştuğu 67 dilin her biri için ayrı yazılmıştır. Her seferinde bir bölüm, büyük yazı, başlatıp durdurmak için tek tuş, otomatik kaydetme ve sonraki bölüme otomatik geçiş. |
 | **Kendi metniniz** | Başka bir şey mi okumak istiyorsunuz? Metninizi yapıştırın, uygulama onu analiz eder: kelime sayısı, tahmini okuma süresi, **fonem kapsamı** (metninizin dildeki hangi sesleri kapsadığı ve hangilerinin eksik olduğu) ve bir değerlendirme (çok kısa, zero-shot, eğitilebilir, harika). Ardından metni yaklaşık 60-90 saniyelik bölümlere ayırır. |
 | **Kayıt kalitesi kontrolleri** | Her çekim anında kontrol edilir: süre, tepe seviyesi, kırpılma (clipping), ses yüksekliği, gürültü tabanı, sinyal-gürültü oranı ve sessizlik. Sade bir değerlendirme (iyi, uyarı, kötü) ve "Çok sessiz: mikrofona daha yakın konuşun" gibi bir öneri alırsınız; böylece eğitimden sonra değil, önce yeniden kaydedersiniz. |
-| **Tek tıkla eğitim** | **Eğit** düğmesine basın. Uygulama veri kümesini hazırlar, öznitelikleri çıkarır, tını modelini eğitir, indeksini oluşturur, ilerlemeyi ve tahmini süreyi gösterir; eğitim iptal edilebilir. Epoch sayısı kaydınızın uzunluğuna göre seçilir. |
+| **Tek tıkla eğitim** | **Ses** > **Eğitim** ekranında **Eğitimi başlat** düğmesine basın. Uygulama veri kümesini hazırlar, öznitelikleri çıkarır, tını modelini eğitir, indeksini oluşturur, ilerlemeyi ve tahmini süreyi gösterir; eğitim iptal edilebilir. Epoch sayısı kaydınızın uzunluğuna göre seçilir. |
 | **Hızlı, akışlı üretim** | İngilizce, Ukraynaca ya da desteklenen başka bir dilde metin yazın ve **Konuş** düğmesine basın. Uzun metin parçalara bölünür ve her parça hazır olur olmaz çalınır, geri kalanı ise hâlâ üretilir. Siz çalışırken modeller yüklü kalır, bu yüzden ikinci cümle ilkinden çok daha hızlı gelir. |
 | **Boştayken hafif, bellek dolduğunda güvenli** | Modeller gerektiğinde yüklenir ve 10 dakika boşta kaldıktan sonra bellekten çıkar: boşta bekleyen Mimvox yaklaşık 0,3 GB RAM kullanır, ekran kartında ise hiçbir şey tutmaz. Her model süreci boş olan bellekle sınırlandırılır; böylece sığmayan bir üretim sade bir mesajla durur, bilgisayarın belleğini tüketemez. |
 | **Sesli kitaplar** | Bir kitap açın (EPUB, DOCX, ODT, FB2, metin içeren PDF, herhangi bir kodlamada TXT, Markdown, HTML, RTF, altyazılar); **Kitap** modu onu sizin sesinizle, her bölüm için bir dosya olarak okur (WAV, MP3, ...; isteğe bağlı olarak bölüm işaretli tek bir M4B). Bölümler kitabın yapısından bulunur; seçilebilir, yeniden adlandırılabilir, bölünebilir veya birleştirilebilir. Tam cümleler, noktalamaya uyan duraklamalar, her bölüm aynı ses yüksekliğine getirilir. İstediğiniz zaman duraklatıp devam edin, uygulamayı kapattıktan sonra bile; ilerleme göstergesi bölümü, kalan süreyi ve hızı gösterir. Kısa metin dosyaları doğrudan Konuş ekranında açılır. **Bir, iki ya da üç ses:** yerel bir dil modeli (Gemma 4, isteğe bağlı) her satırı kimin söylediğini bulur; anlatıcı, erkekler ve kadınlar kendi sesleriyle okur: sizin sesinizle ya da kitap için üretilmiş seslerle. |
-| **Anadil İngilizce aksanı** | Ukraynaca (ya da başka bir dilde) kaydedilmiş bir ses, İngilizceyi sizin aksanınızla konuşurdu. Referans klip İngilizce olmadığında varsayılan olan **Anadil (Amerikan)**, metni herkese açık CMU ARCTIC derleminden anadili İngilizce olan ABD'li bir konuşmacıya söyletir, ardından ona sizin tınınızı verir: hiç eğitim olmadan referans klibinizden (Seed-VC zero-shot ses dönüştürme, kurulum tarafından yüklenir) ya da ses eğitildikten sonra kendi ses modelinizle ve kendi ses perdenizde; bu ikincisi size daha yakındır. Dublaj'ın "Çevir ve seslendir" ve "İngilizce yeniden seslendir" seçeneklerinde de kullanılır. |
-| **Videoyu yeniden seslendirme, müzik korunur** | Bir video bırakın; Dublaj onu çevirip sizin sesinizle seslendirir (ya da yeniden seslendirir veya sesi dönüştürür), ardından videonun yeni sesli bir kopyasını yazar: orijinal müzik ve ses efektleri eski sesten ayrılıp orijinal dengesiyle sizin sesinizin altında korunur; görüntü yeniden kodlanmadan kopyalanır. Ya da yalnızca sesi kaydedin. |
+| **Anadil İngilizce aksanı** | Ukraynaca (ya da başka bir dilde) kaydedilmiş bir ses, İngilizceyi sizin aksanınızla konuşurdu. Referans klip İngilizce olmadığında varsayılan olan **Anadil (Amerikan)**, metni herkese açık CMU ARCTIC derleminden anadili İngilizce olan ABD'li bir konuşmacıya söyletir, ardından ona sizin tınınızı verir: hiç eğitim olmadan referans klibinizden (Seed-VC zero-shot ses dönüştürme, kurulum tarafından yüklenir) ya da ses eğitildikten sonra kendi ses modelinizle ve kendi ses perdenizde; bu ikincisi size daha yakındır. Düzenleme'nin "Çevir ve seslendir" ve "İngilizce yeniden seslendir" seçeneklerinde de kullanılır. |
+| **Videoyu yeniden seslendirme, müzik korunur** | **Düzenleme** ekranına bir video bırakın; uygulama onu çevirip sizin sesinizle seslendirir (ya da yeniden seslendirir veya sesi dönüştürür), ardından videonun yeni sesli bir kopyasını yazar: orijinal müzik ve ses efektleri eski sesten ayrılıp orijinal dengesiyle sizin sesinizin altında korunur; görüntü yeniden kodlanmadan kopyalanır. Ya da yalnızca sesi kaydedin. |
 | **Geçmiş ve dışa aktarma** | Her sonuç, seçtiğiniz biçimde tek bir dosya olarak kaydedilir (varsayılan olarak WAV; ya da MP3, FLAC, OGG, Opus, M4A, AIFF). Yeniden çalın ya da başka bir biçime dışa aktarın. |
 | **Birden çok ses** | Birden fazla ses tutun (örneğin "Stüdyo" ve "Günlük"), yeniden adlandırın ya da silin ve her birinin ne kadar verisi olduğunu görün. |
 | **RVC modeli içe aktarma** | Kendi sesinizin ya da izin vermiş birinin sesinin RVC veya Applio modeli (`.pth`, isteğe bağlı `.index`) elinizde mi? **Ses modeli içe aktar…** onu ve kısa, temiz bir klibi eğitim yapmadan eğitilmiş bir sese dönüştürür. |
@@ -186,7 +186,7 @@ Daha fazlası: [docs/architecture.md](../../docs/architecture.md).
 | **AMD GPU** | **Yalnızca Linux, yeni ve daha az test edildi.** PyTorch'un ROCm derlemelerinin desteklediği bir Radeon kartı (RDNA2 veya daha yenisi güvenli seçimdir), 8 GB veya daha fazla VRAM ile. Kurulum kartı bulur ve PyTorch'un ROCm derlemelerini yükler; ayrıca ROCm kurmaya gerek yoktur. Kullanıcınızın `/dev/kfd` erişimi olmalıdır (`render` ve `video` grupları). Bir RX 9070 XT üzerinde test edildi. AMD GPU'lu Windows CPU'yu kullanır. |
 | **macOS** | MPS üzerinden Apple Silicon, M5 Pro'lu bir MacBook Pro üzerinde doğrulandı. Intel Mac'ler desteklenmiyor. |
 | **Yalnızca işlemci** | Çalışır, ama yavaş: kısa bir cümle yaklaşık 1-4 dakika sürer. OmniVoice için yaklaşık 12 GB RAM, VoxCPM2 için 16 GB (yol gösterici; tabloya bakın); 8 GB ile Chatterbox konuşur (bkz. [Platformlar ve donanım](#platformlar-ve-donanım)). |
-| **Disk alanı** | Çalışma ortamı için yaklaşık **30 GB** (Whisper ile konuşma motoru ~9,3 GB, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: her biri kendi PyTorch'una sahip iki Python ortamı; ayrıca Dublaj için Whisper ve çeviri modeli ~4,5 GB, müzik kaldırma modeli ~0,3 GB ve eğitilmemiş seslerin anadil aksanı için zero-shot ses dönüştürücü ~2 GB, `--no-zero-shot-vc` bunu dışarıda bırakır), artı ses başına ~0,1 GB. NVIDIA veya AMD GPU varsa kurulum, Dublaj için daha iyi çeviri modelini de ekler (NLLB-200 1.3B, 5,5 GB indirilir, 2,7 GB olarak saklanır; `--better-translation no` bunu dışarıda bırakır), toplamda yaklaşık **33 GB**. Ses klonlama modelleri OmniVoice, VoxCPM2 (6 GB) ve Chatterbox'tır (4,3 GB); en az biri yüklenir, diğer ikisi isteğe bağlıdır. Kurulum nereye yükleneceğini sorar (varsayılan: yerel uygulama verileri klasörü), boş alanı gösterir ve `--force` verilmedikçe 34 GB'ın altında yüklemeyi reddeder (daha iyi çeviri modeliyle 40 GB, çünkü model dönüştürülürken indirilen dosya için yer gerekir); `setup --move-to <dir>` mevcut bir kurulumu taşır. Eski bir kurulumdaki `runtime/index-tts` (IndexTTS, ~19 GB) artık kullanılmıyor: kurulum onu silmeyi önerir (`--remove-indextts`). |
+| **Disk alanı** | Çalışma ortamı için yaklaşık **30 GB** (Whisper ile konuşma motoru ~9,3 GB, OmniVoice ~3,3 GB, Applio/RVC ~12 GB: her biri kendi PyTorch'una sahip iki Python ortamı; ayrıca Düzenleme için Whisper ve çeviri modeli ~4,5 GB, müzik kaldırma modeli ~0,3 GB ve eğitilmemiş seslerin anadil aksanı için zero-shot ses dönüştürücü ~2 GB, `--no-zero-shot-vc` bunu dışarıda bırakır), artı ses başına ~0,1 GB. NVIDIA veya AMD GPU varsa kurulum, Düzenleme için daha iyi çeviri modelini de ekler (NLLB-200 1.3B, 5,5 GB indirilir, 2,7 GB olarak saklanır; `--better-translation no` bunu dışarıda bırakır), toplamda yaklaşık **33 GB**. Ses klonlama modelleri OmniVoice, VoxCPM2 (6 GB) ve Chatterbox'tır (4,3 GB); en az biri yüklenir, diğer ikisi isteğe bağlıdır. Kurulum nereye yükleneceğini sorar (varsayılan: yerel uygulama verileri klasörü), boş alanı gösterir ve `--force` verilmedikçe 34 GB'ın altında yüklemeyi reddeder (daha iyi çeviri modeliyle 40 GB, çünkü model dönüştürülürken indirilen dosya için yer gerekir); `setup --move-to <dir>` mevcut bir kurulumu taşır. Eski bir kurulumdaki `runtime/index-tts` (IndexTTS, ~19 GB) artık kullanılmıyor: kurulum onu silmeyi önerir (`--remove-indextts`). |
 | **Mikrofon** | Makul herhangi bir mikrofon; bir mikrofonlu kulaklık ya da ağzınızdan 15-20 cm uzaktaki bir masa mikrofonu iş görür. Bkz. [kayıt kılavuzu](../../docs/recording-guide.md). |
 | **Ağ** | Yalnızca bir kez, kurulum sırasında araç zincirlerini, çalışma ortamını ve modelleri indirmek için gerekir (Hugging Face'ten birkaç GB). |
 | **Dil** | İngilizce, Ukraynaca ve yaklaşık 60 dilde daha konuşma (metnin dili bir ayardır). İngilizce kayıt yapabilirsiniz; başka bir dilde en doğal aksan için o dilde kısa bir referans klip yardımcı olur. |
@@ -202,8 +202,8 @@ Daha fazlası: [docs/architecture.md](../../docs/architecture.md).
    modelleri kendisi yükler ve penceresinde bir ilerleme listesi gösterir: tek bir ses klonlama modeliyle konuşma için
    yaklaşık 13 GB; ses eğitimi, çeviri, anadil aksanı ve müzik kaldırma da dahil yaklaşık 33 GB. Atlanan bir bileşen
    daha sonra, ona ihtiyaç duyan ekranda tek tıkla yüklenir.
-3. Elinizdeki kayıtları **Kayıt** ekranına bırakın ya da bir hazır ayar seçin (veya kendi metninizi yapıştırın) ve
-   okuyun. Yazmaya başlayın; sesin aslına daha yakın bir kopyası için **Eğit** düğmesine basın.
+3. Elinizdeki kayıtları **Ses** > **Kayıt** ekranına bırakın ya da bir hazır ayar seçin (veya kendi metninizi
+   yapıştırın) ve okuyun. Yazmaya başlayın; sesin aslına daha yakın bir kopyası için **Ses** > **Eğitim** ekranını açın.
 
 [Kullanım kılavuzu](../../docs/usage.md#1-install-and-first-start) ayrıntıları anlatır (imzasız yükleyicilerin ilk
 çalıştırmadaki uyarıları, kurulum konumu, güncellemeler).
@@ -227,7 +227,7 @@ Kurulum betiği, uygulamanın derlendiği araç zincirlerini de (Rust, bir C/C++
 
 [Kullanım kılavuzu](../../docs/usage.md) tüm uygulamayı adım adım anlatır: kurulum ve veri klasörü, kayıt (hazır
 ayarlar, kendi metniniz, mikrofon, dosya içe aktarma), sesler ve referans klipler, duraklatılıp devam ettirilebilen
-eğitim, başka dillerde konuşma, Dublaj (bir videoyu çevirip seslendirme, dönüştürme, yeniden seslendirme), kalite
+eğitim, başka dillerde konuşma, Düzenleme (bir videoyu çevirip seslendirme, dönüştürme, yeniden seslendirme), kalite
 ipuçları ve sorun giderme.
 
 ## Yerel API ve MCP
@@ -236,7 +236,7 @@ Diğer programlar ve yapay zekâ asistanları da Mimvox'u bu bilgisayarda ya da 
 açana kadar kapalıdır ve her şey yine bilgisayarınızda çalışır.
 
 - **Yerel HTTP API:** OpenAI uyumlu bir konuşma uç noktası (`POST /v1/audio/speech`), `POST /rpc` üzerinden her motor
-  metodu (sesler, konuşma, sesli kitaplar, Dublaj, eğitim), `GET /events` üzerinden canlı ilerleme (Server-Sent Events)
+  metodu (sesler, konuşma, sesli kitaplar, Düzenleme, eğitim), `GET /events` üzerinden canlı ilerleme (Server-Sent Events)
   ve `/files` üzerinden dosya yükleme ve indirme.
 - **MCP sunucusu:** `mimvox-mcp`; Claude Desktop, Claude Code ve diğer Model Context Protocol istemcilerinin
   seslerinizi listelemesini, metni seslendirip sesi geri almasını, bir belgeyi sesli kitap olarak okutmasını, bunu
@@ -335,7 +335,7 @@ Verilerinizin (sesler, veri kümeleri, eğitilmiş modeller, üretilen sesler) n
 
 <!-- Ekran görüntüleri, arayüz derlemesi tarafından gerçek uygulamadan üretilir; bkz. docs/screenshots/. -->
 
-| Kayıt | Eğitim |
+| Ses > Kayıt | Ses > Eğitim |
 | --- | --- |
 | ![Standart hazır ayarın bir bölümünü kaydetme](../../docs/screenshots/record.png) | ![Eğitim ilerlemesi](../../docs/screenshots/train.png) |
 
@@ -347,7 +347,7 @@ Verilerinizin (sesler, veri kümeleri, eğitilmiş modeller, üretilen sesler) n
 | --- | --- |
 | ![Bir kitabı bölüm bölüm sesli kitaba dönüştürme](../../docs/screenshots/book.png) | ![Anlatıcı, erkekler ve kadınlar için birer ses; konuşanları yerel bir model buldu](../../docs/screenshots/book-voices.png) |
 
-| Dublaj | Altyazılı video |
+| Düzenleme | Altyazılı video |
 | --- | --- |
 | ![Sizin sesinizle İngilizceye seslendirilmiş bir video](../../docs/screenshots/redub.png) | ![Fotoğraflarınızın üzerinde, her biri kendi zamanında başlayan altyazılar](../../docs/screenshots/redub-subtitles.png) |
 
