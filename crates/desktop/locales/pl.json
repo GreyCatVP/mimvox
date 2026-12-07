@@ -382,6 +382,8 @@
   "speak.model_holos": "Ukraiński z dokładnym akcentem ze słownika; + przed samogłoską zmienia akcent",
   "speak.language": "Język",
   "speak.language_caption": "W jakim języku jest napisany tekst",
+  "speak.text_language": "Tekst wygląda na inny język: {lang}. Wybrano: {picked}.",
+  "speak.switch_language": "Przełącz",
   "speak.stress_exact": "+ przed samogłoską zmienia akcent w słowie: співак+ом.",
   "speak.stress_hint": "Zły akcent? Wpisz + przed akcentowaną samogłoską: співак+ом.",
   "speak.exact_stress": "Dokładny akcent ukraiński",

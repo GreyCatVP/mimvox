@@ -368,6 +368,8 @@
   "speak.model_holos": "辞書に基づく正確な強勢のウクライナ語。母音の前に + を付けると強勢を変えられます",
   "speak.language": "言語",
   "speak.language_caption": "テキストが書かれている言語",
+  "speak.text_language": "テキストは別の言語のようです: {lang}。選択中: {picked}。",
+  "speak.switch_language": "切り替える",
   "speak.stress_exact": "母音の前に + を付けると、単語の強勢が変わります：співак+ом。",
   "speak.stress_hint": "強勢が違いますか？強勢のある母音の前に + を入力してください：співак+ом。",
   "speak.exact_stress": "ウクライナ語の正確な強勢",

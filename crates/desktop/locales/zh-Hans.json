@@ -368,6 +368,8 @@
   "speak.model_holos": "乌克兰语，按词典给出准确重音；在元音前加 + 可更改重音",
   "speak.language": "语言",
   "speak.language_caption": "文本所用的语言",
+  "speak.text_language": "文本似乎是另一种语言：{lang}。当前选择：{picked}。",
+  "speak.switch_language": "切换",
   "speak.stress_exact": "在元音前加 + 可更改单词的重音：співак+ом。",
   "speak.stress_hint": "重音不对？在重读元音前输入 +：співак+ом。",
   "speak.exact_stress": "准确的乌克兰语重音",

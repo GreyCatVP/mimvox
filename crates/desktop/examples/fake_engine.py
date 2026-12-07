@@ -624,6 +624,9 @@ def handle(data_dir, req):
             result = hello()
         elif method == "engine.language":
             result = {}
+        elif method == "text.language":
+            text = params.get("text") or ""
+            result = {"language": "uk" if any("\u0400" <= ch <= "\u04ff" for ch in text) else None}
         elif method == "voices.list":
             result = {"voices": VOICES}
         elif method == "voices.create":

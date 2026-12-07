@@ -375,6 +375,8 @@
   "speak.model_holos": "Ukrainian with exact stress from the dictionary; a + before a vowel changes one",
   "speak.language": "Language",
   "speak.language_caption": "What the text is written in",
+  "speak.text_language": "This text looks like {lang}, but {picked} is chosen.",
+  "speak.switch_language": "Switch",
   "speak.stress_exact": "A + before a vowel changes a word's stress: співак+ом.",
   "speak.stress_hint": "Wrong stress? Type + before the stressed vowel: співак+ом.",
   "speak.exact_stress": "Exact Ukrainian stress",
