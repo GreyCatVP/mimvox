@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from .. import aio, components, config, media, speech
+from ..i18n import t
 from ..registry import Context, EngineError
 from . import langs, subtitles
 
@@ -49,9 +50,6 @@ _PICTURE: dict[str, tuple[tuple[str, list[str]], ...]] = {
     "avi": (_X264, _MPEG4),
 }
 _SUBTITLE_TRACK = {"mp4": "mov_text", "m4v": "mov_text", "mov": "mov_text", "mkv": "ass", "webm": "webvtt"}
-_AS_TRACK = "the video has them as a track to turn on in the player."
-_NO_LIBASS = f"This ffmpeg build cannot draw subtitles (it has no libass), so they are not in the picture: {_AS_TRACK}"
-_NO_SUBTITLES = "This ffmpeg build cannot draw subtitles (it has no libass), and AVI takes no subtitle track."
 POSITIONS = ("bottom", "top")
 VIDEO_AUDIO_SR = 48000  # the video's audio track is written at the video standard rate
 FALLBACK_CONTAINER = "mkv"  # a video in another container (ts, flv, ...) is written as Matroska
@@ -130,7 +128,7 @@ def options(params: dict[str, Any], path: str | Path) -> Output:
     if out == "video" or keep:
         has_video = bool(media.probe(path).get("has_video"))
     if out == "video" and not has_video:
-        raise EngineError("bad_request", 'This file has no picture, so there is no video to write: use output "audio".')
+        raise EngineError("bad_request", t("redub.no_picture"))
     subs = params.get("subtitles", False)
     if not isinstance(subs, bool):
         raise EngineError("bad_request", "'subtitles' must be true or false")
@@ -476,13 +474,11 @@ def _attempts(files: _SubFiles | None) -> list[_Attempt]:
 def _subtitle_setup(
     source: str | Path, container: str, encoders: set[str], plan: subtitles.Plan, start: float
 ) -> tuple[_SubFiles | None, dict[str, Any]]:
-    items = subtitles.cues([(a + start, b + start, t) for a, b, t in plan.lines or []])
+    items = subtitles.cues([(a + start, b + start, text) for a, b, text in plan.lines or []])
     fields: dict[str, Any] = {"subtitles_burned": False, "subtitle_lines": len(items)}
     if not items:
         fields["subtitle_note"] = (
-            "Convert voice keeps the original words without a transcript, so there is no text for subtitles."
-            if plan.lines is None
-            else "Nothing was spoken, so the video has no subtitles."
+            t("redub.subtitles_no_transcript") if plan.lines is None else t("redub.subtitles_nothing_spoken")
         )
         return None, fields
     width, height = picture_size(source)
@@ -491,7 +487,7 @@ def _subtitle_setup(
     track = codec if codec in encoders else None
     burned_track = None if container in _FASTSTART else track
     if "subtitles" not in media._ffmpeg_filters():
-        fields["subtitle_note"] = _NO_LIBASS if track else _NO_SUBTITLES
+        fields["subtitle_note"] = t("redub.subtitles_no_libass_track") if track else t("redub.subtitles_no_libass")
         return _SubFiles(ass, srt, [], track, burned_track), fields
     choices = _PICTURE.get(container, _PICTURE[FALLBACK_CONTAINER])
     burn = [c for c in choices if c[0] in encoders]
@@ -500,8 +496,9 @@ def _subtitle_setup(
         burn.insert(0, (hw, media.h264_hardware_args(hw, HW_QUALITY)))
     if not burn:
         fields["subtitle_note"] = (
-            f"This ffmpeg build has no video encoder for {container.upper()}, so the subtitles could not be drawn "
-            "into the picture" + (f": {_AS_TRACK}" if track else ".")
+            t("redub.subtitles_no_encoder_track", container=container.upper())
+            if track
+            else t("redub.subtitles_no_encoder", container=container.upper())
         )
     return _SubFiles(ass, srt, burn, track, burned_track), fields
 
@@ -510,16 +507,13 @@ def _subtitle_note(container: str, files: _SubFiles, attempt: _Attempt, err: str
     """None when the subtitles came out as planned (the note of a plan without burning is already set)."""
     if attempt.picture is not None:
         if files.burned_track and not attempt.track:
-            return (
-                "The subtitles are drawn into the picture only: the "
-                f"{container.upper()} file did not take them as a track ({err})."
-            )
+            return t("redub.subtitles_picture_only", container=container.upper(), error=err)
         return None
     if not files.burn:
-        return f"The subtitles could not be added to the video ({err})." if files.track and not attempt.track else None
+        return t("redub.subtitles_not_added", error=err) if files.track and not attempt.track else None
     if attempt.track:
-        return f"The subtitles could not be drawn into the picture ({err}): {_AS_TRACK}"
-    return f"The subtitles could not be added to the video ({err})."
+        return t("redub.subtitles_not_drawn", error=err)
+    return t("redub.subtitles_not_added", error=err)
 
 
 def mux(
@@ -537,7 +531,7 @@ def mux(
     _, _, encoders, _ = media._ffmpeg_lists()
     choices = [c for c in _CONTAINERS.get(container, _CONTAINERS[FALLBACK_CONTAINER]) if c[0] in encoders]
     if not choices:
-        raise EngineError("not_ready", f"{container.upper()} videos cannot be written on this computer.")
+        raise EngineError("not_ready", t("redub.container_unsupported", container=container.upper()))
     start = _audio_start(source)
     files, fields = None, {}
     if subs is not None:
@@ -563,4 +557,4 @@ def mux(
         last = media._tail(res.stderr)
         log.warning("mux %s failed (%s): %s", dest.name, last, attempt)
         part.unlink(missing_ok=True)
-    raise EngineError("internal", "The video could not be written.", last)
+    raise EngineError("internal", t("redub.video_not_written"), last)

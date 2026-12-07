@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config, media, paths
+from .i18n import t
 from .registry import EngineError, method
 
 log = logging.getLogger("mimvox.results")
@@ -262,7 +263,7 @@ def playable(data: config.DataDir, path: Any) -> dict[str, str]:
     if not media._inside(real, data.outputs):
         raise EngineError("bad_request", "only results in the outputs folder can be played this way")
     if not real.is_file():
-        raise EngineError("not_found", "This result is not there any more.")
+        raise EngineError("not_found", t("results.gone"))
     cached = _play_cached(data, real)
     if cached:
         return {"path": path, "path_play": cached if cached != real else path}

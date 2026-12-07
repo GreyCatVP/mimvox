@@ -659,7 +659,7 @@ impl RecordState {
         } else if let Some(why) = v
             .get("music_reason")
             .and_then(Value::as_str)
-            .filter(|w| w.contains("not installed") || w.contains("failed"))
+            .filter(|_| matches!(v.get("music_reason_code").and_then(Value::as_str), Some("not_installed" | "failed")))
         {
             msg.push(tf("record.combined_music_kept", &[("why", &why)]));
         }

@@ -31,6 +31,7 @@ from .. import (
 )
 from .. import audio_util as au
 from ..backends import names
+from ..i18n import t
 from ..registry import Context, EngineError, failure, method
 from . import langs, render, subtitles, transcribe, video
 
@@ -46,7 +47,7 @@ def _path(params: dict[str, Any]) -> Path:
         raise EngineError("bad_request", "'path' must be a file path")
     path = Path(p).absolute()
     if not path.is_file():
-        raise EngineError("not_found", "The file is not there any more. Choose it again.", f"file not found: {path}")
+        raise EngineError("not_found", t("redub.file_gone"), f"file not found: {path}")
     return path
 
 
@@ -62,9 +63,7 @@ def _num(params: dict[str, Any], key: str, default: float, lo: float, hi: float)
 def _models_not_loading() -> None:
     st = tts.models_status()
     if "loading" in st.values() or "paused" in st.values():
-        raise EngineError(
-            "not_ready", "The models are loading, or a training is using the graphics card. Try again soon."
-        )
+        raise EngineError("not_ready", t("redub.models_loading"), reason="loading")
 
 
 def _reg_job(
@@ -83,11 +82,11 @@ def _reg_job(
                 await speech.yield_gpu()
             await fn(job, finish)
         except (asyncio.CancelledError, transcribe.Cancelled):
-            finish(error_event, {"code": "cancelled", "message": "Redub was cancelled."})
+            finish(error_event, {"code": "cancelled", "message": t("redub.cancelled")})
         except speech.SpeechError as exc:
             finish(error_event, exc.engine_error().payload())
         except Exception as exc:
-            finish(error_event, failure(exc, "Redub stopped because of an error."))
+            finish(error_event, failure(exc, t("redub.failed")))
         finally:
             tts.release_job(job)
 
@@ -127,9 +126,6 @@ async def redub_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-_MODE_NOTE = "Run setup (setup.sh / setup.cmd) to download it."
-
-
 def _language(params: dict[str, Any], key: str, default: str = "auto") -> str | None:
     lang = params.get(key, default)
     lang = default if lang in (None, "") else lang
@@ -159,30 +155,28 @@ def _translate_to(params: dict[str, Any]) -> str | None:
 
 
 def _translator(params: dict[str, Any]) -> str | None:
-    t = params.get("translator")
-    if t in (None, ""):
+    tr = params.get("translator")
+    if tr in (None, ""):
         return None
-    if t not in langs.TRANSLATORS:
+    if tr not in langs.TRANSLATORS:
         raise EngineError("bad_request", f"'translator' must be one of {', '.join(langs.TRANSLATORS)}")
-    return str(t)
+    return str(tr)
 
 
 def _check_speech_ready(data: config.DataDir, translate: bool) -> None:
     _models_not_loading()
     if importlib.util.find_spec("whisper") is None:
-        raise EngineError(
-            "not_ready", "Speech recognition is missing. Reinstall Mimvox to add it.", "openai-whisper is not installed"
-        )
+        raise EngineError("not_ready", t("redub.whisper_missing"), "openai-whisper is not installed")
     if translate:
         models = data.root / "runtime" / "models"
         if not langs.installed_translators(models):
             folder = models / langs.NLLB_DIR_NAME
-            raise EngineError("not_ready", f"The translation model is not installed. {_MODE_NOTE}", str(folder))
+            raise EngineError("not_ready", t("redub.translation_missing", scripts="setup.sh / setup.cmd"), str(folder))
         for mod in ("transformers", "sentencepiece"):
             if importlib.util.find_spec(mod) is None:
                 raise EngineError(
                     "not_ready",
-                    "Translation is missing a part. Install Translation again in Settings > Modules.",
+                    t("redub.translation_part_missing"),
                     f"'{mod}' is not installed in the engine environment (translation)",
                 )
 
@@ -218,14 +212,14 @@ async def _prepare(ctx: Context, data: config.DataDir, path: Path, separate: boo
         # The speech model may still be loading at engine start: do not compete with it.
         await tts.wait_settled(180.0)
         if "paused" in tts.models_status().values():
-            ctx.emit("redub.prepared", {"ok": False, "message": "The graphics card is in use by a training."})
+            ctx.emit("redub.prepared", {"ok": False, "message": t("redub.gpu_training")})
             return
         if separate:
             try:
                 stems = await video.separate(ctx, data, path, background=True)
                 out.update(separated=True, separation_s=stems.total_s, separation_device=stems.device)
             except speech.Cancelled:
-                out.update(separated=False, separation_note="The separation gave way to another job.")
+                out.update(separated=False, separation_note=t("redub.separation_gave_way"))
             except speech.SpeechError as exc:
                 log.warning("preload separation failed: %s", exc.message)
                 out.update(separated=False, separation_note=exc.engine_error().message)
@@ -235,10 +229,10 @@ async def _prepare(ctx: Context, data: config.DataDir, path: Path, separate: boo
         out["elapsed_s"] = round(time.time() - t0, 2)
         ctx.emit("redub.prepared", out)
     except speech.Cancelled:
-        ctx.emit("redub.prepared", {**out, "ok": False, "message": "Preparing gave way to another job."})
+        ctx.emit("redub.prepared", {**out, "ok": False, "message": t("redub.prepare_gave_way")})
     except Exception as exc:
         log.warning("prepare failed: %s", exc)
-        ctx.emit("redub.prepared", {**out, "ok": False, **failure(exc, "Redub could not prepare its models.")})
+        ctx.emit("redub.prepared", {**out, "ok": False, **failure(exc, t("redub.prepare_failed"))})
     finally:
         if warm:
             _PREPARING[0] = False
@@ -304,7 +298,7 @@ def _segments(params: dict[str, Any], mode: str = "respeak") -> list[dict[str, A
         heard = [w for w in s.get("words") or [] if isinstance(w, list | tuple) and len(w) == 3]
         out.append({"start": start, "end": end, "text": text, "words": heard})
     if not out:
-        raise EngineError("bad_request", "Every line is empty.")
+        raise EngineError("bad_request", t("redub.lines_empty"))
     out.sort(key=lambda s: s["start"])
     return out
 
@@ -336,20 +330,15 @@ def _speak_language(params: dict[str, Any], segs: list[dict[str, Any]]) -> str:
     if backends.for_language(code) is None:
         name = _LANG_NAMES.get(code, f"the language {code!r}")
         spoken = ", ".join(sorted(backends.languages()))
-        raise EngineError(
-            "bad_request",
-            f"The voice cannot speak {name} yet (it speaks {spoken}). Translate the text first with Translate & dub.",
-        )
+        raise EngineError("bad_request", t("redub.cannot_speak", language=name, spoken=spoken))
     return code
 
 
 _STATS = ("timing", "stretched", "overrun", "pushed", "drift_s", "max_push_s")
 
 
-_NO_SEPARATOR = (
-    "The background could not be kept, so the result has the new voice only. To keep it, install Music removal in "
-    "Settings > Modules."
-)
+def _no_separator() -> str:
+    return t("redub.no_separator")
 
 
 def ranges(parts: list[tuple[str, float]]) -> dict[str, tuple[float, float]]:
@@ -376,14 +365,14 @@ async def _stems(
         return None, None
     emit.stage("separate", 0)
     if not await aio.run_io(video.installed, data):
-        return None, _NO_SEPARATOR
+        return None, _no_separator()
     try:
         stems = await video.separate(
             ctx, data, path, lambda st, pct: emit.stage("separate", pct if st == "separate" else 0)
         )
     except speech.SpeechError as exc:
         log.warning("separation failed: %s", exc.message)
-        return None, "The background could not be separated, so the result has the new voice only."
+        return None, t("redub.separation_failed")
     emit.stage("separate", 100)
     return stems, None
 
@@ -547,7 +536,7 @@ class _Voice:
         if backend is None:
             raise EngineError(
                 "bad_request",
-                f"No installed voice model speaks {names.name(lang)}. Install one in Settings > Modules.",
+                t("redub.no_model_for_language", language=names.name(lang)),
                 f"no voice model speaks {lang!r}",
             )
         return backend
@@ -555,20 +544,18 @@ class _Voice:
     def respeak_worker(self, lang: str = "en") -> rvc.RvcWorker | None:
         st = tts.models_status()
         if not self.ref.is_file():
-            raise EngineError("not_found", "This voice has no recording yet. Record or add one first.")
+            raise EngineError("not_found", t("redub.no_recording"))
         backend = self.backend(lang)
         try:
             tts.check_backend_ready(backend)
         except EngineError as exc:
             if exc.code == "no_memory":
                 raise
-            raise EngineError(
-                "not_ready", "The speech model is loading, or a training is using the graphics card. Try again soon."
-            ) from None
+            raise EngineError("not_ready", t("redub.speech_model_loading"), reason="loading") from None
         if self.trained and self.index_rate > 0:
             worker = rvc.get(self.ctx.runtime)
             if worker is None or st["rvc"] != "ready":
-                raise EngineError("not_ready", "The trained voice is still loading. Try again in a moment.")
+                raise EngineError("not_ready", t("redub.trained_voice_still_loading"), reason="loading")
             return worker
         return None
 
@@ -622,7 +609,7 @@ async def redub_dub(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
             res = await transcribe.run(path, lang, target, workdir, emit, sp, translator)
             segs = res["segments"]
             if not segs:
-                raise EngineError("bad_request", "No speech was found in this file.")
+                raise EngineError("bad_request", t("redub.no_speech"))
             res["review"] = review
             res.setdefault("target_language", target)
             if review:
@@ -745,16 +732,10 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     worker: rvc.RvcWorker | None = None
     if mode == "convert":
         if not trained:
-            raise EngineError(
-                "bad_request",
-                "This voice is not trained, so a file cannot be converted to it. Train the voice first, or use "
-                "Translate & dub.",
-            )
+            raise EngineError("bad_request", t("redub.not_trained"))
         worker = rvc.get(ctx.runtime)
         if worker is None or st["rvc"] != "ready":
-            raise EngineError(
-                "not_ready", "The trained voice is loading, or a training is using the graphics card. Try again soon."
-            )
+            raise EngineError("not_ready", t("redub.trained_voice_loading"), reason="loading")
     else:
         worker = voice.respeak_worker(lang)
     choice = voice.accent_for(lang) if mode == "respeak" else accent.Choice("own")
@@ -776,7 +757,7 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
             emit.stage("decode", 0)
             source, _ = await aio.run_io(media.read_audio, path, sr=render.SR)
             if len(source) < render.SR * 0.2:
-                raise EngineError("bad_request", "This file has no usable audio.")
+                raise EngineError("bad_request", t("redub.no_usable_audio"))
             total_s = len(source) / float(render.SR)
             emit.stage("decode", 100)
             stems, note = await _stems(ctx, data, path, emit, separate)
@@ -788,9 +769,9 @@ async def redub_render(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
                     source = await aio.run_io(lambda: np.asarray(stems.vocals(), dtype=np.float32).mean(axis=0))
                 elif separate:
                     note = (
-                        "The voice could not be separated from the background, so the whole sound track was "
-                        "converted, music included."
-                        + (" Run setup again to install the music-removal model." if note == _NO_SEPARATOR else "")
+                        t("redub.converted_whole_track_no_model")
+                        if note == _no_separator()
+                        else t("redub.converted_whole_track")
                     )
                 track = await render.convert(source, workdir, worker, pth, idx, index_rate, progress)
                 extra: dict[str, Any] = {}
@@ -875,14 +856,14 @@ def _source(path: Path) -> tuple[dict[str, Any], str]:
     """Blocking: (the probe, the video container)."""
     info = media.probe(path)
     if not info["has_audio"] or float(info["duration_s"] or 0) < 0.2:
-        raise EngineError("bad_request", "This file has no usable audio.")
+        raise EngineError("bad_request", t("redub.no_usable_audio"))
     return info, videoexport.own_format(path, bool(info["has_video"]))
 
 
 def _decode_source(path: Path, channels: int) -> np.ndarray:
     track = media.decode_pcm(path, render.SR, channels=1 if channels == 1 else 2)
     if track.shape[-1] < render.SR * 0.2:
-        raise EngineError("bad_request", "This file has no usable audio.")
+        raise EngineError("bad_request", t("redub.no_usable_audio"))
     return track
 
 
@@ -918,7 +899,7 @@ async def _subtitles_only(ctx: Context, data: config.DataDir, path: Path, params
         try:
             emit.stage("subtitles", 0)
             shift = await aio.run_io(videoexport.audio_offset, path) if is_video else 0.0
-            shifted = [(a + shift, b + shift, t) for a, b, t in lines]
+            shifted = [(a + shift, b + shift, text) for a, b, text in lines]
             heard = [[(float(ws) + shift, float(we) + shift, str(w)) for ws, we, w in s["words"]] for s in segs]
             subs = await aio.run_io(videoexport.given_cues, shifted, lang, heard)
             req = videoexport.Request(

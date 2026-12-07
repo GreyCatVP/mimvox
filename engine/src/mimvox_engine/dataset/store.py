@@ -11,6 +11,7 @@ import numpy as np
 import soundfile as sf
 
 from .. import paths
+from ..i18n import t
 from ..registry import EngineError, method
 from . import pace, quality
 from ._audio import HOP_S, read_audio, resample, write_wav
@@ -36,7 +37,7 @@ def _voice_dir(ctx: Any, params: dict[str, Any]) -> Path:
         raise EngineError("bad_request", "Missing or invalid 'voice_id'.")
     vdir = Path(ctx.data_dir) / "voices" / vid
     if not vdir.is_dir():
-        raise EngineError("not_found", "This voice is not there any more.", f"Voice not found: {vid}")
+        raise EngineError("not_found", t("dataset.voice_gone"), f"Voice not found: {vid}")
     return vdir
 
 
@@ -51,12 +52,6 @@ def _ddir(vdir: str | Path) -> Path:
     return Path(vdir) / "dataset"
 
 
-def _files_name(ns: list[int], files: list[int]) -> str:
-    if len(files) == 1:
-        return "the recording from files"
-    return f"recording {', '.join(str(files.index(n) + 1) for n in ns)} from files"
-
-
 def _advice(bad: list[int], warn: list[int], files: list[int]) -> str:
     """Reading parts by their number; a recording added from files by its place among them, never its internal index."""
     ns, worse = (bad, True) if bad else (warn, False)
@@ -66,17 +61,14 @@ def _advice(bad: list[int], warn: list[int], files: list[int]) -> str:
     if reading:
         nums = ", ".join(map(str, reading))
         out.append(
-            f"Re-record part {nums}: it has problems and is not counted."
-            if worse
-            else f"Part {nums} could be better; check the tips and re-record if you can."
+            t("dataset.advice.reading_bad", parts=nums) if worse else t("dataset.advice.reading_warn", parts=nums)
         )
-    if from_files:
-        name = _files_name(from_files, files)
-        name = name[0].upper() + name[1:]
+    if from_files and len(files) == 1:
+        out.append(t("dataset.advice.file_bad") if worse else t("dataset.advice.file_warn"))
+    elif from_files:
+        nums = ", ".join(str(files.index(n) + 1) for n in from_files)
         out.append(
-            f"{name} has problems and is not counted; a cleaner file would help."
-            if worse
-            else f"{name} could be better; a cleaner file would help."
+            t("dataset.advice.files_bad", numbers=nums) if worse else t("dataset.advice.files_warn", numbers=nums)
         )
     return " ".join(out)
 
@@ -221,7 +213,7 @@ def cut_media(vdir: str | Path, start_s: float, end_s: float) -> tuple[np.ndarra
         sr = int(sf.info(path).samplerate)
         y, _ = sf.read(path, start=int(start_s * sr), stop=int(end_s * sr), dtype="float32", always_2d=False)
     except (OSError, RuntimeError):
-        raise EngineError("not_found", "This voice has no media yet. Add media files first.") from None
+        raise EngineError("not_found", t("dataset.no_media")) from None
     if y.ndim > 1:
         y = y.mean(axis=1)
     return _fade(np.ascontiguousarray(y, dtype=np.float32), sr), sr
@@ -309,7 +301,7 @@ def _summary(vdir: str | Path, meta: dict[str, Any]) -> dict[str, Any]:
                 "index": n,
                 "duration_s": round(dur, 2),
                 "verdict": info.get("verdict", "ok"),
-                "issues": info.get("issues", []),
+                "issues": quality.issue_texts(info.get("issues", [])),
             }
         )
     stale = [k for k in meta["parts"] if int(k) not in {p["index"] for p in parts}]
@@ -326,10 +318,7 @@ def _summary(vdir: str | Path, meta: dict[str, Any]) -> dict[str, Any]:
     bad = [p["index"] for p in parts if p["verdict"] == "bad"]
     warn = [p["index"] for p in parts if p["verdict"] == "warn"]
     extra = _advice(bad, warn, sorted(p["index"] for p in parts if p["index"] >= FILES_PART_MIN))
-    if not parts:
-        message = "No recordings yet. Read the first part aloud to get started."
-    else:
-        message = message_for(usable, level, extra)
+    message = message_for(usable, level, extra) if parts else t("dataset.no_recordings")
     out: dict[str, Any] = {
         "total_minutes": round(total, 2),
         "usable_minutes": round(usable, 2),
@@ -382,9 +371,9 @@ def dataset_add(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     n = _part_index(params)
     y, sr = read_audio(params.get("path"))
     if len(y) < sr * 0.3:
-        raise EngineError("bad_request", "This recording is empty or too short.")
+        raise EngineError("bad_request", t("dataset.recording_too_short"))
     if sr < quality.MIN_SAMPLE_RATE:
-        raise EngineError("bad_request", f"Sample rate too low ({sr} Hz): record at 44.1 or 48 kHz.")
+        raise EngineError("bad_request", t("dataset.sample_rate_too_low", rate=sr))
     if sr > MAX_RATE:
         y, sr = resample(y, sr, 44100), 44100
     y = y - float(np.mean(y))
@@ -414,7 +403,12 @@ def dataset_add(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         _save_meta(vdir, meta)
         summary = _summary(vdir, meta)
     return {
-        "part": {"index": n, "duration_s": round(len(y) / sr, 2), "verdict": verdict, "issues": issues},
+        "part": {
+            "index": n,
+            "duration_s": round(len(y) / sr, 2),
+            "verdict": verdict,
+            "issues": quality.issue_texts(issues),
+        },
         "summary": summary,
     }
 

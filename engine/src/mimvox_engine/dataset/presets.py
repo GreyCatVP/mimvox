@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..i18n import t
 from ..registry import EngineError, method
 from . import lang
 from .text import count_units, est_seconds
@@ -71,15 +72,26 @@ def parse_preset(raw: str, fallback_id: str, language: str = lang.DEFAULT) -> di
             buf.append(line)
     flush()
     total = sum(p["est_seconds"] for p in parts) / 60.0
+    preset_id = meta.get("id", fallback_id)
+    title, description = _front(preset_id) or (meta.get("title", fallback_id.title()), meta.get("description", ""))
     return {
-        "id": meta.get("id", fallback_id),
-        "title": meta.get("title", fallback_id.title()),
-        "description": meta.get("description", ""),
+        "id": preset_id,
+        "title": title,
+        "description": description,
         "target_minutes": float(meta["target_minutes"]) if meta.get("target_minutes") else round(total, 1),
         "trains_rvc": _parse_bool(meta.get("trains_rvc", "false")),
         "language": language,
         "parts": parts,
     }
+
+
+def _front(preset_id: str) -> tuple[str, str] | None:
+    """The title and description of a preset of ours in the client's language; its parts stay in the reading's."""
+    return {
+        "quick": (t("presets.quick.title"), t("presets.quick.description")),
+        "standard": (t("presets.standard.title"), t("presets.standard.description")),
+        "pro": (t("presets.pro.title"), t("presets.pro.description")),
+    }.get(preset_id)
 
 
 def _language_dir(root: Path, code: str) -> Path | None:
@@ -98,13 +110,10 @@ def available_languages() -> list[str]:
     return [code for code in lang.LANGUAGES if _language_dir(root, code) is not None]
 
 
-_NO_PRESETS = "The texts to read aloud are missing. Reinstall Mimvox to add them."
-
-
 def load_presets(language: str = lang.DEFAULT) -> list[dict[str, Any]]:
     root = presets_dir()
     if not root.is_dir():
-        raise EngineError("not_found", _NO_PRESETS, f"Presets folder not found: {root}")
+        raise EngineError("not_found", t("presets.missing"), f"Presets folder not found: {root}")
     d = _language_dir(root, language)
     if d is None:
         return []
@@ -134,12 +143,12 @@ def presets_list(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         raise EngineError("bad_request", str(exc)) from None
     if not presets_dir().is_dir():
-        raise EngineError("not_found", _NO_PRESETS, f"Presets folder not found: {presets_dir()}")
+        raise EngineError("not_found", t("presets.missing"), f"Presets folder not found: {presets_dir()}")
     available = available_languages()
     if code not in available:
         names = ", ".join(available) or "none"
         raise EngineError(
-            "bad_request", f"There are no texts to read aloud in {lang.get(code).name} yet.", f"available: {names}"
+            "bad_request", t("presets.no_texts_in_language", language=lang.get(code).name), f"available: {names}"
         )
     return {
         "language": code,

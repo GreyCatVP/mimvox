@@ -372,6 +372,7 @@ def media_combine(data_dir, params):
         "music_removed": False,
         "music_files": 0,
         "music_reason": "turned off" if params.get("remove_music") is False else None,
+        "music_reason_code": "off" if params.get("remove_music") is False else None,
     }
 
 
@@ -621,6 +622,8 @@ def handle(data_dir, req):
     try:
         if method == "hello":
             result = hello()
+        elif method == "engine.language":
+            result = {}
         elif method == "voices.list":
             result = {"voices": VOICES}
         elif method == "voices.create":

@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import concurrent.futures
 import contextlib
+import contextvars
 import importlib
 import inspect
 import itertools
@@ -18,12 +19,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from . import __version__, aio, config, media, memguard, paths, textlang
+from . import __version__, aio, config, i18n, media, memguard, paths, textlang
+from .i18n import t
 from .registry import EngineError, failure, handlers, method, methods
 
 log = logging.getLogger("mimvox.server")
 
 SHUTDOWN_GRACE_S = 20.0
+_CLIENT: contextvars.ContextVar[str] = contextvars.ContextVar("mimvox_client", default="")
 
 
 class Server:
@@ -43,6 +46,7 @@ class Server:
         self._cancelled: set[str] = set()
         self._requests: set[asyncio.Task[Any]] = set()
         self._closing = False
+        self.languages: dict[str, str] = {}
         self.stopped: asyncio.Future[None] = self.loop.create_future()
         self.device: dict[str, Any] = {
             "backend": config.backend(runtime),
@@ -99,7 +103,7 @@ class Server:
         return job
 
     def _create_job(self, job: str, fn: Callable[[str], Any]) -> None:
-        body = fn(job) if inspect.iscoroutinefunction(fn) else self.loop.run_in_executor(aio.IO, fn, job)
+        body = fn(job) if inspect.iscoroutinefunction(fn) else aio.run_io(fn, job)
         self._jobs[job] = self.loop.create_task(self._run_job(job, body), name=job)
 
     async def _run_job(self, job: str, body: Any) -> None:
@@ -109,7 +113,7 @@ class Server:
             if not self._closing:
                 log.info("job %s cancelled", job)
         except Exception as exc:
-            self.emit("job.error", failure(exc, "The task stopped because of an error."), job=job)
+            self.emit("job.error", failure(exc, t("errors.task_failed")), job=job)
         finally:
             self._jobs.pop(job, None)
             self._cancelled.discard(job)
@@ -144,6 +148,9 @@ class Server:
             if not isinstance(req, dict):
                 raise EngineError("bad_request", "invalid request: request must be an object")
             rid = req.get("id")
+            client = req.get("client")
+            _CLIENT.set(client if isinstance(client, str) else "")
+            i18n.set_language(self.languages.get(_CLIENT.get(), i18n.DEFAULT))
             name = req.get("method")
             params = req.get("params") or {}
             if not isinstance(name, str) or not isinstance(params, dict):
@@ -154,24 +161,22 @@ class Server:
                 return
             handler = handlers().get(name)
             if handler is None:
-                raise EngineError(
-                    "not_found", "The voice engine does not know this request.", f"unknown method {name!r}"
-                )
+                raise EngineError("not_found", t("errors.unknown_request"), f"unknown method {name!r}")
             if inspect.iscoroutinefunction(handler):
                 result = await handler(self, params)
             else:
-                result = await self.loop.run_in_executor(aio.IO, handler, self, params)
+                result = await aio.run_io(handler, self, params)
             self._result(rid, result if isinstance(result, dict) else {})
         except EngineError as exc:
             self._error(rid, exc)
         except ValueError as exc:
-            self._error(rid, EngineError("bad_request", "The request is not valid.", f"invalid request: {exc}"))
+            self._error(rid, EngineError("bad_request", t("errors.invalid_request"), f"invalid request: {exc}"))
         except asyncio.CancelledError:
-            self._error(rid, EngineError("cancelled", "The voice engine is shutting down."))
+            self._error(rid, EngineError("cancelled", t("errors.shutting_down")))
             raise
         except Exception as exc:
             log.error("request failed: %s", traceback.format_exc())
-            self._error(rid, EngineError("internal", "Something went wrong.", f"{type(exc).__name__}: {exc}"))
+            self._error(rid, EngineError("internal", t("errors.internal"), f"{type(exc).__name__}: {exc}"))
 
     def request_shutdown(self) -> None:
         if not self.stopped.done():
@@ -188,12 +193,12 @@ class Server:
             await training.on_shutdown()  # kills Applio first, leaving the run resumable (interrupted)
         except Exception:
             log.exception("could not stop the training")
-        requests = [t for t in self._requests if not t.done()]
+        requests = [r for r in self._requests if not r.done()]
         if requests:  # requests are short: let the ones in flight answer (a job they start is cancelled below)
             await asyncio.wait(requests, timeout=10.0)
-        tasks = [t for t in list(self._jobs.values()) + list(self._requests) if not t.done()]
-        for t in tasks:
-            t.cancel()
+        tasks = [task for task in list(self._jobs.values()) + list(self._requests) if not task.done()]
+        for task in tasks:
+            task.cancel()
         if tasks:
             _done, pending = await asyncio.wait(tasks, timeout=SHUTDOWN_GRACE_S)
             if pending:
@@ -346,6 +351,12 @@ def hello_info(ctx: Server) -> dict[str, Any]:
 @method("hello")
 async def hello(ctx: Server, params: dict[str, Any]) -> dict[str, Any]:
     return hello_info(ctx)
+
+
+@method("engine.language")
+async def engine_language(ctx: Server, params: dict[str, Any]) -> dict[str, Any]:
+    ctx.languages[_CLIENT.get()] = i18n.normalize(params.get("language"))
+    return {}
 
 
 @method("tts.languages")

@@ -448,7 +448,17 @@ impl EngineClient {
     }
 
     pub fn request_with_id(&self, id: u64, method: &str, params: serde_json::Value) {
-        let line = serde_json::json!({ "id": id.to_string(), "method": method, "params": params }).to_string();
+        self.request_as(id, None, method, params);
+    }
+
+    /// [`EngineClient::request_with_id`] for another client sharing this engine (`client` names it): the engine keeps
+    /// the language of its sentences per client.
+    pub fn request_as(&self, id: u64, client: Option<&str>, method: &str, params: serde_json::Value) {
+        let mut req = serde_json::json!({ "id": id.to_string(), "method": method, "params": params });
+        if let Some(client) = client {
+            req["client"] = client.into();
+        }
+        let line = req.to_string();
         if let Err(e) = self.write_line(&line) {
             (self.sink)(
                 self.id,

@@ -10,6 +10,7 @@ from typing import Any
 
 from . import textlang
 from .backends import names
+from .i18n import t
 
 SIDECAR_SUFFIX = ".omnivoice.json"
 
@@ -385,15 +386,11 @@ def for_output(reference: str | Path, lang: str) -> tuple[Path, str | None]:
 
 def note(clip_lang: str, lang: str) -> str:
     clip, out = names.name(clip_lang), names.name(lang)
-    text = (
-        f"The reference clip is {clip} speech, so the {out} carries a {clip} accent. Add an {out} reference "
-        if out[:1] in "AEIOU"
-        else f"The reference clip is {clip} speech, so the {out} carries a {clip} accent. Add a {out} reference "
-    )
-    text += "clip in Voices"
     if lang == "en":
-        text += ", or choose the native accent"
-    return text + "."
+        return t("reflang.foreign_clip_native", clip=clip, output=out)
+    if out[:1] in "AEIOU":
+        return t("reflang.foreign_clip_an", clip=clip, output=out)
+    return t("reflang.foreign_clip", clip=clip, output=out)
 
 
 def fields(reference: str | Path, lang: str, native: bool = False) -> dict[str, Any]:

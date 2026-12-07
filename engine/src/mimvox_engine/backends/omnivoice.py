@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import aio, components, config, marks
+from ..i18n import t
 from ..registry import EngineError
 from ..workerproc import WorkerCancelled, WorkerClient, WorkerDied, WorkerError, child_env, isolated
 from . import SynthParams, TtsBackend
@@ -269,8 +270,7 @@ class OmniVoiceBackend(TtsBackend):
                 raise
             raise WorkerError(
                 "no_memory",
-                "OmniVoice cannot run now: neither the graphics card nor the RAM has enough free memory for it. "
-                "Close other programs, or pick another model.",
+                t("worker.oom.neither", label="OmniVoice"),
             ) from exc
 
     async def release(self) -> None:
@@ -306,13 +306,13 @@ class OmniVoiceBackend(TtsBackend):
         try:
             return await self._call(op, params, fallback, **self.limits())
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "Generation was cancelled.") from exc
+            raise EngineError("cancelled", t("tts.cancelled")) from exc
         except WorkerError as exc:
             self._forget_on_refusal(exc)
             self.ran_short = exc.code in ("no_memory", "no_vram")
-            raise exc.engine_error("OmniVoice could not make the speech.") from exc
+            raise exc.engine_error(t("backends.could_not_speak", model="OmniVoice")) from exc
         except WorkerDied as exc:
-            raise EngineError("internal", "OmniVoice stopped while making the speech.", str(exc)) from exc
+            raise EngineError("internal", t("backends.stopped_speaking", model="OmniVoice"), str(exc)) from exc
 
     async def design(self, text: str, lang: str, description: str, out_path: str | Path) -> str:
         lang = (lang or "").lower()
@@ -376,14 +376,14 @@ class OmniVoiceBackend(TtsBackend):
                 "warm", {"ref": ref, **({"ref_text": reference_text} if reference_text else {})}, **self.limits()
             )
         except WorkerCancelled as exc:
-            raise EngineError("cancelled", "Preparing the voice was cancelled.") from exc
+            raise EngineError("cancelled", t("backends.prepare_cancelled")) from exc
         except WorkerError as exc:
             self._forget_on_refusal(exc)
             if exc.code == "no_memory":
                 raise EngineError("no_memory", exc.message) from exc
-            raise EngineError("internal", "OmniVoice could not prepare the voice.", exc.message) from exc
+            raise EngineError("internal", t("backends.could_not_prepare", model="OmniVoice"), exc.message) from exc
         except WorkerDied as exc:
-            raise EngineError("internal", "OmniVoice stopped while preparing the voice.", str(exc)) from exc
+            raise EngineError("internal", t("backends.stopped_preparing", model="OmniVoice"), str(exc)) from exc
         self._mark_warm(ref)
 
     async def inspect(self, reference: str, detect: bool = True) -> str | None:

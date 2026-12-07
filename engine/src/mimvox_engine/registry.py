@@ -17,16 +17,20 @@ log = logging.getLogger("mimvox.engine")
 
 class EngineError(Exception):
     """``message`` is one plain sentence a person can read; technical text (exception, path, ffmpeg output) goes in
-    ``detail``, which the API passes on and the app only logs."""
+    ``detail``, which the API passes on and the app only logs. ``reason`` is a stable word for clients that act on
+    the cause, since ``message`` is in the client's language."""
 
-    def __init__(self, code: str, message: str, detail: str | None = None) -> None:
+    def __init__(self, code: str, message: str, detail: str | None = None, reason: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.detail = detail
+        self.reason = reason
 
     def payload(self) -> dict[str, str]:
         out = {"code": self.code, "message": self.message}
+        if self.reason:
+            out["reason"] = self.reason
         if self.detail:
             out["detail"] = self.detail
         return out

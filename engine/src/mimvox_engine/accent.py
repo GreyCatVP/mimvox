@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from . import audio_util as au
+from .i18n import t
 from .registry import EngineError
 
 log = logging.getLogger("mimvox.accent")
@@ -33,13 +34,13 @@ F0_SR = 16000
 F0_MAX_S = 30.0
 F0_MIN_VOICED = 25
 
-FALLBACK_TEXT = {
-    "no_converter": "The native accent of a voice that is not trained needs the zero-shot voice converter, which is "
-    "not installed: it spoke with its own reference instead. Run setup to install it, or train the "
-    "voice.",
-    "not_english": "The native accent is for English output only: it spoke with the voice's own reference.",
-    "unavailable": "The native reference clips are missing from this install: it spoke with the voice's own reference.",
-}
+
+def fallback_text(fallback: str) -> str:
+    return {
+        "no_converter": t("accent.fallback.no_converter"),
+        "not_english": t("accent.fallback.not_english"),
+        "unavailable": t("accent.fallback.unavailable"),
+    }[fallback]
 
 
 def parse(params: dict[str, Any], key: str = "accent") -> str:
@@ -186,7 +187,7 @@ class Choice:
             out["accent_converter"] = self.converter
         if self.fallback:
             out["accent_fallback"] = self.fallback
-            out["accent_note"] = FALLBACK_TEXT[self.fallback]
+            out["accent_note"] = fallback_text(self.fallback)
         return out
 
 

@@ -5,18 +5,25 @@ import pickletools
 import zipfile
 from pathlib import Path
 
+from .i18n import t
+
 MAX_PICKLE = 16 * 1024 * 1024
 _LEGACY_MAGIC = 0x1950A86A20F9469CFC6C
 # Applio's VoiceConverter reads cpt["weight"]["emb_g.weight"] and cpt["config"].
 _NEEDED = {"weight", "config", "emb_g.weight"}
 _CHECKPOINT = {"optimizer", "iteration", "learning_rate"}
 
-NOT_TORCH = "The model file is not a .pth model. If it came in a .zip, unpack it and choose the .pth inside."
-CHECKPOINT = (
-    "The model file is a training checkpoint (G_ or D_), not a voice model. Choose the smaller .pth that "
-    "RVC or Applio saves for inference."
-)
-NOT_RVC = "The model file is not an RVC voice model (RVC v1/v2 or Applio)."
+
+def not_torch() -> str:
+    return t("rvcfile.not_torch")
+
+
+def checkpoint() -> str:
+    return t("rvcfile.checkpoint")
+
+
+def not_rvc() -> str:
+    return t("rvcfile.not_rvc")
 
 
 def _strings(stream: io.BytesIO, pickles: int) -> set[str]:
@@ -54,11 +61,11 @@ def model_problem(path: str | Path) -> str | None:
         else:
             strings = _legacy_strings(path)
     except (ValueError, EOFError, NotImplementedError, RuntimeError, zipfile.BadZipFile, zipfile.LargeZipFile):
-        return NOT_TORCH
+        return not_torch()
     if strings is None:
-        return NOT_TORCH
+        return not_torch()
     if strings >= _NEEDED:
         return None
     if strings & _CHECKPOINT:
-        return CHECKPOINT
-    return NOT_RVC
+        return checkpoint()
+    return not_rvc()

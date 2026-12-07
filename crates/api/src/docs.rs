@@ -246,7 +246,15 @@ pub fn spec() -> Value {
                     "examples": ["bad_request", "not_found", "busy", "not_ready", "paused", "cancelled", "no_memory",
                         "internal", "unauthorized", "forbidden", "too_large", "timeout"],
                 },
-                "message": { "type": "string", "description": "One plain sentence for a person" },
+                "message": {
+                    "type": "string",
+                    "description": "One plain sentence for a person, in the language set with engine.language",
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "The cause as a word, where a client acts on it",
+                    "examples": ["loading", "paused", "generation", "book", "cast", "design"],
+                },
                 "detail": { "type": "string", "description": "Technical text: the exception, path or tool output" },
             },
         }),

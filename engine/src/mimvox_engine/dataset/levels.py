@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..i18n import t
+
 TOO_SHORT_MIN = 0.5
 ZERO_SHOT_MIN = 3.0  # below this RVC training overfits and sounds metallic
 GREAT_MIN = 10.0
@@ -33,24 +35,22 @@ def recommended_epochs(minutes: float) -> int:
 
 def fmt_minutes(minutes: float) -> str:
     if minutes < 1.0:
-        return f"{round(minutes * 60)} s"
-    return f"{minutes:.1f} min"
+        return t("dataset.duration_seconds", seconds=round(minutes * 60))
+    return t("dataset.duration_minutes", minutes=f"{minutes:.1f}")
 
 
 def message_for(minutes: float, level: str, extra: str = "", wpm: float = 145.0, unit: str = "words") -> str:
-    t = fmt_minutes(minutes)
+    took = fmt_minutes(minutes)
     if level == "too_short":
         per_min = int(wpm / 10.0 + 0.5) * 10
-        text = f"Only about {t} so far. Record at least a minute (about {per_min} {unit}) for an instant voice."
+        if unit == "characters":
+            text = t("dataset.level.too_short_characters", duration=took, per_minute=per_min)
+        else:
+            text = t("dataset.level.too_short_words", duration=took, per_minute=per_min)
     elif level == "zero_shot":
-        text = (
-            f"About {t}: enough to clone your voice instantly, but too little to train a custom model. "
-            f"Reach {ZERO_SHOT_MIN:.0f} minutes or more to unlock training."
-        )
+        text = t("dataset.level.zero_shot", duration=took, minutes=f"{ZERO_SHOT_MIN:.0f}")
     elif level == "trainable":
-        text = (
-            f"About {t}: good for training a custom voice model. {GREAT_MIN:.0f} minutes or more gives the best result."
-        )
+        text = t("dataset.level.trainable", duration=took, minutes=f"{GREAT_MIN:.0f}")
     else:
-        text = f"About {t}: excellent, this is plenty for the best possible similarity."
+        text = t("dataset.level.great", duration=took)
     return f"{text} {extra}".strip()

@@ -2488,6 +2488,45 @@
       }
     },
     {
+      "name": "engine.language",
+      "summary": "Set the language of the engine's sentences",
+      "description": "Messages, notes and tips in one of the app's languages for this client (the API's own, apart from the app's); other codes mean English. English until it is called.",
+      "job": false,
+      "params": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "Language code",
+            "enum": [
+              "en",
+              "uk",
+              "ru",
+              "de",
+              "fr",
+              "es",
+              "it",
+              "ja",
+              "zh-Hans",
+              "pt-BR",
+              "ko",
+              "hi",
+              "tr",
+              "pl",
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "hello",
       "summary": "Get engine info",
       "description": "Returns the engine version, device, model states, speech languages, installed translators and components. The same data is in the ready event.",
@@ -2876,7 +2915,23 @@
               "string",
               "null"
             ],
-            "description": "Why no file was separated, e.g. \"turned off\", \"no background sound found under the voice\", \"the music-removal model is not installed (run setup again)\""
+            "description": "Why no file was separated, in the language set with engine.language, e.g. \"turned off\", \"no background sound found under the voice\""
+          },
+          "music_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "music_reason as a word for programs",
+            "enum": [
+              "off",
+              "no_background",
+              "no_gpu",
+              "not_installed",
+              "failed",
+              "interrupted",
+              null
+            ]
           },
           "music_device": {
             "type": [
@@ -7411,7 +7466,23 @@
               "string",
               "null"
             ],
-            "description": "Why no file was separated, e.g. \"turned off\", \"no background sound found under the voice\", \"the music-removal model is not installed (run setup again)\""
+            "description": "Why no file was separated, in the language set with engine.language, e.g. \"turned off\", \"no background sound found under the voice\""
+          },
+          "music_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "music_reason as a word for programs",
+            "enum": [
+              "off",
+              "no_background",
+              "no_gpu",
+              "not_installed",
+              "failed",
+              "interrupted",
+              null
+            ]
           },
           "music_device": {
             "type": [
@@ -7502,7 +7573,23 @@
               "string",
               "null"
             ],
-            "description": "Why no file was separated, e.g. \"turned off\", \"no background sound found under the voice\", \"the music-removal model is not installed (run setup again)\""
+            "description": "Why no file was separated, in the language set with engine.language, e.g. \"turned off\", \"no background sound found under the voice\""
+          },
+          "music_reason_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "music_reason as a word for programs",
+            "enum": [
+              "off",
+              "no_background",
+              "no_gpu",
+              "not_installed",
+              "failed",
+              "interrupted",
+              null
+            ]
           },
           "music_device": {
             "type": [

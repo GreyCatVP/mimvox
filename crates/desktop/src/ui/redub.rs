@@ -1449,7 +1449,7 @@ pub fn remove_result(s: &mut AppState, id: u64) {
 
 fn friendly_error(e: &EngineError) -> String {
     match e.code.as_str() {
-        "not_ready" if e.message.is_empty() || e.message.contains("loading") => t("redub.err_loading"),
+        "not_ready" if e.message.is_empty() || e.reason_is("loading") => t("redub.err_loading"),
         "busy" => t("redub.err_busy"),
         "not_found" => super::errors::say_or(e, &t("redub.err_not_found")),
         "not_trained" => t("redub.err_not_trained"),

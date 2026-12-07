@@ -144,6 +144,7 @@ pub struct ShellState {
     next_toast: u64,
     scripted: bool,
     voices_req: Option<u64>,
+    language_req: Option<u64>,
     first_voice_list: bool,
 }
 
@@ -228,6 +229,7 @@ impl Default for ShellState {
             // Tests never write the user's files (the book draft, settings).
             scripted: headless_run() || cfg!(test),
             voices_req: None,
+            language_req: None,
             first_voice_list: true,
             gpu: false,
         }
@@ -288,6 +290,12 @@ pub fn voices_loading(s: &AppState) -> bool {
 
 pub fn refresh_voices(s: &mut AppState) {
     s.shell.voices_req = request(s, "voices.list", json!({}));
+}
+
+/// The engine writes its sentences in the app's language from here on.
+pub fn send_language(s: &mut AppState) {
+    let (method, params) = crate::engine::protocol::engine_language(i18n::lang().code());
+    s.shell.language_req = request(s, method, params);
 }
 
 pub fn active_voice(s: &AppState) -> Option<&VoiceInfo> {
@@ -500,6 +508,7 @@ pub fn on_engine_msg(s: &mut AppState, client: u64, m: EngineMsg) {
 pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
     match msg {
         EngineMsg::Ready(hello) => {
+            send_language(s);
             let device = (!hello.device.name.is_empty()).then(|| hello.device.name.clone());
             s.shell.gpu = hello.device.backend.eq_ignore_ascii_case("cuda");
             s.shell.engine = EngineStatus::Ready {
@@ -547,6 +556,12 @@ pub fn on_engine(s: &mut AppState, msg: &EngineMsg) {
                     // Fresh models lost any warm state: warm the active voice again.
                     reset_warm(s);
                 }
+            }
+        }
+        EngineMsg::Response { id, result } if s.shell.language_req == Some(*id) => {
+            s.shell.language_req = None;
+            if let Err(e) = result {
+                eprintln!("mimvox: the engine kept its language: {e} ({})", e.detail.as_deref().unwrap_or(""));
             }
         }
         EngineMsg::Response { id, result } if s.shell.warm_req == Some(*id) => {
@@ -1255,6 +1270,7 @@ fn language_menu(s: &AppState, p: Palette) -> El {
             .focusable(true)
             .on_press(move |s: &mut AppState| {
                 i18n::choose(choice);
+                send_language(s);
                 let saved = choice.map_or("system", Lang::code);
                 super::onboarding::save_setting(i18n::SAVED_KEY, json!(saved));
                 s.shell.language_menu_open = false;

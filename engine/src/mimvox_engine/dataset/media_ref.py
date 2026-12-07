@@ -16,6 +16,7 @@ import numpy as np
 import soundfile as sf
 
 from .. import aio, components, config, media, reflang, speech
+from ..i18n import t, tn
 from ..registry import Context, EngineError, failure, method
 from . import pace, quality, store
 from ._audio import HOP_S, resample, write_wav
@@ -96,17 +97,17 @@ def _cut_at_pause(y: np.ndarray, sr: int, m: dict[str, Any], limit_s: float) -> 
 def _decode(path: Path, room_s: float) -> dict[str, Any]:
     """IO thread. Returns ``{"y", "truncated", "snr_db"}``; raises ``_Skip``."""
     if not path.is_file():
-        raise _Skip("file not found")
+        raise _Skip(t("media_ref.skip.not_found"))
     limit = room_s + DECODE_SLACK_S
     try:
         y, sr = media.read_audio(path, sr=SR, max_s=limit)
     except EngineError as exc:
-        raise _Skip(exc.message.rstrip(".") if exc.message else "cannot be read") from None
+        raise _Skip(exc.message.rstrip(".") if exc.message else t("media_ref.skip.unreadable")) from None
     except Exception as exc:
         log.warning("cannot read %s: %s: %s", path, type(exc).__name__, exc)
-        raise _Skip("cannot be read") from None
+        raise _Skip(t("media_ref.skip.unreadable")) from None
     if len(y) < int(0.5 * sr):
-        raise _Skip("no audio")
+        raise _Skip(t("media_ref.skip.no_audio"))
     truncated = len(y) >= int((limit - 0.5) * sr)
     y = _dc(y)
     return {"y": y, "truncated": truncated, "snr_db": float(quality.measure(y, sr)["snr_db"])}
@@ -121,7 +122,7 @@ def _finish(y: np.ndarray, truncated: bool, room_s: float, analyse: bool) -> dic
     sr = SR
     m0 = quality.measure(y, sr)
     if m0["speech_db"] <= -90.0 or m0["snr_db"] < 6.0:
-        raise _Skip("no clear speech found")
+        raise _Skip(t("media_ref.skip.no_speech"))
     clip_pen = pace.CLIP_PENALTY if m0["clipping_pct"] > 0.05 else 0.0
     y = store.trim_silence(y, sr, m0)
     del m0
@@ -136,7 +137,7 @@ def _finish(y: np.ndarray, truncated: bool, room_s: float, analyse: bool) -> dic
     y = store.normalise(y, m)
     del m
     if len(y) < MIN_SPEECH_S * sr:
-        raise _Skip(f"less than {MIN_SPEECH_S:g} s of speech")
+        raise _Skip(t("media_ref.skip.too_little_speech", seconds=f"{MIN_SPEECH_S:g}"))
     if not analyse:
         return {"y": y, "truncated": truncated, "clip_pen": clip_pen, "rate": 0.0, "windows": []}
     an = pace.PartAnalysis(y, sr)
@@ -176,8 +177,6 @@ async def _clean(
 class _Separator:
     """Vocal separation in the speech worker; ``mode`` None is "auto". Never fails the job: ``reason`` says why."""
 
-    NOT_INSTALLED = "Music removal is not installed; install it in Settings > Modules"
-
     def __init__(self, ctx: Context, mode: bool | None, tag: str) -> None:
         from .. import tts
 
@@ -189,7 +188,7 @@ class _Separator:
         self.workdir = data.tmp / f"separate-{tag}"
         self.installed: bool | None = None
         self.failed = False
-        self.reason: str | None = "turned off" if mode is False else None
+        self.reason: str | None = "off" if mode is False else None
         self.count = 0
         self.device: str | None = None
 
@@ -201,19 +200,17 @@ class _Separator:
         if not media.is_video(path) or snr_db >= AUTO_BACKGROUND_SNR_DB:
             return False
         if not self.gpu:
-            self.reason = self.reason or "no GPU for it (tick Remove background music to run it on the CPU)"
+            self.reason = self.reason or "no_gpu"
             return False
         return True
 
     def summary(self) -> dict[str, Any]:
-        if self.count == 0:
-            reason = self.reason or "no background sound found under the voice"
-        else:
-            reason = self.reason if self.failed else None
+        reason = (self.reason or "no_background") if self.count == 0 else self.reason if self.failed else None
         return {
             "music_removed": self.count > 0,
             "music_files": self.count,
-            "music_reason": reason,
+            "music_reason": _music_reason(reason),
+            "music_reason_code": reason,
             "music_device": self.device,
         }
 
@@ -221,7 +218,7 @@ class _Separator:
         if self.installed is None:
             self.installed = not components.off("music_removal") and await aio.run_io(self.model.is_file)
         if not self.installed:
-            self.reason = self.NOT_INSTALLED
+            self.reason = "not_installed"
             return None
         src = self.workdir / "mix.npy"
         dst = self.workdir / "vocals.npy"
@@ -231,13 +228,13 @@ class _Separator:
             vocals = await aio.run_io(np.load, dst)
         except speech.SpeechError as exc:
             if exc.code == "model_missing":
-                self.installed, self.reason = False, self.NOT_INSTALLED
+                self.installed, self.reason = False, "not_installed"
             else:
-                self.failed, self.reason = True, "music removal failed"
+                self.failed, self.reason = True, "failed"
             log.warning("vocal separation: %s", exc.message)
             return None
         except speech.Cancelled:
-            self.reason = "music removal was interrupted"
+            self.reason = "interrupted"
             return None
         finally:
             await aio.run_io(_remove_many, src, dst)
@@ -253,6 +250,18 @@ class _Separator:
 
     def close(self) -> None:
         shutil.rmtree(self.workdir, ignore_errors=True)
+
+
+def _music_reason(code: str | None) -> str | None:
+    said = {
+        "off": t("media_ref.music.off"),
+        "no_gpu": t("media_ref.music.no_gpu"),
+        "no_background": t("media_ref.music.no_background"),
+        "not_installed": t("media_ref.music.not_installed"),
+        "failed": t("media_ref.music.failed"),
+        "interrupted": t("media_ref.music.interrupted"),
+    }
+    return said.get(code) if code else None
 
 
 def _save_npy(path: Path, y: np.ndarray) -> None:
@@ -456,7 +465,7 @@ def _paths(params: dict[str, Any]) -> list[Path]:
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p for p in paths):
         raise EngineError("bad_request", "'paths' must be a non-empty list of file paths")
     if len(paths) > MAX_FILES:
-        raise EngineError("bad_request", f"Add at most {MAX_FILES} files at once.")
+        raise EngineError("bad_request", t("media_ref.too_many_files", count=MAX_FILES))
     seen, out = set(), []
     for p in paths:
         a = Path(p).absolute()
@@ -477,9 +486,9 @@ async def reference_from_media(ctx: Context, params: dict[str, Any]) -> dict[str
     music = _music_mode(params)
     code = await aio.run_io(_language, ctx, vid, params.get("language"))
     if tts.is_busy():
-        raise EngineError("busy", tts.busy_message("a generation is running; add media when it has finished"))
+        raise tts.busy_error(t("busy.add_media"))
     if vid in _RUNNING:
-        raise EngineError("busy", "Media files are already being combined for this voice.")
+        raise EngineError("busy", t("media_ref.already_combining"))
 
     async def run(job: str) -> None:
         try:
@@ -543,7 +552,7 @@ async def combine(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if not files:
         raise EngineError(
             "bad_request",
-            "None of the files has usable speech.",
+            t("media_ref.no_usable_speech"),
             "; ".join(f"{x['name']}: {x['reason']}" for x in skipped),
         )
     pool = await aio.run_io(np.concatenate, pieces)
@@ -591,7 +600,7 @@ async def clear_media(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     vid = params.get("id", params.get("voice_id"))
     vdir = store._voice_dir(ctx, {"voice_id": vid})
     if str(vid) in _RUNNING:
-        raise EngineError("busy", "Media files are being combined for this voice.")
+        raise EngineError("busy", t("media_ref.combining"))
 
     def clear() -> None:
         with store._LOCK:
@@ -685,7 +694,7 @@ async def _job(
                 "voices.media.error",
                 {
                     "code": "bad_request",
-                    "message": "None of the files has usable speech.",
+                    "message": t("media_ref.no_usable_speech"),
                     "skipped": skipped,
                     **sep.summary(),
                 },
@@ -722,11 +731,11 @@ async def _job(
         except asyncio.CancelledError:
             ref = await install  # already writing: finish, so the pool, meta and reference stay consistent
     except asyncio.CancelledError:
-        ctx.emit("voices.media.error", {"code": "cancelled", "message": "Adding the media was cancelled."}, job=job)
+        ctx.emit("voices.media.error", {"code": "cancelled", "message": t("media_ref.cancelled")}, job=job)
         _remove(tmp)
         return
     except Exception as exc:
-        error = failure(exc, "The media files could not be combined because of an error.")
+        error = failure(exc, t("media_ref.failed"))
         ctx.emit("voices.media.error", error, job=job)
         _remove(tmp)
         return
@@ -741,11 +750,11 @@ async def _job(
                 warming = bool((await tts.voices_warm(ctx, {"id": vid})).get("warming"))
     message = None
     if best is None:
-        message = "No clip of 8-12 s with steady speech was found in these files."
+        message = t("media_ref.no_clip")
     elif busy:
-        message = "A generation was running, so the reference was not changed. Pick a clip from the list."
+        message = t("media_ref.busy_kept")
     elif unused:
-        message = f"The 20-minute limit was reached; {len(unused)} file(s) were not used."
+        message = tn("media_ref.limit_reached", len(unused))
     ctx.emit(
         "voices.media.done",
         {

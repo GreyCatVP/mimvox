@@ -249,8 +249,19 @@ mod tests {
     }
 
     /// `(code, message)` of every `EngineError(...)`, `OpError(...)` and `"message": ...` in the engine, with each
-    /// `{...}` filled in as the worst value it could hold.
+    /// `{...}` filled in as the worst value it could hold; a `t("key")` is its text in the engine's `en.json`.
     fn engine_messages(root: &Path) -> Vec<(String, String)> {
+        let english: serde_json::Map<String, Value> =
+            serde_json::from_str(&std::fs::read_to_string(root.join("locales/en.json")).unwrap()).unwrap();
+        let text = |arg: &str| -> String {
+            if !is_lookup(arg) {
+                return render(arg);
+            }
+            let key = arg.split('"').nth(1).unwrap_or_default();
+            let found = english.get(key).or_else(|| english.get(&format!("{key}.other"))).and_then(Value::as_str);
+            let found = found.unwrap_or_else(|| panic!("no English text for {key} in the engine"));
+            render(&format!("\"{}\"", found.replace('\\', "\\\\").replace('"', "\\\"")))
+        };
         let mut out = Vec::new();
         let mut stack = vec![root.to_path_buf()];
         while let Some(dir) = stack.pop() {
@@ -265,7 +276,7 @@ mod tests {
                             let parts = split_args(&args);
                             if parts.len() >= 2 {
                                 let code = literal(&parts[0]).unwrap_or_else(|| "internal".into());
-                                out.push((code, render(&parts[1])));
+                                out.push((code, text(&parts[1])));
                             }
                         }
                     }
@@ -273,7 +284,7 @@ mod tests {
                         let rest = &src[at + "\"message\": ".len()..];
                         let value = split_args(&format!("{})", rest.split(['}', '\n']).next().unwrap_or("")));
                         if let Some(v) = value.first().filter(|v| v.contains('"')) {
-                            out.push(("internal".into(), render(v)));
+                            out.push(("internal".into(), text(v)));
                         }
                     }
                 }

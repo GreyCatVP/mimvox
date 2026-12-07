@@ -21,6 +21,7 @@ from . import aio, backends, config, dubmix, reflang, tts
 from .backends import SynthParams, names
 from .backends.holos import HOLOS
 from .backends.omnivoice import OMNIVOICE
+from .i18n import t
 from .registry import Context, EngineError, method
 
 log = logging.getLogger("mimvox.design")
@@ -49,13 +50,12 @@ def _designer(model: Any, lang: str) -> backends.TtsBackend:
                 return b
         raise EngineError(
             "not_ready",
-            f"No installed model makes voices that speak {names.name(lang)}. Install OmniVoice or VoxCPM2 in "
-            "Settings > Modules.",
+            t("design.no_model_for_language", language=names.name(lang)),
         )
     backend = tts.named_model(model, lang)
     if not backend.designs:
         labels = " or ".join(b.label for b in backends.all_backends() if b.designs)
-        raise EngineError("bad_request", f"{backend.label} cannot make a voice from a description. Choose {labels}.")
+        raise EngineError("bad_request", t("design.model_cannot_design", model=backend.label, models=labels))
     return backend
 
 
@@ -67,7 +67,7 @@ def _text(params: dict[str, Any], key: str, limit: int | None, required: bool) -
     if required and not value:
         raise EngineError("bad_request", f"'{key}' must be a non-empty string")
     if limit is not None and len(value) > limit:
-        raise EngineError("bad_request", f"The {key} is longer than {limit} characters: make it shorter.")
+        raise EngineError("bad_request", t("design.description_too_long", limit=limit))
     return value
 
 
@@ -109,7 +109,7 @@ def _save(take: Path, meta: dict[str, Any]) -> dict[str, Any]:
     _prune(take.parent)
     out = _read(take)
     if out is None:
-        raise EngineError("internal", "The take could not be kept. Try again.")
+        raise EngineError("internal", t("design.take_not_kept"))
     return out
 
 
@@ -117,7 +117,7 @@ def said(text: str, heard: str) -> float:
     """How well what Whisper heard matches ``text`` (0..1), letters and digits only. Whisper hears one stretch of a
     long take, so the stretch is matched against the part of the text it fits best; less than HEARD_MIN letters heard
     counts for less."""
-    norm = lambda t: "".join(ch for ch in t.casefold() if ch.isalnum())  # noqa: E731
+    norm = lambda s: "".join(ch for ch in s.casefold() if ch.isalnum())  # noqa: E731
     a, b = norm(text), norm(heard)
     if not a or not b:
         return 0.0
@@ -186,7 +186,7 @@ async def voices_design(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
     if isinstance(loudness, bool) or not isinstance(loudness, (int, float)) or not low <= loudness <= high:
         raise EngineError("bad_request", f"'loudness' must be a number of LUFS from {low:.0f} to {high:.0f}")
     tts.check_backend_ready(backend)
-    with tts.holding("Design is making a voice; try again when it is done", "another generation is running"):
+    with tts.holding("design", t("busy.another_generation")):
         task = asyncio.ensure_future(_make(ctx, backend, lang, text, description, exact, float(loudness)))
         _running[0] = task
         try:
@@ -195,7 +195,7 @@ async def voices_design(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
             current = asyncio.current_task()
             if current is not None and current.cancelling():
                 raise
-            raise EngineError("cancelled", "Design was cancelled") from None
+            raise EngineError("cancelled", t("design.cancelled")) from None
         finally:
             _running[0] = None
 
@@ -316,7 +316,7 @@ def voices_design_delete(ctx: Context, params: dict[str, Any]) -> dict[str, Any]
     else:
         take = params.get("id")
         if not isinstance(take, str) or not TAKE_ID.fullmatch(take) or not (root / take).is_dir():
-            raise EngineError("not_found", "This take is not there any more.", f"no design take {take!r}")
+            raise EngineError("not_found", t("design.take_gone"), f"no design take {take!r}")
         doomed = [root / take]
     for p in doomed:
         shutil.rmtree(p, ignore_errors=True)

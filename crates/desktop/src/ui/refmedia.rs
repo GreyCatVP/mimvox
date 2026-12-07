@@ -37,6 +37,7 @@ pub struct Outcome {
     /// Files whose background music was removed; `music_reason` says why when none was.
     pub music_files: usize,
     pub music_reason: Option<String>,
+    pub music_reason_code: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -234,12 +235,13 @@ fn outcome(v: &Value) -> Outcome {
             .unwrap_or_default(),
         music_files: v.get("music_files").and_then(Value::as_u64).unwrap_or(0) as usize,
         music_reason: v.get("music_reason").and_then(Value::as_str).filter(|r| !r.is_empty()).map(str::to_owned),
+        music_reason_code: v.get("music_reason_code").and_then(Value::as_str).map(str::to_owned),
     }
 }
 
 fn friendly(e: &EngineError) -> String {
     match e.code.as_str() {
-        "busy" if e.message.contains("generation") => t("refmedia.busy"),
+        "busy" if e.reason_is("generation") => t("refmedia.busy"),
         "not_found" => t("refmedia.not_found"),
         _ => errors::say_or(e, &t("refmedia.combine_failed")),
     }
@@ -389,7 +391,8 @@ fn skipped_lines(p: &Palette, list: &[Skipped]) -> El {
 
 fn music_line(o: &Outcome) -> Option<String> {
     match (o.music_files, o.music_reason.as_deref()) {
-        (0, None | Some("turned off")) => None,
+        (0, None) => None,
+        (0, Some(_)) if o.music_reason_code.as_deref() == Some("off") => None,
         (0, Some(why)) => Some(tf("refmedia.music_not_removed", &[("why", &why)])),
         (k, why) => {
             let n = o.files as u64;
@@ -755,6 +758,7 @@ fn scene_done_nomodel(s: &mut AppState) {
     s.voices.refclip.media.remove_music = Some(true);
     if let Some(o) = s.voices.refclip.media.outcome.as_mut() {
         o.music_reason = Some("Music removal is not installed; install it in Settings > Modules".into());
+        o.music_reason_code = Some("not_installed".into());
         o.skipped.clear();
     }
 }
